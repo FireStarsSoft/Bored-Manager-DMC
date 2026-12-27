@@ -118,6 +118,15 @@ func TestTheLifeOfAJob(t *testing.T) {
 			w.owner().refused(wire.KindCancel, wire.One{ID: "j2"}, 4, "j2 has ended")
 			w.owner().refused(wire.KindCancel, wire.One{ID: "j1"}, 2, "release it")
 		},
+		"cancelled while it is parked": func(w *crew) {
+			fill(w)
+			w.command("c1", "win-1").good(wire.KindSubmit, request("k", 40))
+			w.pass(4 * time.Minute)
+			w.phase("j2", "parked")
+			w.owner().good(wire.KindCancel, wire.One{ID: "j2"})
+			w.phase("j2", "cancelled")
+			w.command("c1", "win-1").refused(wire.KindWait, wire.Wait{ID: "j2", Runs: true}, 4, "j2 has ended: cancelled")
+		},
 		"its turn comes": func(w *crew) {
 			f := fill(w)
 			c := w.command("c1", "win-1")

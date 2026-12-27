@@ -286,6 +286,39 @@ func TestNoController(t *testing.T) {
 		t.Errorf("dmc lease: %d after %v", got.exit, got.took)
 	}
 	contains(t, got.errs, "ssh: connect refused")
+	got, _ = run(t, Options{Ticket: "j143", Most: 9 * time.Minute}, never, away)
+	if got.exit != 69 || got.took != 9*time.Minute {
+		t.Errorf("dmc wait: %d after %v", got.exit, got.took)
+	}
+}
+
+// ssh gives 127 when there is no dmc on the machine of the controller. For the caller that is the same as no controller.
+func TestNoProgramAtTheController(t *testing.T) {
+	outside(t)
+	never := func(int, string, any) (wire.Answer, error) { return wire.Answer{}, errSilent }
+	missing := func(f *fake) {
+		f.drop(-1)
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.state.Exit = 127
+	}
+	for name, c := range map[string]struct {
+		o    Options
+		code int
+	}{
+		"dmc run":   {Options{Submit: submit, Child: &work{}, Most: -1}, 125},
+		"dmc lease": {Options{Submit: submit, Most: 0}, 69},
+		"dmc wait":  {Options{Ticket: "j143", Most: 0}, 69},
+	} {
+		got, _ := run(t, c.o, never, missing)
+		if got.exit != c.code || got.took != time.Minute {
+			t.Errorf("%s: %d after %v", name, got.exit, got.took)
+		}
+		contains(t, got.errs, "dmc was not found on the machine of the controller")
+		if c.code == 125 {
+			check(t, got, 125, "DMC_RESULT id=none started=no state=refused exit=none code=69")
+		}
+	}
 }
 
 // With an ID nobody gives up: the ticket keeps its place.
