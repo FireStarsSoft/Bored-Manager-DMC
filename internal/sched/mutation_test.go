@@ -44,7 +44,7 @@ func broken(name string, texts ...string) mutation {
 }
 
 func mutations() []mutation {
-	const admit, clock, door, lease, machine, request, snapshot, state, view = "admit.go", "clock.go", "door.go", "lease.go", "machine.go", "request.go", "snapshot.go", "state.go", "view.go"
+	const admit, choice, clock, config, door, lease, machine, request, snapshot, state, view = "admit.go", "choice.go", "clock.go", "config.go", "door.go", "lease.go", "machine.go", "request.go", "snapshot.go", "state.go", "view.go"
 	return []mutation{
 		// The properties.
 		broken("the samples from before a drop count", machine, `t.machines[m].loads, t.machines[m].read = nil, 0`, `t.machines[m].read = 0`, machine, `		t.rest(m, t.lay.times.WarmDrop)
@@ -115,7 +115,7 @@ func mutations() []mutation {
 `, ``),
 		broken("a closed machine keeps its door for ever", machine, `return !since.IsZero() && s.past(since, s.lay.times.ClosedDoor)`, `return false && since.IsZero()`),
 		broken("a closed machine has no door from the first moment", machine, `return !since.IsZero() && s.past(since, s.lay.times.ClosedDoor)`, `return !since.IsZero()`),
-		broken("a machine counts as closed only by what is wrong with itself", machine, `		if t.shut(i) == "" {`, `		if t.shutItself(i) == "" {`),
+		broken("a machine counts as closed only by what is wrong with itself", machine, `		if t.shut(i) == nil {`, `		if t.shutItself(i) == nil {`),
 		broken("a ticket on a long closed machine counts at the doors of others", admit, `!q.Parked && !s.doorless(m)`, `!q.Parked`),
 		broken("a parked ticket counts at the doors of others", admit, `m >= 0 && !q.Parked && `, `m >= 0 && `),
 		broken("more than 16 jobs are waved through", admit, `slacks, tooMany = s.slacks(p, at, t); tooMany {`, `slacks, tooMany = s.slacks(p, at, t); tooMany && false {`),
@@ -142,7 +142,7 @@ func mutations() []mutation {
 		broken("naming a runner still adds linux", request, `if ev.Runner == "" && !slices.Contains(ev.Need, "windows")`, `if !slices.Contains(ev.Need, "windows")`),
 		broken("any machine can be reached from anywhere", request, `if run.SSH == "" && !s.lay.sameTree(r.From, run.Machine) {`, `if false {`),
 		broken("a runner that suited once suits for ever", request, `		out = append(out, option{run, miss})`, `		if slices.Contains(r.Runners, run.Name) {
-			miss = ""
+			miss = nil
 		}
 		out = append(out, option{run, miss})`),
 		broken("a job that takes the most goes to the first runner", admit, `	if k.CPUMax || k.MemMax {
@@ -160,6 +160,35 @@ func mutations() []mutation {
 		broken("auto may be larger than size l", request, `if l := sizes[SizeL]; asked.CPU > l.CPU || asked.Mem > l.Mem {`, `if l := sizes[SizeL]; false && asked.CPU > l.CPU {`),
 		broken("auto forgets the memory when the threads are not known", request, `		if ev.Peak.Mem > 0 {`, `		if ev.Peak.Mem > 0 && ev.Peak.CPU > 0 {`),
 		broken("an absurd amount is accepted", request, `	case absurd(asked.CPU, asked.Mem):`, `	case false:`),
+		broken("the queue has no end", request, `	case len(s.tickets)+len(s.leases) >= mostOpen:`, `	case false:`),
+		broken("a key with a share of the queue may take all of it", request, `	case ev.Most > 0 && share >= ev.Most:`, `	case false:`),
+		broken("jobs with a seat do not count towards the share", request, `		if own(&l.request) {`, `		if own(&l.request) && false {`),
+		broken("jobs that came without a share count towards it", request, `return r.Shared && r.From == ev.From }`, `return r.From == ev.From }`),
+		broken("jobs that came without a share count towards it (the stories)", request, `return r.Shared && r.From == ev.From }`, `return r.From == ev.From }`).noticedBy("TestRandomStories"),
+		broken("jobs of other machines count towards the share", request, `return r.Shared && r.From == ev.From }`, `return r.Shared }`),
+		broken("no job knows that it came with a share", request, `Shared: ev.Most > 0, `, ``),
+		broken("a restart forgets which jobs came with a share", state, `Shared         bool //`, "Shared bool `json:\"-\"` //"),
+		broken("parked tickets keep all later jobs of their key out", request, `	if out != nil {
+		return out, ""`, `	if false {
+		return out, ""`),
+		broken("parked tickets keep all later jobs of their key out (the stories)", request, `	if out != nil {
+		return out, ""`, `	if false {
+		return out, ""`).noticedBy("TestRandomStories"),
+		broken("nothing ends for a job that is taken above the share", request, `	if out != nil { // only now`, `	if false { // only now`),
+		broken("a ticket that made room ends as dropped", request, `t.endTicket(out, CauseExpired)`, `t.endTicket(out, CauseDropped)`),
+		broken("a refused request ends a ticket", request, `	if ev.Runner == "" && !slices.Contains(ev.Need, "windows")`, `	if out != nil {
+		t.endTicket(out, CauseExpired)
+	}
+	if ev.Runner == "" && !slices.Contains(ev.Need, "windows")`, request, `	if out != nil { // only now`, `	if false { // only now`),
+		broken("a ticket that somebody waits for makes room", request, `if k.Parked && k.Shared && (`, `if k.Shared && (`),
+		broken("a ticket of a person makes room", request, `if k.Parked && k.Shared && (`, `if k.Parked && (`),
+		broken("a ticket from another machine makes room for a share", request, `(ev.Most <= 0 || k.From == ev.From)`, `true`),
+		broken("only tickets from the same machine make room for a person", request, `(ev.Most <= 0 || k.From == ev.From)`, `k.From == ev.From`),
+		broken("the newest parked ticket makes room", request, `k.Num < out.Num`, `k.Num > out.Num`),
+		broken("the first parked ticket of the queue makes room", request, `(out == nil || k.Num < out.Num)`, `out == nil`),
+		broken("a request may name any number of containers", request, `len(ev.Containers) > mostNames:`, `false:`),
+		broken("a request may name any number of labels", request, `len(ev.Need) > mostNames:`, `false:`),
+		broken("a name may have any length", request, `func(s string) bool { return len(s) > LongestName }`, `func(s string) bool { return false }`),
 		broken("a project may have many important tickets", request, `if k.Important && k.Project == ev.Project {`, `if k.Important && false {`),
 		broken("a project may have 17 characters", request, `{0,14}`, `{0,15}`),
 		broken("a project may have only 15 characters", request, `{0,14}`, `{0,13}`),
@@ -193,12 +222,22 @@ func mutations() []mutation {
 		broken("a ticket can be resumed anywhere", lease, `if from != "" && t.lay.sameTree(r.From, from) {`, `if true {`),
 		broken("two commands with Runs wait for one ticket", lease, `			t.replace(k)
 `, ``),
-		broken("a replaced command takes its place back", lease, `	case runs && slices.Contains(k.Replaced, who):`, `	case false:`),
+		broken("a replaced command takes its place back", lease, `	case runs && slices.Contains(replaced, who):`, `	case false && slices.Contains(replaced, who):`),
+		broken("a replaced command works in the seat", lease, `	case ev.Step == "" && slices.Contains(l.Replaced, ev.Who):`, `	case false:`),
+		broken("a holder that another one followed comes back", lease, `				l.Replaced = remember(l.Replaced, l.Holder)
+`, ``),
+		broken("a holder that another one followed comes back (the stories)", lease, `				l.Replaced = remember(l.Replaced, l.Holder)
+`, ``).noticedBy("TestRandomStories"),
+		broken("a holder that comes back by itself was followed", lease, `if l.Holder != "" && l.Holder != ev.Who { // it may`, `if l.Holder != "" { // it may`),
+		broken("a seat remembers every command that was replaced", lease, `max(0, len(replaced)-maxReplaced)`, `0`),
+		broken("a seat forgets which commands were replaced", admit, `Replaced: k.Replaced, `, ``),
 		broken("two commands work in one seat", lease, `		if by != "" && by != ev.Who {
-			t.refuse(CodeHeld, fmt.Sprintf("%s works in %s already", by, id))`, `		if false {
-			t.refuse(CodeHeld, fmt.Sprintf("%s works in %s already", by, id))`),
+			t.refuse(CodeHeld, "another command works in "+id+" already")`, `		if false {
+			t.refuse(CodeHeld, "another command works in "+id+" already")`),
+		broken("a refused command hears who works there", lease, `"another command has the seat "+id+" already"`, `by+" has the seat "+id+" already"`),
+		broken("a seat takes any number of steps", lease, `len(l.Steps)+len(l.Cut) >= mostSteps:`, `false:`),
 		broken("another run gets a seat that is held", lease, `runs && by != "" && by != who {`, `false {`),
-		broken("the end of another command closes the seat", lease, `		if by := l.there(); by != "" && by != ev.Who {`, `		if false {`, lease, `			t.refuse(CodeHeld, fmt.Sprintf("%s works in %s, not %s", by, id, ev.Who))
+		broken("the end of another command closes the seat", lease, `		if by := l.there(); by != "" && by != ev.Who {`, `		if false {`, lease, `			t.refuse(CodeHeld, "another command works in "+id+", not this one")
 `, ``, lease, `		if l.Holder != ev.Who {
 			return id`, `		if false {
 			return id`),
@@ -220,7 +259,7 @@ func mutations() []mutation {
 `),
 		broken("a step that is cut off forgets whose it was", lease, `cut{Name: w.Name, Who: w.Who}`, `cut{Name: w.Name}`),
 		broken("only the first command that waits decides who holds the seat", admit, `return w.runs }); i >= 0 {`, `return w.runs }); i == 0 {`),
-		broken("a job counts as started when it gets the seat", admit, `Granted: t.now, at:`, `Granted: t.now, Started: t.now, at:`),
+		broken("a job counts as started when it gets the seat", admit, `Granted: t.now, `, `Granted: t.now, Started: t.now, `),
 
 		// The end of a seat.
 		broken("seats end when a machine is silent for ten minutes", lease, `		case !t.heard(l.at): // silence`, `		case !t.heard(l.at) && t.past(t.machines[l.at].read, 10*time.Minute):
@@ -242,11 +281,11 @@ func mutations() []mutation {
 				l.Cut[i].since = 0
 			}
 `),
-		broken("the time of a step that was cut off runs while the machine is closed", lease, `		if t.shut(l.at) != "" {
+		broken("the time of a step that was cut off runs while the machine is closed", lease, `		if t.shut(l.at) != nil {
 			l.quiet = 0
 			for i := range l.Cut {
 				l.Cut[i].since = 0
-			}`, `		if t.shut(l.at) != "" {
+			}`, `		if t.shut(l.at) != nil {
 			l.quiet = 0`, lease, `			if shut {
 				l.Cut[i].since = 0
 			} else if`, `			if`, lease, `over := !shut && !c.since`, `over := !c.since`),
@@ -307,6 +346,7 @@ func mutations() []mutation {
 
 		// What is stored.
 		broken("the old state shares the list of replaced commands", state, `slices.Clone(k.waiters), slices.Clone(k.Replaced)`, `slices.Clone(k.waiters), k.Replaced`),
+		broken("the old state shares the list of holders that others followed", state, `slices.Clone(l.Cut), slices.Clone(l.Replaced)`, `slices.Clone(l.Cut), l.Replaced`),
 		broken("another command in the seat is not stored", lease, `			l.Holder, t.res.Save = ev.Who, true
 `, `			l.Holder = ev.Who
 `),
@@ -322,8 +362,10 @@ func mutations() []mutation {
 		broken("a higher peak is not stored", lease, `if grown(l.Peak.Mem, l.kept.Mem, GiB/4) || grown(l.Peak.CPU, l.kept.CPU, Thread/2) {`, `if l.kept.Mem < 0 && grown(0, 0, 1) {`),
 		broken("ended jobs are kept without a limit", lease, `extra := len(t.finished) - maxFinished; extra > 0 {`, `extra := len(t.finished) - maxFinished; false {`),
 		broken("a damaged state is taken in", snapshot, `if err := v.check(); err != nil {`, `if err := v.check(); false {`),
-		broken("a state of an older format is taken in", snapshot, `if v.Format != format {`, `if v.Format > format {`),
-		broken("a state of a newer format is taken in", snapshot, `if v.Format != format {`, `if v.Format < format {`),
+		broken("a state of an older format is taken in", snapshot, `if form.Format != format {`, `if form.Format > format {`),
+		broken("a state of a newer format is taken in", snapshot, `if form.Format != format {`, `if form.Format < format {`),
+		broken("a state without a format is one of another version", snapshot, `if form.Format < 1 {`, `if false {`),
+		broken("a seat without a machine is taken for one on a machine that is gone", snapshot, `} else if l.Machine == "" {`, `} else if false {`),
 		broken("an ID that is not that of its number is taken in", snapshot, `case r.ID != jobID(r.Num):`, `case false:`),
 		broken("a state without a moment is taken in", snapshot, `v.Now <= 0 {`, `false {`),
 		broken("the time line does not go on after a restart", snapshot, `s.finished = v.Now, v.Now, `, `s.finished = 1, 1, `),
@@ -350,6 +392,101 @@ func mutations() []mutation {
 		broken("a request for all of the machine around is not remarked", view, `	for _, m := range s.lay.machines[at].path {`, `	for _, m := range s.lay.machines[at].path[:1] {`),
 		broken("a request far above the use is not remarked", view, `	return "it asked for " + strings.Join(parts, ", and for ")`, `	return ""`),
 		broken("that remark comes at once", view, `much != "" && !l.Started.IsZero() && s.past(l.Started, settled) {`, `much != "" {`),
+
+		// What the choices say, and the data beside the sentences.
+		broken("the exit code of a command that was refused is kept", lease, `		if by := l.there(); by != "" && by != ev.Who {
+			t.refuse(CodeHeld, "another command works in "+id+", not this one")`, `		if by := l.there(); by != "" && by != ev.Who {
+			l.Exit = ev.Exit
+			t.refuse(CodeHeld, "another command works in "+id+", not this one")`),
+		broken("the exit code of a step is kept", lease, `		l.Steps, t.res.Save = slices.Delete(l.Steps, at, at+1), true
+`, `		l.Steps, t.res.Save, l.Exit = slices.Delete(l.Steps, at, at+1), true, ev.Exit
+`),
+		broken("the last end of the command counts, not the one that closed the seat", lease, `		if !l.Closing {
+			l.Exit`, `		if true {
+			l.Exit`),
+		broken("the state shares the exit code with the caller", lease, `l.Exit = copied(ev.Exit)`, `l.Exit = ev.Exit`),
+		broken("a job shares the exit code of its seat with the state", view, `copied(l.Exit)`, `l.Exit`),
+		broken("an ended job shares its exit code with the state", view, `copied(f.Exit)`, `f.Exit`),
+		broken("the exit code is lost with the seat", lease, `Exit: l.Exit, `, ``),
+		broken("a job was lost with its own machine", machine, `.LostWith = t.lay.machines[i].Name`, `.LostWith = l.Machine`),
+		broken("the answer for a lost job names its own machine", lease, `id, f.LostWith))`, `id, f.Machine))`),
+		broken("a stored exit code of a seat that is not closing is taken in", snapshot, `} else if l.Exit != nil && !l.Closing {`, `} else if false {`),
+		broken("a stored exit code of a ticket is taken in", snapshot, `f.Exit != nil && (f.Machine == "" || `, `f.Exit != nil && (`),
+		broken("a stored exit code of a seat that nobody closed is taken in", snapshot, `f.Machine == "" || !slices.Contains([]Cause{CauseReleased, CauseLost, CauseDropped}, f.Cause)`, `f.Machine == ""`),
+		broken("a lost job without its machine is taken in", snapshot, `(f.LostWith != "") != (f.Cause == CauseLost)`, `f.LostWith != "" && f.Cause != CauseLost`),
+		broken("a machine for a job that was not lost is taken in", snapshot, `(f.LostWith != "") != (f.Cause == CauseLost)`, `f.LostWith == "" && f.Cause == CauseLost`),
+		broken("the numbers go back to that of the history", state, `n.count = max(n.count, num)`, `n.count = num`),
+		broken("SkipTo takes any number", state, `if num <= mostJobs {`, `if true {`),
+		broken("SkipTo changes the old state", state, `		n.count = max(n.count, num)
+`, `		n.count = max(n.count, num)
+		s.count = n.count
+`),
+		broken("the sign of a command that only looks on does not count", view, `		j.Sign = max(j.Sign, w.sign)
+`, `		if w.runs {
+			j.Sign = max(j.Sign, w.sign)
+		}
+`),
+		broken("a holder that is gone still has a sign", view, `	if !l.First.IsZero() {
+		j.Holder, j.Sign = l.Holder, l.First
+`, `	j.Sign = l.Granted
+	if !l.First.IsZero() {
+		j.Holder, j.Sign = l.Holder, l.First
+`),
+		broken("a step that was cut off is no step any more", view, `		j.Steps = append(j.Steps, c.Name)
+`, `		_ = c
+`),
+		broken("a report that was used in part says that it was not", machine, `		if !slices.Contains(skip, m) {
+			t.res.Used`, `		if skip == nil {
+			t.res.Used`),
+		broken("a rest that is nearly over lasts 0 s", config, `int64((d + unit - 1) / unit)`, `int64(d / unit)`),
+		broken("a parked ticket ends a day after it came", view, `k.ParkedAt.Add(`, `k.Arrived.Add(`),
+		broken("a job shares its labels with the state", view, `Need: slices.Clone(r.Need)`, `Need: r.Need`),
+		broken("a machine that is too hot is not said as data", view, `		j.Overheated = true
+`, ``),
+		broken("before the first event a closed machine has no beginning", view, `cmp.Or(m.closed, s.now)`, `cmp.Or(m.closed, 0)`),
+		broken("load outside counts as jobs", admit, `			b.Kind, b.Free = BlockOutside, t.room[i]
+`, ``),
+		broken("the end of a pause is not said as data", machine, `closed(BlockPaused, m.PausedUntil, `, `closed(BlockPaused, 0, `),
+		broken("the end of a rest is not said as data", machine, `closed(BlockResting, m.Opens, `, `closed(BlockResting, 0, `),
+		broken("a request that can never fit gets no choices", request, `			none = append(none, never(o.runner.Name, o.runner.Machine, *o.miss))
+`, ``),
+		broken("runners that are gone are left out", choice, `		out = append(out, never(name, "", goneBlock()))
+`, `		_ = name
+`),
+		broken("a parked ticket has things in its way", choice, `		if !k.Parked {`, `		if true {`),
+		broken("a ticket without a command waits for the end of jobs", choice, `if len(k.waiters) > 0 && s.shut(`, `if s.shut(`),
+		broken("the end of jobs opens a closed machine", choice, `len(k.waiters) > 0 && s.shut(o.runner.machine) == nil {`, `len(k.waiters) > 0 {`),
+		broken("the end of jobs takes the load outside away", choice, `	if !need.within(t.room, marked) {
+		return nil`, `	if !need.within(t.size, marked) {
+		return nil`, choice, `	sum.add(need)
+	return sum.within(t.room, marked)`, `	sum.add(need)
+	return sum.within(t.size, marked)`),
+		broken("a parked ticket counts among those that must end", choice, `m >= 0 && !q.Parked && `, `m >= 0 && `),
+		broken("a ticket on a long closed machine counts among those that must end", choice, `!q.Parked && !s.doorless(m)`, `!q.Parked`),
+		broken("tickets ahead do not count among those that must end", choice, `		if q == k {`, `		if true {`),
+		broken("a ticket ahead that cannot get in counts", choice, `			passed.add(r.a)
+			continue
+`, `			sum.add(r.a)
+			continue
+`),
+		broken("a long wait does not count for After", choice, `		if s.past(r.ticket.Arrived, s.lay.times.LongWait) {`, `		if false {`),
+		broken("the door of a ticket without a command lets all through", choice, `if len(r.ticket.waiters) == 0 || s.shut`, `if s.shut`),
+		broken("the door of a ticket on a closed machine lets all through", choice, `s.shut(r.at) != nil || `, ``),
+		broken("the door of a ticket that does not fit inside its own machine lets all through", choice, ` || !sum.within(t.room, r.marked) {`, ` {`),
+		broken("a ticket ahead takes only the least it asked for", choice, ` || r.ticket.CPUMax || r.ticket.MemMax {`, ` {`),
+		broken("After holds sets with a smaller one inside", choice, `				return // it holds a smaller set
+`, ``),
+		broken("After looks only at sets of up to four jobs", choice, `	if !enough() {
+		return nil
+	}
+`, `	if len(rivals) > 0 {
+		return nil
+	}
+`),
+		broken("the jobs that are not needed stay in a large set", choice, `		gone[i] = !enough()
+`, `		gone[i] = true
+`),
+		broken("with many jobs all sets are tried", choice, `if len(rivals) <= maxOthers {`, `if true {`),
 	}
 }
 

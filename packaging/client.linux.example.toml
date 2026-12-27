@@ -1,0 +1,9 @@
+# How this computer reaches the controller.
+machine    = "linux-1"                 # its name in the configuration of the controller
+controller = "lab-1"                   # an SSH alias; "local" on the controller itself
+program    = "~/.local/bin/dmc"       # where dmc is on the controller; the login shell there reads the ~
+
+# Only where dmc agent runs. It needs a key, and so an alias, of its own.
+[agent]
+controller = "lab-1-agent"
+disk       = "/"                       # the file system whose free space counts

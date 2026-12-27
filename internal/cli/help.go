@@ -1,0 +1,92 @@
+package cli
+
+// Each text here fits in a window of 80 x 30. What dmc run --help says about the flags comes on top of moreRun.
+
+const brief = `Usage: dmc <command> [flags]
+
+  dmc run --project shop --name e2e --desc "Smoke test of main" \
+          --cpus 8 --mem 6g -- ./ci/e2e.sh
+
+runs a heavy job when there is room for it. dmc --help says how, and lists the
+commands. dmc queue shows what runs and what waits.
+`
+
+const teach = `dmc shares a few machines: a heavy job starts when there is room for it, and no
+running job is ever stopped to make room.
+
+  dmc run --project shop --name e2e --desc "Smoke test of main" \
+          --cpus 8 --mem 6g -- ./ci/e2e.sh
+
+Name the most threads and memory (6g: 6 GiB) that the whole job will need. dmc
+waits for a seat, runs the command here, gives the seat back and ends with the
+exit code of the command. This can take hours: run it in the background.
+The command has to go to the machine in $DMC_MACHINE (an SSH alias, or local)
+by itself, and give its containers the label $DMC_LABEL.
+
+Exit code 125: the command was not started. The last line, DMC_RESULT, has the
+reason in code=: 2 a wrong request, 3 no machine can ever take it, 69 no answer
+from the controller, 75 it still waits: dmc run --ticket j142 -- ./ci/e2e.sh
+
+After a restart, or in a new session: dmc mine --project shop
+
+Commands:
+  jobs      run, lease, wait, release, cancel
+  look      queue, machines, job, mine, history, screen, probe
+  owner     pause, resume, allow, drop
+  services  controller, agent, gateway
+  other     help, version
+
+dmc help <command> says what a command does and lists its flags.
+`
+
+const moreRun = `Everything behind -- is the command. It runs here, not on the machine of the
+seat, and finds in its environment:
+  DMC_MACHINE       where to work: an SSH alias, or local
+  DMC_RUNNER        the runner that was chosen
+  DMC_CPUS, DMC_MEM what it may use: docker run --cpus "$DMC_CPUS" \
+                    --memory "$DMC_MEM" --memory-swap "$DMC_MEM" ...
+  DMC_LABEL         for its containers: docker run --label "$DMC_LABEL" ...
+  DMC_PREFIX        for names: docker compose -p "$DMC_PREFIX" ...
+  DMC_JOB           the ID of the job
+
+The first line is JOB=<id>, the last one
+  DMC_RESULT id=j142 started=yes state=released exit=0 code=0
+The exit code is that of the command. It is 125 when the command was not
+started, and 126 or 127 when it cannot be run or is not there. code= then has
+the reason: 2, 3, 69 and 75 as in dmc --help, 4 the job is over, 5 another
+dmc run works in its seat, 76 its machine restarted.
+
+Ctrl-C or SIGTERM while it waits: the job keeps its place. Go on with
+dmc run --ticket <id> -- <command>. A dmc run inside another one works in the
+seat of that one. --lease <id> runs one more step in a seat that is there.
+
+In Git Bash on Windows write MSYS_NO_PATHCONV=1 before dmc when an argument is
+a path of another machine, such as /srv/data: it is changed otherwise.
+A timeout that ends the whole process group gives the command SIGTERM twice.
+dmc run ... > file also puts JOB= and DMC_RESULT into the file.
+`
+
+const moreLease = `It prints JOB=<id> at once, and when the seat is there RUNNER=, MACHINE=, NODE=,
+CPUS=, MEM=, PREFIX=, LABEL= and WHY=. Exit code 75: not yet; go on with
+dmc wait <id>. Nobody holds this seat: it lives as long as containers with
+LABEL, or units named dmc-PREFIX, are seen to run. Work that cannot be seen
+needs dmc run. Run steps in the seat with dmc run --lease <id> -- <command>: a
+dmc run without it asks for a second seat. Give the seat back with
+dmc release <id>. Inside a dmc run there is a seat already: exit code 2.
+`
+
+const moreWait = `It prints the seat like dmc lease. For a job of dmc run use
+dmc run --ticket <id> -- <command> instead. Exit code 75: not yet, wait again;
+4: the job is over; 76: its machine restarted. A job for which no command waits
+is parked after 2 minutes: it lets others pass, and keeps its place for
+24 hours at most.
+`
+
+const moreJob = `The line warning=overheated means: the machine is far too hot, stop the work.
+Exit code 76: the machine of the job restarted, look at what was left behind.
+`
+
+const moreAgent = `It reads the part [agent] of client.toml. On Windows it also measures WSL, and
+never starts it; inside WSL there is no agent. Run it as a normal user in the
+session of the desktop.
+`

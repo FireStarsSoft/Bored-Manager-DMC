@@ -14,8 +14,11 @@ const maxFinished = 2000
 // an age, a pause with an end or the time that ended jobs are kept.
 const saveEvery = 5 * time.Minute
 
-// maxReplaced is how many replaced commands a ticket remembers, the newest ones.
+// maxReplaced is how many replaced commands a ticket or a seat remembers, the newest ones.
 const maxReplaced = 50
+
+// mostSteps is how many further commands can be in one seat, far above what one build starts at once: each stays in the state.
+const mostSteps = 1000
 
 // held: a command works in the seat, or is about to.
 func (l *lease) held() bool { return !l.First.IsZero() || len(l.Steps) > 0 }
@@ -101,7 +104,7 @@ func (t *turn) catchUp() {
 		if !t.heard(l.at) {
 			l.forget()
 		}
-		if t.shut(l.at) != "" {
+		if t.shut(l.at) != nil {
 			l.quiet = 0
 			for i := range l.Cut {
 				l.Cut[i].since = 0
@@ -132,7 +135,7 @@ func (t *turn) endSeats() {
 		if len(l.Work) > 0 {
 			t.starts(l)
 		}
-		shut := t.shut(l.at) != ""
+		shut := t.shut(l.at) != nil
 		still := !l.held() && l.empty >= t.lay.times.EndReadings
 		if l.held() || shut {
 			l.quiet = 0
@@ -187,9 +190,11 @@ func (t *turn) keep() {
 	}
 }
 
-func (t *turn) endLease(l *lease, c Cause) {
+func (t *turn) endLease(l *lease, c Cause) *finished {
 	t.leases = slices.DeleteFunc(t.leases, func(o *lease) bool { return o == l })
-	t.finish(&finished{request: l.request, Runner: l.Runner, Machine: l.Machine, Given: l.Given, Peak: l.Peak, Cause: c, Granted: l.Granted, Started: l.Started, Ended: t.now})
+	f := &finished{request: l.request, Runner: l.Runner, Machine: l.Machine, Given: l.Given, Peak: l.Peak, Cause: c, Exit: l.Exit, Granted: l.Granted, Started: l.Started, Ended: t.now}
+	t.finish(f)
+	return f
 }
 
 func (t *turn) endTicket(k *ticket, c Cause) {
@@ -209,7 +214,7 @@ func (t *turn) gone(id string) string {
 			continue
 		}
 		if f.Cause == CauseLost {
-			t.refuse(CodeLost, fmt.Sprintf("%s was lost: %s restarted or stopped", id, f.Machine))
+			t.refuse(CodeLost, fmt.Sprintf("%s was lost: %s restarted or stopped", id, f.LostWith))
 		} else {
 			t.refuse(CodeGone, fmt.Sprintf("%s has ended: %s", id, f.Cause))
 		}
@@ -240,10 +245,11 @@ func (ev Wait) apply(t *turn) string {
 func (t *turn) wait(id, who, from string, runs bool) {
 	k, l := t.ticket(id), t.lease(id)
 	var r *request
+	var replaced []string
 	if k != nil {
-		r = &k.request
+		r, replaced = &k.request, k.Replaced
 	} else {
-		r = &l.request
+		r, replaced = &l.request, l.Replaced
 	}
 	switch {
 	case t.elsewhere(r, from):
@@ -251,14 +257,14 @@ func (t *turn) wait(id, who, from string, runs bool) {
 		t.refuse(CodeInvalid, "the waiting command has no name")
 	case l != nil && l.Closing:
 		t.refuse(CodeGone, id+" is closing")
+	case runs && slices.Contains(replaced, who):
+		t.replaced(id)
 	case l != nil:
 		if by := l.there(); runs && by != "" && by != who {
-			t.refuse(CodeHeld, fmt.Sprintf("%s has the seat %s already", by, id))
+			t.refuse(CodeHeld, "another command has the seat "+id+" already") // its name stays unsaid, here and below: see Hold
 		} else if by == who {
 			l.First = t.now
 		}
-	case runs && slices.Contains(k.Replaced, who):
-		t.refuse(CodeReplaced, fmt.Sprintf("%s has taken the place of %s for %s", k.Worker, who, id))
 	default:
 		if runs && k.Worker != who {
 			t.replace(k)
@@ -277,21 +283,30 @@ func (t *turn) wait(id, who, from string, runs bool) {
 	}
 }
 
+// replaced refuses a command that another one has replaced. That one may have worked in the seat and be gone again, so this holds
+// also while nobody is there.
+func (t *turn) replaced(id string) {
+	t.refuse(CodeReplaced, "another command has taken the place of this one for "+id)
+}
+
 // replace takes the place of the command that came to do the work before. It is remembered, because it may only be asleep.
 func (t *turn) replace(k *ticket) {
 	if k.Worker == "" {
 		return
 	}
-	k.Replaced = append(k.Replaced, k.Worker)
-	if extra := len(k.Replaced) - maxReplaced; extra > 0 {
-		k.Replaced = slices.Delete(k.Replaced, 0, extra)
-	}
+	k.Replaced = remember(k.Replaced, k.Worker)
 	k.waiters = slices.DeleteFunc(k.waiters, func(w waiter) bool {
 		if w.runs {
 			t.res.Replaced = w.who
 		}
 		return w.runs
 	})
+}
+
+// remember adds a command to the replaced ones, and forgets the oldest when there are too many.
+func remember(replaced []string, who string) []string {
+	replaced = append(replaced, who)
+	return slices.Delete(replaced, 0, max(0, len(replaced)-maxReplaced))
 }
 
 func (ev Leave) apply(t *turn) string {
@@ -337,24 +352,36 @@ func (ev Hold) apply(t *turn) string {
 	case ev.Step == "" && l.Closing:
 		t.refuse(CodeGone, id+" is closing")
 		return id
+	case ev.Step == "" && slices.Contains(l.Replaced, ev.Who):
+		t.replaced(id)
+		return id
 	case ev.Step == "":
 		by := l.there()
 		if by != "" && by != ev.Who {
-			t.refuse(CodeHeld, fmt.Sprintf("%s works in %s already", by, id))
+			t.refuse(CodeHeld, "another command works in "+id+" already")
 			return id
 		}
 		if by == "" {
+			if l.Holder != "" && l.Holder != ev.Who { // it may come back, or never have heard that the seat was its own
+				l.Replaced = remember(l.Replaced, l.Holder)
+			}
 			l.Holder, t.res.Save = ev.Who, true
 		}
 		l.First = t.now
 	case at >= 0:
 		if by := l.Steps[at].Who; by != ev.Who {
-			t.refuse(CodeHeld, fmt.Sprintf("%s works in %s as %s already", by, id, ev.Step))
+			t.refuse(CodeHeld, fmt.Sprintf("another command works in %s as %s already", id, ev.Step))
 			return id
 		}
 		l.Steps[at].sign = t.now
 	case off < 0 && l.Closing:
 		t.refuse(CodeGone, id+" is closing")
+		return id
+	case len(ev.Step) > LongestName:
+		t.refuse(CodeInvalid, fmt.Sprintf("the name of the step has more than %d bytes", LongestName))
+		return id
+	case off < 0 && len(l.Steps)+len(l.Cut) >= mostSteps:
+		t.refuse(CodeInvalid, fmt.Sprintf("%d further commands work in %s already, more are not taken", mostSteps, id))
 		return id
 	default:
 		l.Steps = append(l.Steps, step{ev.Step, ev.Who, t.now})
@@ -374,11 +401,14 @@ func (ev Done) apply(t *turn) string {
 	}
 	if ev.Step == "" {
 		if by := l.there(); by != "" && by != ev.Who {
-			t.refuse(CodeHeld, fmt.Sprintf("%s works in %s, not %s", by, id, ev.Who))
+			t.refuse(CodeHeld, "another command works in "+id+", not this one")
 			return id
 		}
 		if l.Holder != ev.Who {
 			return id // it was followed by another one, or it never had the seat
+		}
+		if !l.Closing {
+			l.Exit = copied(ev.Exit)
 		}
 		if !l.First.IsZero() {
 			l.First = 0
@@ -389,7 +419,7 @@ func (ev Done) apply(t *turn) string {
 	}
 	if at := slices.IndexFunc(l.Steps, func(w step) bool { return w.Name == ev.Step }); at >= 0 {
 		if by := l.Steps[at].Who; by != ev.Who {
-			t.refuse(CodeHeld, fmt.Sprintf("%s works in %s as %s, not %s", by, id, ev.Step, ev.Who))
+			t.refuse(CodeHeld, fmt.Sprintf("another command works in %s as %s, not this one", id, ev.Step))
 			return id
 		}
 		l.Steps, t.res.Save = slices.Delete(l.Steps, at, at+1), true
@@ -409,6 +439,15 @@ func (t *turn) close(l *lease) {
 		l.empty = 0
 		t.changed(l.ID, PhaseClosing, "")
 	}
+}
+
+// copied keeps the state apart from what the caller has.
+func copied(v *int64) *int64 {
+	if v == nil {
+		return nil
+	}
+	c := *v
+	return &c
 }
 
 func (ev Release) apply(t *turn) string {

@@ -1,0 +1,70 @@
+{
+ "format": 1,
+ "jobs": {
+  "j142": {
+   "moments": [
+    {
+     "time": "2026-12-27T02:48:09Z",
+     "what": "queued"
+    },
+    {
+     "time": "2026-12-27T02:48:09Z",
+     "what": "granted",
+     "text": "linux-1 fits"
+    },
+    {
+     "time": "2026-12-27T02:48:11Z",
+     "what": "running"
+    }
+   ],
+   "old": [],
+   "limits": [
+    {
+     "container": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+     "name": "shop-j142-runner",
+     "limit": {
+      "cpu_milli": 16000,
+      "mem_bytes": 12884901888
+     }
+    },
+    {
+     "container": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+     "name": "shop-j142-db",
+     "limit": {
+      "cpu_milli": 16000,
+      "mem_bytes": 0
+     },
+     "error": "it uses more already"
+    }
+   ],
+   "oom_kills": 1
+  },
+  "j150": {
+   "moments": [
+    {
+     "time": "2026-12-27T03:02:12Z",
+     "what": "queued"
+    }
+   ],
+   "old": null
+  },
+  "j151": {
+   "moments": [
+    {
+     "time": "2026-12-27T01:50:15Z",
+     "what": "queued"
+    }
+   ],
+   "old": [
+    "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+   ]
+  }
+ },
+ "allow": [
+  {
+   "machine": "lab-1",
+   "project": "shop",
+   "until": "2026-12-31T17:00:00Z"
+  }
+ ]
+}

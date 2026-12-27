@@ -72,6 +72,7 @@ func story(seed int64) (o *oracle) {
 		default:
 			w.minutes(1445)
 		}
+		w.look()
 		if len(w.fails) > 0 {
 			break
 		}
@@ -85,6 +86,7 @@ type world struct {
 	between func(a, b int) int
 	r       *rand.Rand
 	n       int
+	looks   int
 	crowd   bool // many small jobs, so that the door has much to look at
 }
 
@@ -161,8 +163,15 @@ func (w *world) round(root string, fresh bool) {
 		want = CodeInvalid
 		w.seen["duplicate"]++
 	}
-	if r := w.report(root, fresh); r.Code != want {
-		w.fail("the report of %s answers %d, expected %d: %s", root, r.Code, want, r.Reason)
+	var used []string
+	for _, m := range w.cfg.Machines {
+		if outermost(m.Name) == root && !w.unused(root) && !w.unused(m.Name) {
+			used = append(used, m.Name)
+		}
+	}
+	r := w.report(root, fresh)
+	if r.Code != want || !slices.Equal(slices.Sorted(slices.Values(r.Used)), slices.Sorted(slices.Values(used))) {
+		w.fail("the report of %s answers %d and was used for %q, expected %d and %q: %s", root, r.Code, r.Used, want, used, r.Reason)
 	}
 }
 
@@ -202,6 +211,12 @@ func (w *world) hold(e *entry, who, step, from string) {
 		want = CodeImpossible
 	case e.closing && !there && !off:
 		want = CodeGone
+	case step == "" && e.replaced[who]:
+		want = CodeReplaced
+		w.seen["replaced and wants to work"]++
+		if e.followed[who] {
+			w.seen["followed in the seat and wants to work"]++
+		}
 	case step == "" && by != "" && by != who:
 		want = CodeHeld
 		w.seen["second command"]++
@@ -216,6 +231,7 @@ func (w *world) hold(e *entry, who, step, from string) {
 	case step == "":
 		if e.holder != "" && e.holder != who {
 			w.seen["another holder"]++
+			e.replaced[e.holder], e.followed[e.holder] = true, true
 		}
 		e.holder = who
 	}
@@ -315,6 +331,14 @@ func (w *world) something() {
 			s.dead[pick(w.r, slices.Sorted(maps.Keys(s.holders)))] = true
 		}
 	case q < 63 && s != nil: // a command comes: a step, one that was cut off, or the first one again
+		if len(s.replaced) > 0 && w.r.Intn(2) == 0 { // or one that was replaced while the ticket waited
+			if who := pick(w.r, slices.Sorted(maps.Keys(s.replaced))); w.r.Intn(2) == 0 {
+				w.waitAs(s, who, true)
+			} else {
+				w.hold(s, who, "", s.from)
+			}
+			return
+		}
 		step := pick(w.r, []string{"", "s1", "s2", "s3"})
 		if len(s.cut) > 0 && w.r.Intn(4) > 0 {
 			step = pick(w.r, slices.Sorted(maps.Keys(s.cut)))
@@ -333,7 +357,14 @@ func (w *world) something() {
 		case 1:
 			w.waitAs(s, pick(w.r, []string{"w1", "w2", "w3"}), w.r.Intn(4) > 0)
 		default:
-			w.hold(s, who, step, s.from)
+			was := s.holder
+			if w.hold(s, who, step, s.from); was != "" && was != s.holder { // the one before it was only away
+				if w.r.Intn(2) == 0 {
+					w.hold(s, was, "", s.from)
+				} else {
+					w.done(s, was, "")
+				}
+			}
 		}
 	case q < 67 && s != nil:
 		step := pick(w.r, []string{"", "s1", "s2"})
@@ -513,6 +544,9 @@ func (w *world) ask() {
 	if r.Intn(5) == 0 {
 		ev.Runner = pick(r, []string{"win", "wsl", "linux", "lab", "nosuch"})
 	}
+	if !w.crowd && r.Intn(3) == 0 {
+		ev.Most = w.between(1, 2)
+	}
 	if !ev.Important || r.Intn(20) == 0 {
 		ev.MemMax, ev.CPUMax = r.Intn(8) == 0, r.Intn(8) == 0
 	}
@@ -687,9 +721,10 @@ func TestRandomStories(t *testing.T) {
 	for _, k := range []string{"seat", "door", "door behind a long job", "door after a long wait", "door away", "choice", "parked", "ended released", "ended idle",
 		"ended never-started", "ended lost", "ended expired", "ended cancelled", "ended dropped", "found off twice", "restarted", "more than the least",
 		"second important", "out of reach", "repeated key 0", "repeated key 3", "repeated key 5", "release 5", "code 2", "code 3", "duplicate", "restart of the controller", "new configuration",
-		"replaced", "replaced and asks again", "run for a seat that is taken", "second command", "another holder", "end of another command", "step given up",
+		"replaced", "replaced and asks again", "replaced and asks for the seat", "replaced and wants to work", "run for a seat that is taken", "second command", "another holder", "end of another command", "step given up",
 		"second command for a step", "misnamed", "ticket dropped", "read again by an agent that was there", "a new connection without a gap",
-		"ahead on a closed machine", "door of 11 to 16", "choice of the most", "pause over", "trouble"} {
+		"ahead on a closed machine", "door of 11 to 16", "choice of the most", "pause over", "trouble", "jobs that must end",
+		"share is full", "share makes room", "share makes no room for a refused one", "followed in the seat and wants to work"} {
 		if seen[k] == 0 && *stories >= 400 {
 			t.Errorf("the stories never reached %q", k)
 		}

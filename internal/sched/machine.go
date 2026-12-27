@@ -71,47 +71,50 @@ func (s *State) heard(m int) bool {
 	return !at.IsZero() && s.now.Sub(at) <= s.lay.times.Stale
 }
 
-// shut says why a machine takes no new job, looking at it and at every machine around it. Empty: it is open.
-func (s *State) shut(m int) string {
+// shut says why a machine takes no new job, looking at it and at every machine around it. nil: it is open.
+func (s *State) shut(m int) *Block {
 	for _, i := range s.lay.machines[m].path {
-		if why := s.shutItself(i); why != "" {
-			return why
+		if closed := s.shutItself(i); closed != nil {
+			return closed
 		}
 	}
-	return ""
+	return nil
 }
 
-func (s *State) shutItself(i int) string {
+func (s *State) shutItself(i int) *Block {
 	m, p := &s.machines[i], &s.lay.machines[i]
+	closed := func(kind BlockKind, ends Point, why string) *Block {
+		return &Block{Kind: kind, Machine: p.Name, Ends: ends, Why: why}
+	}
 	switch {
 	case s.twin(i) >= 0:
-		return s.duplicate(i)
+		return closed(BlockDuplicate, 0, s.duplicate(i))
 	case m.off > 0:
-		return p.Name + " does not run"
+		return closed(BlockOff, 0, p.Name+" does not run")
 	case m.trouble != "" && s.now.Sub(s.machines[p.root].reported) <= s.lay.times.Stale:
-		return p.Name + ": " + m.trouble
+		return closed(BlockTrouble, 0, p.Name+": "+m.trouble)
 	case !s.heard(i):
-		return "no contact with " + p.Name
+		return closed(BlockSilent, 0, "no contact with "+p.Name)
 	case m.Paused && !m.PausedUntil.IsZero():
-		return fmt.Sprintf("%s is paused for another %s", p.Name, m.PausedUntil.Sub(s.now).Round(time.Second))
+		return closed(BlockPaused, m.PausedUntil, fmt.Sprintf("%s is paused for another %s", p.Name, left(m.PausedUntil.Sub(s.now))))
 	case m.Paused:
-		return p.Name + " is paused"
+		return closed(BlockPaused, 0, p.Name+" is paused")
 	case s.now < m.Opens:
-		return fmt.Sprintf("%s rests for %s after a restart, a gap in its readings or a dropped job", p.Name, m.Opens.Sub(s.now).Round(time.Second))
+		return closed(BlockResting, m.Opens, fmt.Sprintf("%s rests for %s after a restart, a gap in its readings or a dropped job", p.Name, left(m.Opens.Sub(s.now))))
 	case m.disk < p.MinDisk:
-		return fmt.Sprintf("%s has %s of free disk, less than %s", p.Name, gib(m.disk), gib(p.MinDisk))
+		return closed(BlockDisk, 0, fmt.Sprintf("%s has %s of free disk, less than %s", p.Name, gib(m.disk), gib(p.MinDisk)))
 	case p.MaxTempC > 0 && !(m.temp > 0):
-		return "the temperature of " + p.Name + " is not known"
+		return closed(BlockNoTemp, 0, "the temperature of "+p.Name+" is not known")
 	case p.MaxTempC > 0 && m.temp > p.MaxTempC:
-		return fmt.Sprintf("%s is at %.1f degrees, above %.1f", p.Name, m.temp, p.MaxTempC)
+		return closed(BlockHot, 0, fmt.Sprintf("%s is at %.1f degrees, above %.1f", p.Name, m.temp, p.MaxTempC))
 	}
-	return ""
+	return nil
 }
 
 // noteClosed keeps since when each machine has been closed without a break.
 func (t *turn) noteClosed() {
 	for i := range t.machines {
-		if t.shut(i) == "" {
+		if t.shut(i) == nil {
 			t.machines[i].closed = 0
 		} else if t.machines[i].closed.IsZero() {
 			t.machines[i].closed = t.now
@@ -166,6 +169,11 @@ func (r Report) apply(t *turn) string {
 		return "" // nothing that the agent says is used
 	}
 	t.connect(root, r.NewConnection)
+	for _, m := range t.lay.machines[root].tree {
+		if !slices.Contains(skip, m) {
+			t.res.Used = append(t.res.Used, t.lay.machines[m].Name)
+		}
+	}
 
 	readings := map[int]*Reading{}
 	for i := range r.Readings {
@@ -378,7 +386,7 @@ func (t *turn) notRunning(i int) {
 func (t *turn) lose(i int) {
 	for _, l := range slices.Clone(t.leases) {
 		if t.lay.under(l.at, i) {
-			t.endLease(l, CauseLost)
+			t.endLease(l, CauseLost).LostWith = t.lay.machines[i].Name
 		}
 	}
 }

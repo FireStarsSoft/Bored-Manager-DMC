@@ -1,0 +1,176 @@
+package link
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
+	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+)
+
+// grace is how long ssh may take to end after its stdin was closed. Then it is killed.
+const grace = 2 * time.Second
+
+// To returns the way for a command that the configuration names: a program of its own, the socket on this machine, or ssh.
+func To(l conf.Link) Dialer { return to(l, wire.Gate{Role: wire.Owner}) }
+
+// ToAgent is To for the agent of a machine. It asks for no more than the role of an agent. A key with a forced command decides that
+// by itself; but when ssh comes in with another key of this user, the agent must not be the owner for it.
+func ToAgent(l conf.Link, machine string) Dialer {
+	return to(l, wire.Gate{Role: wire.Agent, Machine: machine})
+}
+
+func to(l conf.Link, g wire.Gate) Dialer {
+	return func(ctx context.Context) (io.ReadWriteCloser, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if len(l.Connect) > 0 {
+			return start(l.Connect[0], l.Connect[1:])
+		}
+		if l.Controller == "local" {
+			return local(ctx, g)
+		}
+		args, err := sshArgs(l, g)
+		if err != nil {
+			return nil, err
+		}
+		ssh, err := sshPath()
+		if err != nil {
+			return nil, err
+		}
+		return start(ssh, args)
+	}
+}
+
+// local connects over the socket, where no gateway writes the first line. Who can open the socket may do everything.
+func local(ctx context.Context, g wire.Gate) (io.ReadWriteCloser, error) {
+	path, err := SocketPath()
+	if err != nil {
+		return nil, err
+	}
+	conn, err := dialSocket(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	if err := wire.Write(conn, wire.KindGate, 0, g); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return conn, nil
+}
+
+// sshArgs returns the arguments of ssh. It never asks for a password, gives up after 10 seconds without a network, and ends when
+// nothing has come back for 45.
+//
+// The key decides the role, so this connection must not travel over one that was opened with another key: the sharing of connections
+// is off, whatever the configuration of the user says. Off too is what would give the controller a way back to this machine, or
+// fail because a port is taken by the connection before.
+func sshArgs(l conf.Link, g wire.Gate) ([]string, error) {
+	switch {
+	case l.Controller == "" || strings.HasPrefix(l.Controller, "-"): // ssh would take the second one as an option
+		return nil, fmt.Errorf("%q is no SSH alias: set controller in client.toml", l.Controller)
+	case l.Program == "":
+		return nil, errors.New("set program in client.toml: the full path of dmc on the controller")
+	}
+	args := []string{
+		"-T",
+		"-o", "BatchMode=yes",
+		"-o", "ConnectTimeout=10",
+		"-o", "ServerAliveInterval=15",
+		"-o", "ServerAliveCountMax=3",
+		"-o", "ControlMaster=no",
+		"-o", "ControlPath=none",
+		"-o", "ClearAllForwardings=yes",
+		"-o", "ForwardAgent=no",
+		"-o", "ForwardX11=no",
+		l.Controller, l.Program, "gateway",
+	}
+	if g.Role == wire.Agent {
+		// A shell on the controller reads this, and nothing says what a name may have in it.
+		args = append(args, "--role", string(g.Role), "--machine", "'"+strings.ReplaceAll(g.Machine, "'", `'\''`)+"'")
+	}
+	return args, nil
+}
+
+// process is a program whose stdin and stdout are the connection.
+type process struct {
+	io.Writer
+	io.Reader
+	cmd   *exec.Cmd
+	stdin io.Closer
+	said  tail
+}
+
+func start(name string, args []string) (io.ReadWriteCloser, error) {
+	p := &process{cmd: exec.Command(name, args...)}
+	in, err := p.cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	out, err := p.cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	p.Writer, p.stdin, p.Reader = in, in, out
+	p.cmd.Stderr = &p.said // not on the terminal: the work of the user or the screen is there
+	p.cmd.SysProcAttr = apart()
+	p.cmd.WaitDelay = time.Second // a program that ssh has started may keep stderr open
+	if err := p.cmd.Start(); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// exited is how the program has ended by itself.
+type exited struct {
+	name string
+	code int
+	said string
+}
+
+func (e *exited) Error() string {
+	text := fmt.Sprintf("%s ended with code %d", e.name, e.code)
+	if e.said != "" {
+		text += ": " + e.said
+	}
+	return text
+}
+
+// Close closes stdin and waits until the program has ended. It returns an *exited when that was with a code other than 0. A program
+// that had to be killed, or was killed by somebody, has none.
+func (p *process) Close() error {
+	p.stdin.Close()
+	kill := time.AfterFunc(grace, func() { p.cmd.Process.Kill() })
+	p.cmd.Wait() // it also closes stdout, which frees a Read
+	if code := p.cmd.ProcessState.ExitCode(); kill.Stop() && code > 0 {
+		name := strings.TrimSuffix(filepath.Base(p.cmd.Path), ".exe")
+		return &exited{name, code, p.said.last()}
+	}
+	return nil
+}
+
+// tail keeps the end of what was written to it. It belongs to the goroutine that copies stderr, and after Wait to who called that.
+type tail struct{ b []byte }
+
+func (t *tail) Write(b []byte) (int, error) {
+	const most = 2 << 10
+	t.b = append(t.b, b...)
+	if len(t.b) > most {
+		t.b = append([]byte(nil), t.b[len(t.b)-most:]...)
+	}
+	return len(b), nil
+}
+
+// last returns the last line with something on it: that is where ssh says why.
+func (t *tail) last() string {
+	b := bytes.TrimSpace(t.b)
+	return string(bytes.TrimSpace(b[bytes.LastIndexAny(b, "\r\n")+1:]))
+}

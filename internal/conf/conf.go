@@ -1,0 +1,90 @@
+// Package conf reads the two files of configuration. A key that it does not know is an error with its name.
+package conf
+
+import (
+	"time"
+
+	"github.com/FireStarsSoft/DevMachinesController/internal/sched"
+)
+
+// Machines is machines.toml, on the controller only.
+//
+//	here       = "lab-1"      # the machine of the controller, when it is one of the nodes: it is then read without another agent
+//	utc_offset = "+07:00"
+//
+//	[node.win-1]
+//	kind    = "windows"
+//	reserve = { cpu = 2, ram = 10, commit = 10 }
+//
+//	[node."win-1/wsl"]
+//	kind    = "wsl-vm"
+//	parent  = "win-1"
+//	reserve = { cpu = 2, ram = 2 }
+//
+//	[node.linux-1]
+//	kind         = "linux"
+//	reserve      = { cpu = 2, ram = 2 }
+//	min_disk_gib = 15
+//
+//	[runner.linux-1]
+//	node   = "linux-1"
+//	labels = ["linux", "x64", "docker", "kvm"]
+//	ssh    = "linux-1"
+//
+//	[times]                   # each has a default; the names of sched.Times and of Timing in small letters
+//	warm_agent = "1m"
+//	beat       = "30s"
+type Machines struct {
+	Sched  sched.Config // in the order of the file
+	Kinds  []string     // likewise, one for each machine: see view.KindLinux
+	Here   string       // empty: the controller reads no machine itself
+	Offset int          // in seconds: only for showing times of day
+	Timing Timing
+}
+
+// Timing is the part of [times] that package sched does not know.
+type Timing struct {
+	Round  time.Duration // agents read and report
+	Beat   time.Duration // commands send a sign
+	Answer time.Duration // without an answer the connection counts as cut
+	Tick   time.Duration // the controller lets time pass
+	// Late: when the last event that was taken in is older than this, the controller goes on as after a restart. The last sign of a
+	// command can be Beat and Answer old already, and with Late it must not come to sched.Times.HolderLost: the first event would
+	// count commands as gone whose signs wait to be read. A file in which it does is refused.
+	Late time.Duration
+}
+
+// DefaultTiming returns the usual ones.
+func DefaultTiming() Timing {
+	return Timing{Round: 5 * time.Second, Beat: 30 * time.Second, Answer: 20 * time.Second, Tick: 5 * time.Second, Late: 35 * time.Second}
+}
+
+// Client is client.toml: how the commands and the agent on this computer reach the controller. $DMC_CONFIG names another file.
+//
+//	machine    = "win-1"                       # in WSL: win-1/wsl
+//	controller = "lab-1"                       # SSH alias, or "local"
+//	program    = "~/.local/bin/dmc"            # on the controller; the login shell there reads the ~
+//
+//	[agent]
+//	controller = "lab-1-agent"                 # another alias of the same machine, with the key of the agent and IdentitiesOnly
+//	distro     = "docker-desktop"
+type Client struct {
+	Machine string // name of this machine in the tree
+	Command Link
+	Agent   Agent
+}
+
+// Link is one way to the controller.
+type Link struct {
+	Controller string   // SSH alias, or "local": the socket on this machine
+	Program    string   // full path of dmc on the controller, or one that begins with ~/
+	Connect    []string // the whole command instead of ssh; Controller and Program are not used then
+}
+
+// Agent is what only dmc agent needs. It has a way of its own, because its key gives another role than that of the commands. What
+// becomes part of a command or a path on this computer stands here and never comes from the controller.
+type Agent struct {
+	Link   Link   // Program as for the commands when it is not given
+	Disk   string // path on the file system that is looked at; "/" or "C:\" when it is not given
+	Distro string // Windows: the distribution of WSL that is read; "docker-desktop" when it is not given
+}

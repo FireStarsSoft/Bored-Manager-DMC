@@ -20,7 +20,8 @@ const (
 // no second ticket: it is then a [Wait] for the job that the Key made the first time, with the answers of a Wait. Only for
 // a job that has ended the answer is CodeOK with that job.
 //
-// Codes: [CodeOK], [CodeInvalid], [CodeImpossible], and those of [Wait] for a Key seen before.
+// Codes: [CodeOK], [CodeInvalid], also when there are too many jobs already, [CodeImpossible] with [Result.Choices], and those of
+// [Wait] for a Key seen before.
 type Submit struct {
 	// Key is made up by the caller, one per request. The same Key never makes a second ticket.
 	Key string
@@ -60,9 +61,18 @@ type Submit struct {
 	Need   []string
 
 	// Containers and ComposeProject are fixed names that the work uses instead of names made from the ID. The caller
-	// recognises the work by them; this package only keeps them.
+	// recognises the work by them; this package only keeps them. At most 20, and no name longer than [LongestName], as in Need.
 	Containers     []string
 	ComposeProject string
+
+	// Most is the share of the queue for a command that the caller trusts less than others: so many jobs from the machine From that were
+	// all asked for with a share may wait or have a seat. Jobs that came without one, such as those of people there, are not counted.
+	// 0: only the limit of 500 for all together counts.
+	//
+	// When the share is full, the oldest parked ticket among those jobs ends as CauseExpired and this one is taken; with none
+	// parked it is refused. At the limit for all it is the same, and a request without a share then ends the oldest parked ticket
+	// that came with one, from any machine. A request that is refused, or whose Key was seen before, ends nothing.
+	Most int
 }
 
 // Wait says that a command waits for a ticket. Send it when the command starts and then every 30 seconds. A parked ticket
@@ -70,8 +80,9 @@ type Submit struct {
 // seat it counts as a sign of life, like [Hold]. A seat that is closing answers CodeGone.
 //
 // At most one command with Runs waits for a ticket. A new one takes the place of the older one, which is named in
-// [Result.Replaced] and must be told: it ends without having run anything. If it asks again it gets CodeReplaced. Once a
-// command works in the seat, or is about to, another one with Runs gets CodeHeld.
+// [Result.Replaced] and must be told: it ends without having run anything. If it asks again it gets CodeReplaced, also when the
+// ticket has become a seat and nobody is there: the newer one may have worked. Once a command works in the seat, or is about to,
+// another one with Runs gets CodeHeld. The one that a new holder followed gets CodeReplaced too: see [Hold].
 //
 // Codes: [CodeOK], [CodeImpossible] when typed on another machine than the one the ticket came from, [CodeInvalid]
 // without Who, [CodeHeld], [CodeReplaced], [CodeGone], [CodeLost].
@@ -91,10 +102,15 @@ type Leave struct{ ID, Who string }
 // Who names the command. Step is empty for the one that does the work of the ticket, and a name for every further command
 // in the same seat. A command whose connection was cut simply sends Hold again. While one is there, another Who for the
 // same Step gets CodeHeld. A restart of the caller counts as a sign of every command that was there, those of steps too, so they
-// have [Times.HolderLost] from then on to come back. A seat that is closing takes no new holder.
+// have [Times.HolderLost] from then on to come back. A seat that is closing takes no new holder. A command that was replaced while
+// the ticket waited gets CodeReplaced; see [Wait]. So does one that had the seat, was gone, and was followed by another one: from
+// then on it cannot come back, also when nobody is there. If it works all the same it goes on without the seat, and its end
+// changes nothing.
 //
-// Codes: [CodeOK], [CodeImpossible] when typed on another machine, [CodeInvalid] without Who or for a ticket that still
-// waits, [CodeHeld], [CodeGone], [CodeLost].
+// No Reason of any answer has the Who of a command: with it somebody else could end the work of that one.
+//
+// Codes: [CodeOK], [CodeImpossible] when typed on another machine, [CodeInvalid] without Who, for a ticket that still waits or with
+// 1,000 further commands in the seat, [CodeHeld], [CodeReplaced], [CodeGone], [CodeLost].
 type Hold struct{ ID, Who, Step, From string }
 
 // Done says that a command in the seat has ended. The end of the first command (empty Step) closes the seat; it is free
@@ -103,7 +119,10 @@ type Hold struct{ ID, Who, Step, From string }
 //
 // Codes: [CodeOK], [CodeInvalid] without Who or for a ticket that still waits, [CodeHeld] when another command works
 // there, [CodeGone], [CodeLost].
-type Done struct{ ID, Who, Step string }
+type Done struct {
+	ID, Who, Step string
+	Exit          *int64 // of the command; nil: not known. Kept only when this Done closes the seat
+}
 
 // Release gives a seat back that no command holds.
 //

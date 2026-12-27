@@ -1,0 +1,26 @@
+# Entries for ~/.ssh/config on a machine that connects to the controller.
+
+# For commands. A normal login: it may do everything.
+Host lab-1
+    HostName lab-1.example
+    User dev
+
+# The key decides the role, so each of these has a key of its own, which authorized_keys ties to one machine. IdentitiesOnly leaves out
+# the keys of ssh-agent. It does not leave out those of other parts of this file: IdentityFile lines add up, and the first key that the
+# controller takes counts. So no part that also fits these names, such as Host *, may have an IdentityFile. ssh -G lab-1-agent shows
+# which ones are offered.
+
+# For dmc agent.
+Host lab-1-agent
+    HostName lab-1.example
+    User dev
+    IdentityFile ~/.ssh/dmc-agent
+    IdentitiesOnly yes
+
+# For CI on a machine where people use dmc too. Give CI a client.toml of its own with controller = "lab-1-ci", and name that file in
+# DMC_CONFIG: without it CI would come in as lab-1, with all rights.
+Host lab-1-ci
+    HostName lab-1.example
+    User dev
+    IdentityFile ~/.ssh/dmc-ci
+    IdentitiesOnly yes

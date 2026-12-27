@@ -325,6 +325,7 @@ type ask struct {
 	need                      []string
 	runner, from, project     string
 	key                       string
+	most                      int     // the share of the caller
 	use                       float64 // GiB in use from the start
 	work                      bool    // visible work from the start
 }
@@ -340,7 +341,7 @@ func (d *desk) submit(name string, cpu, mem float64, a ask) Submit {
 		a.project = "p-" + strings.ToLower(name)
 	}
 	ev := Submit{Key: a.key, Who: name, From: a.from, Runs: !a.seatOnly, Project: a.project, Name: "test", Description: "a test", Important: a.important,
-		CPU: th(cpu), Mem: gb(mem), CPUMax: a.cpuMax, MemMax: a.memMax, Runner: a.runner, Need: a.need}
+		CPU: th(cpu), Mem: gb(mem), CPUMax: a.cpuMax, MemMax: a.memMax, Runner: a.runner, Need: a.need, Most: a.most}
 	if a.important {
 		ev.Reason = "a test"
 	}
@@ -592,7 +593,7 @@ func seq(name string, c func() setup, f func(*desk)) sequence {
 }
 
 func TestSequences(t *testing.T) {
-	for _, s := range slices.Concat(sequences(), examples(), limitSequences(), caseSequences(), identitySequences(), restartSequences(), gapSequences()) {
+	for _, s := range slices.Concat(sequences(), examples(), limitSequences(), caseSequences(), identitySequences(), restartSequences(), gapSequences(), shareSequences(), choiceSequences()) {
 		t.Run(s.name, func(t *testing.T) {
 			t.Parallel()
 			d := s.run()

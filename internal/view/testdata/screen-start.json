@@ -1,0 +1,241 @@
+{
+ "format": 1,
+ "made": "2026-12-27T03:02:15Z",
+ "controller": {
+  "version": "0.1.0",
+  "started": "2026-12-27T03:01:55Z",
+  "machine": "lab-1",
+  "utc_offset_s": 25200,
+  "times_s": {
+   "answer": 20,
+   "beat": 30,
+   "closed_door": 1800,
+   "door_window": 1800,
+   "grace": 120,
+   "head_start": 3600,
+   "holder_lost": 90,
+   "idle": 900,
+   "keep_finished": 604800,
+   "keep_parked": 86400,
+   "late": 35,
+   "load_window": 300,
+   "long_run": 14400,
+   "long_wait": 259200,
+   "round": 5,
+   "stale": 15,
+   "tick": 5,
+   "warm_agent": 60,
+   "warm_boot": 300,
+   "warm_drop": 300
+  }
+ },
+ "machines": [
+  {
+   "name": "win-1",
+   "kind": "windows",
+   "open": false,
+   "closed": {
+    "kind": "resting",
+    "machine": "win-1",
+    "ends": "2026-12-27T03:02:55Z",
+    "why": "win-1 rests for 40s after a restart, a gap in its readings or a dropped job"
+   },
+   "since": "2026-12-27T03:01:55Z",
+   "read": "2026-12-27T03:02:13Z",
+   "total": {
+    "cpu_milli": 24000,
+    "mem_bytes": 103079215104,
+    "commit_bytes": 120259084288
+   },
+   "reserve": {
+    "cpu_milli": 2000,
+    "mem_bytes": 10737418240,
+    "commit_bytes": 10737418240
+   },
+   "outside": {
+    "cpu_milli": 5200,
+    "mem_bytes": 54760833024,
+    "commit_bytes": 88046829568
+   },
+   "held": {
+    "cpu_milli": 0,
+    "mem_bytes": 0
+   },
+   "free": {
+    "cpu_milli": 16800,
+    "mem_bytes": 37580963840,
+    "commit_bytes": 21474836480
+   },
+   "disk_free_bytes": 103079215104,
+   "restarts": 2,
+   "agent": "0.1.0"
+  },
+  {
+   "name": "win-1/wsl",
+   "parent": "win-1",
+   "kind": "wsl-vm",
+   "open": false,
+   "closed": {
+    "kind": "resting",
+    "machine": "win-1",
+    "ends": "2026-12-27T03:02:55Z",
+    "why": "win-1 rests for 40s after a restart, a gap in its readings or a dropped job"
+   },
+   "since": "2026-12-27T03:01:55Z",
+   "read": "2026-12-27T03:02:13Z",
+   "total": {
+    "cpu_milli": 24000,
+    "mem_bytes": 51539607552
+   },
+   "reserve": {
+    "cpu_milli": 2000,
+    "mem_bytes": 2147483648
+   },
+   "outside": {
+    "cpu_milli": 2100,
+    "mem_bytes": 12348030976
+   },
+   "held": {
+    "cpu_milli": 0,
+    "mem_bytes": 0
+   },
+   "free": {
+    "cpu_milli": 19900,
+    "mem_bytes": 37044092928
+   },
+   "disk_free_bytes": 431644213248,
+   "restarts": 3,
+   "agent": "0.1.0"
+  },
+  {
+   "name": "linux-1",
+   "kind": "linux",
+   "open": false,
+   "closed": {
+    "kind": "silent",
+    "machine": "linux-1",
+    "why": "no contact with linux-1"
+   },
+   "since": "2026-12-27T03:01:55Z",
+   "total": {
+    "cpu_milli": 0,
+    "mem_bytes": 0
+   },
+   "reserve": {
+    "cpu_milli": 2000,
+    "mem_bytes": 2147483648
+   },
+   "outside": {
+    "cpu_milli": 0,
+    "mem_bytes": 0
+   },
+   "held": {
+    "cpu_milli": 0,
+    "mem_bytes": 0
+   },
+   "free": {
+    "cpu_milli": -2000,
+    "mem_bytes": -2147483648
+   },
+   "min_disk_bytes": 16106127360,
+   "restarts": 0
+  },
+  {
+   "name": "lab-1",
+   "kind": "linux",
+   "open": false,
+   "closed": {
+    "kind": "resting",
+    "machine": "lab-1",
+    "ends": "2026-12-27T03:02:55Z",
+    "why": "lab-1 rests for 40s after a restart, a gap in its readings or a dropped job"
+   },
+   "since": "2026-12-27T03:01:55Z",
+   "read": "2026-12-27T03:02:13Z",
+   "total": {
+    "cpu_milli": 8000,
+    "mem_bytes": 17179869184
+   },
+   "reserve": {
+    "cpu_milli": 2000,
+    "mem_bytes": 2147483648
+   },
+   "outside": {
+    "cpu_milli": 700,
+    "mem_bytes": 2469606195
+   },
+   "held": {
+    "cpu_milli": 0,
+    "mem_bytes": 0
+   },
+   "free": {
+    "cpu_milli": 5300,
+    "mem_bytes": 12562779341
+   },
+   "disk_free_bytes": 54760833024,
+   "temp_c": 58,
+   "max_temp_c": 75,
+   "restarts": 0,
+   "agent": "0.1.0"
+  }
+ ],
+ "runners": [
+  {
+   "name": "win-1",
+   "machine": "win-1",
+   "labels": [
+    "windows",
+    "x64"
+   ]
+  },
+  {
+   "name": "wsl",
+   "machine": "win-1/wsl",
+   "labels": [
+    "linux",
+    "x64",
+    "docker",
+    "wsl"
+   ]
+  },
+  {
+   "name": "linux-1",
+   "machine": "linux-1",
+   "labels": [
+    "linux",
+    "x64",
+    "docker",
+    "kvm"
+   ],
+   "ssh": "linux-1"
+  },
+  {
+   "name": "lab-1",
+   "machine": "lab-1",
+   "labels": [
+    "linux",
+    "x64",
+    "docker",
+    "lab"
+   ],
+   "ssh": "lab-1",
+   "exclusive": "lab",
+   "allow": [
+    {
+     "project": "demo"
+    },
+    {
+     "project": "shop",
+     "until": "2026-12-31T17:00:00Z"
+    }
+   ]
+  }
+ ],
+ "strays": [],
+ "running": [],
+ "waiting": [],
+ "ended": null,
+ "ended_count": 0,
+ "works": null,
+ "load": null
+}

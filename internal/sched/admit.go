@@ -81,22 +81,20 @@ func (t *turn) admit() {
 		var best *offer
 		var fit, whys []string
 		tie := ""
-		for _, name := range k.Runners {
-			if t.lay.runner(name) == nil {
-				whys = append(whys, name+": it is no longer configured")
-			}
+		for _, name := range t.goneRunners(k) {
+			whys = append(whys, name+": "+goneBlock().Why)
 		}
 		for _, may := range k.options {
 			r, name := may.runner, may.runner.Name
-			if may.miss != "" {
+			if may.miss != nil {
 				if slices.Contains(k.Runners, name) { // it could take the ticket once, and the reason must say why not now
-					whys = append(whys, name+": "+may.miss)
+					whys = append(whys, name+": "+may.miss.Why)
 				}
 				continue
 			}
-			o, why := t.offer(k, r, treeOf(t.lay.machines[r.machine].root))
-			if why != "" {
-				whys = append(whys, name+": "+why)
+			o, blocks := t.offer(k, r, treeOf(t.lay.machines[r.machine].root))
+			if blocks != nil {
+				whys = append(whys, name+": "+sentence(blocks))
 				continue
 			}
 			fit = append(fit, name)
@@ -157,14 +155,14 @@ func (o *offer) compare(other *offer, k *ticket) int {
 	return cmp.Compare(o.share, other.share)
 }
 
-// offer looks at one runner for one ticket. It returns the seat, or why there is none.
-func (s *State) offer(k *ticket, r *runner, t *tree) (*offer, string) {
-	if why := s.shut(r.machine); why != "" {
-		return nil, why
+// offer looks at one runner for one ticket. It returns the seat, or what is in the way.
+func (s *State) offer(k *ticket, r *runner, t *tree) (*offer, []Block) {
+	if closed := s.shut(r.machine); closed != nil {
+		return nil, []Block{*closed}
 	}
 	marked, least := s.marks(t.pools, r.machine), s.spread(t.pools, r.machine, k.Asked)
-	if why := s.full(t, least, marked); why != "" {
-		return nil, why
+	if blocks := s.full(t, least, marked); blocks != nil {
+		return nil, blocks
 	}
 	most := make(load, len(t.pools)) // what this ticket may take from each pool
 	for i := range most {
@@ -182,14 +180,16 @@ func (s *State) offer(k *ticket, r *runner, t *tree) (*offer, string) {
 		if !known {
 			var tooMany bool
 			if slacks, tooMany = s.slacks(p, at, t); tooMany {
-				return nil, fmt.Sprintf("it may delay %s: more than %d jobs and tickets to look at", p.ID, maxOthers)
+				return nil, []Block{{Kind: BlockCrowd, Machine: r.Machine, Job: p.ID,
+					Why: fmt.Sprintf("it may delay %s: more than %d jobs and tickets to look at", p.ID, maxOthers)}}
 			}
 			t.doors[p.ID] = slacks
 		}
 		for _, d := range slacks {
 			for i := range least {
 				if least[i] > d.most[i] {
-					return nil, fmt.Sprintf("it would delay %s: with %s left%s, %s fits%s, but not together with this job", p.ID, only(d.left[i]), d.beside, p.ID, d.when)
+					return nil, []Block{{Kind: BlockDelays, Machine: s.lay.machines[t.pools[i].machine].Name, Job: p.ID, Left: d.left[i],
+						Why: fmt.Sprintf("it would delay %s: with %s left%s, %s fits%s, but not together with this job", p.ID, only(d.left[i]), d.beside, p.ID, d.when)}}
 				}
 				most[i] = min(most[i], d.most[i])
 			}
@@ -208,7 +208,7 @@ func (s *State) offer(k *ticket, r *runner, t *tree) (*offer, string) {
 			o.share = min(o.share, float64(t.room[i]-t.taken[i]-v)/float64(t.size[i]))
 		}
 	}
-	return o, ""
+	return o, nil
 }
 
 func only(ids []string) string {
@@ -236,9 +236,8 @@ func smallest(pools []pool, most load, marked []bool, threads bool) int64 {
 }
 
 // full says where there is no place for a load, or nothing.
-func (s *State) full(t *tree, a load, marked []bool) string {
+func (s *State) full(t *tree, a load, marked []bool) (where []Block) {
 	alone := !a.within(t.room, marked)
-	var where []string
 	for i, p := range t.pools {
 		free := t.room[i] - t.taken[i]
 		if !marked[i] || a[i] <= free || alone && a[i] <= t.room[i] {
@@ -248,20 +247,22 @@ func (s *State) full(t *tree, a load, marked []bool) string {
 		if p.kind == "threads" {
 			write = threads
 		}
-		name := s.lay.machines[p.machine].Name
+		b := Block{Kind: BlockFull, Machine: s.lay.machines[p.machine].Name, Resource: p.kind, Need: a[i], Free: free}
 		if alone {
-			where = append(where, fmt.Sprintf("%s %s: outside load leaves %s, %s needed", name, p.kind, write(t.room[i]), write(a[i])))
+			b.Kind, b.Free = BlockOutside, t.room[i]
+			b.Why = fmt.Sprintf("%s %s: outside load leaves %s, %s needed", b.Machine, p.kind, write(t.room[i]), write(a[i]))
 		} else {
-			where = append(where, fmt.Sprintf("%s %s: %s free, %s needed", name, p.kind, write(free), write(a[i])))
+			b.Why = fmt.Sprintf("%s %s: %s free, %s needed", b.Machine, p.kind, write(free), write(a[i]))
 		}
+		where = append(where, b)
 	}
-	return strings.Join(where, ", ")
+	return where
 }
 
 // runnerIn returns the machine of the runner that a ticket could get in the tree of m, or -1.
 func (s *State) runnerIn(k *ticket, m int) int {
 	for _, o := range k.options {
-		if o.miss == "" && s.lay.machines[o.runner.machine].root == s.lay.machines[m].root {
+		if o.miss == nil && s.lay.machines[o.runner.machine].root == s.lay.machines[m].root {
 			return o.runner.machine
 		}
 	}
@@ -326,7 +327,7 @@ func (s *State) longRun(l *lease) bool {
 // not know it yet; the job runs from its first Hold.
 func (t *turn) grant(k *ticket, o *offer, why string) {
 	t.tickets = slices.DeleteFunc(t.tickets, func(q *ticket) bool { return q == k })
-	l := &lease{request: k.request, Runner: o.runner.Name, Machine: o.runner.Machine, Given: o.a, Why: why, Granted: t.now, at: o.runner.machine}
+	l := &lease{request: k.request, Runner: o.runner.Name, Machine: o.runner.Machine, Given: o.a, Why: why, Granted: t.now, Replaced: k.Replaced, at: o.runner.machine}
 	if i := slices.IndexFunc(k.waiters, func(w waiter) bool { return w.runs }); i >= 0 {
 		l.Holder, l.First = k.waiters[i].who, k.waiters[i].sign
 	}

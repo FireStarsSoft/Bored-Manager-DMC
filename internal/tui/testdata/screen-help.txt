@@ -1,0 +1,30 @@
+Dev Machines  Overview                                                                     Every 5 s  27/12 10:02:15 +07
+What the Words Mean ────────────────────────────────────────────────────────────────────────────────────────────────────
+Job               One piece of work. The controller gives its ID; the job states its name and description
+Seat              The CPU and RAM that a job holds until its work has ended
+CPU (Threads)     One thread is one logical processor. Used CPU is counted the same way: 2.5 is two and a half threads
+Commit (GiB)      The memory that Windows has promised to programs. It can run out while RAM is still free
+Reserved          Never given to a job, so the machine stays usable
+Other Load        Used by programs that have no seat
+Held by Jobs      What the jobs asked for, even while they use less
+wsl               Linux inside win-1. A job there takes room from both
+!                 Important: queued as if it had asked 60 min earlier. One may wait per project
+Parked            No command waits for the job. It keeps its place for at most 24 hours and lets others pass
+
+How a Job Can End ──────────────────────────────────────────────────────────────────────────────────────────────────────
+Finished, Failed  The command ended with exit code 0, or with another one
+Idle              No command and no work was seen for 15 min
+Never Started     It got a seat, but no work was seen for 15 min
+Lost              Its machine restarted. Look at what it left behind; nothing is started again by itself
+Expired           It was parked for 24 hours, or was a job of CI and made room for a newer one
+Cancelled         Taken out of the queue with dmc cancel
+Dropped           Removed with dmc drop
+
+Keys ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Tab ↑ ↓           The next list, and up and down in it. Enter opens the job marked with >
++ −               Refresh faster or slower
+This screen only shows. Changes go through commands: dmc --help. History: dmc history
+
+
+
+Esc Back   q Quit

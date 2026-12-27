@@ -1,0 +1,1976 @@
+{
+ "format": 1,
+ "made": "2026-12-27T03:02:15Z",
+ "controller": {
+  "version": "0.1.0",
+  "started": "2026-12-20T01:14:03Z",
+  "machine": "lab-1",
+  "utc_offset_s": 25200,
+  "times_s": {
+   "answer": 20,
+   "beat": 30,
+   "closed_door": 1800,
+   "door_window": 1800,
+   "grace": 120,
+   "head_start": 3600,
+   "holder_lost": 90,
+   "idle": 900,
+   "keep_finished": 604800,
+   "keep_parked": 86400,
+   "late": 35,
+   "load_window": 300,
+   "long_run": 14400,
+   "long_wait": 259200,
+   "round": 5,
+   "stale": 15,
+   "tick": 5,
+   "warm_agent": 60,
+   "warm_boot": 300,
+   "warm_drop": 300
+  }
+ },
+ "machines": [
+  {
+   "name": "win-1",
+   "kind": "windows",
+   "open": true,
+   "read": "2026-12-27T03:02:13Z",
+   "total": {
+    "cpu_milli": 24000,
+    "mem_bytes": 103079215104,
+    "commit_bytes": 120259084288
+   },
+   "reserve": {
+    "cpu_milli": 2000,
+    "mem_bytes": 10737418240,
+    "commit_bytes": 10737418240
+   },
+   "outside": {
+    "cpu_milli": 5200,
+    "mem_bytes": 54760833024,
+    "commit_bytes": 88046829568
+   },
+   "held": {
+    "cpu_milli": 14000,
+    "mem_bytes": 21474836480,
+    "commit_bytes": 21474836480
+   },
+   "free": {
+    "cpu_milli": 2800,
+    "mem_bytes": 16106127360
+   },
+   "disk_free_bytes": 103079215104,
+   "restarts": 2,
+   "agent": "0.1.0"
+  },
+  {
+   "name": "win-1/wsl",
+   "parent": "win-1",
+   "kind": "wsl-vm",
+   "open": true,
+   "read": "2026-12-27T03:02:13Z",
+   "total": {
+    "cpu_milli": 24000,
+    "mem_bytes": 51539607552
+   },
+   "reserve": {
+    "cpu_milli": 2000,
+    "mem_bytes": 2147483648
+   },
+   "outside": {
+    "cpu_milli": 2100,
+    "mem_bytes": 12348030976
+   },
+   "held": {
+    "cpu_milli": 6000,
+    "mem_bytes": 8589934592
+   },
+   "free": {
+    "cpu_milli": 13900,
+    "mem_bytes": 28454158336
+   },
+   "disk_free_bytes": 431644213248,
+   "restarts": 3,
+   "agent": "0.1.0"
+  },
+  {
+   "name": "linux-1",
+   "kind": "linux",
+   "open": true,
+   "read": "2026-12-27T03:02:13Z",
+   "total": {
+    "cpu_milli": 64000,
+    "mem_bytes": 68719476736
+   },
+   "reserve": {
+    "cpu_milli": 2000,
+    "mem_bytes": 2147483648
+   },
+   "outside": {
+    "cpu_milli": 11000,
+    "mem_bytes": 35970351104
+   },
+   "held": {
+    "cpu_milli": 26000,
+    "mem_bytes": 27917287424
+   },
+   "free": {
+    "cpu_milli": 25000,
+    "mem_bytes": 2684354560
+   },
+   "disk_free_bytes": 225485783040,
+   "min_disk_bytes": 16106127360,
+   "restarts": 0,
+   "agent": "0.1.0"
+  },
+  {
+   "name": "lab-1",
+   "kind": "linux",
+   "open": true,
+   "read": "2026-12-27T03:02:13Z",
+   "total": {
+    "cpu_milli": 8000,
+    "mem_bytes": 17179869184
+   },
+   "reserve": {
+    "cpu_milli": 2000,
+    "mem_bytes": 2147483648
+   },
+   "outside": {
+    "cpu_milli": 700,
+    "mem_bytes": 2469606195
+   },
+   "held": {
+    "cpu_milli": 0,
+    "mem_bytes": 0
+   },
+   "free": {
+    "cpu_milli": 5300,
+    "mem_bytes": 12562779341
+   },
+   "disk_free_bytes": 54760833024,
+   "temp_c": 58,
+   "max_temp_c": 75,
+   "restarts": 0,
+   "agent": "0.1.0"
+  }
+ ],
+ "runners": [
+  {
+   "name": "win-1",
+   "machine": "win-1",
+   "labels": [
+    "windows",
+    "x64"
+   ]
+  },
+  {
+   "name": "wsl",
+   "machine": "win-1/wsl",
+   "labels": [
+    "linux",
+    "x64",
+    "docker",
+    "wsl"
+   ]
+  },
+  {
+   "name": "linux-1",
+   "machine": "linux-1",
+   "labels": [
+    "linux",
+    "x64",
+    "docker",
+    "kvm"
+   ],
+   "ssh": "linux-1"
+  },
+  {
+   "name": "lab-1",
+   "machine": "lab-1",
+   "labels": [
+    "linux",
+    "x64",
+    "docker",
+    "lab"
+   ],
+   "ssh": "lab-1",
+   "exclusive": "lab",
+   "allow": [
+    {
+     "project": "demo"
+    },
+    {
+     "project": "shop",
+     "until": "2026-12-31T17:00:00Z"
+    }
+   ]
+  }
+ ],
+ "strays": [
+  {
+   "machine": "linux-1",
+   "name": "shop-stack",
+   "containers": 14,
+   "use": {
+    "cpu_milli": 5200,
+    "mem_bytes": 22978075034
+   }
+  },
+  {
+   "machine": "linux-1",
+   "name": "maps-db",
+   "containers": 3,
+   "use": {
+    "cpu_milli": 1900,
+    "mem_bytes": 6764573491
+   }
+  },
+  {
+   "machine": "linux-1",
+   "name": "quiet_turing",
+   "containers": 1,
+   "use": {
+    "cpu_milli": 100,
+    "mem_bytes": 429496730
+   }
+  }
+ ],
+ "running": [
+  {
+   "id": "j150",
+   "project": "shop",
+   "name": "e2e-smoke",
+   "description": "Checkout smoke test on the branch with the new payment page",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "linux"
+   ],
+   "phase": "running",
+   "why": "linux-1 fits",
+   "asked": {
+    "cpu_milli": 16000,
+    "mem_bytes": 12884901888
+   },
+   "given": {
+    "cpu_milli": 16000,
+    "mem_bytes": 12884901888
+   },
+   "used": {
+    "cpu_milli": 12400,
+    "mem_bytes": 9448928051
+   },
+   "peak": {
+    "cpu_milli": 13640,
+    "mem_bytes": 10393820856
+   },
+   "runner": "linux-1",
+   "machine": "linux-1",
+   "parts": [
+    {
+     "kind": "container",
+     "name": "shop-j150-1",
+     "use": {
+      "cpu_milli": 12400,
+      "mem_bytes": 9448928051
+     },
+     "limit": {
+      "cpu_milli": 16000,
+      "mem_bytes": 12884901888
+     },
+     "limit_by": "dmc"
+    }
+   ],
+   "command": true,
+   "sign": "2026-12-27T03:02:07Z",
+   "choices": null,
+   "holds_up": null,
+   "notices": [],
+   "arrived": "2026-12-27T01:42:09Z",
+   "granted": "2026-12-27T01:42:09Z",
+   "started": "2026-12-27T01:42:11Z",
+   "waited_s": 0,
+   "ran_s": 4804,
+   "moments": null
+  },
+  {
+   "id": "j151",
+   "project": "game",
+   "name": "soak",
+   "description": "Lobby server with forty players until morning",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "linux"
+   ],
+   "phase": "running",
+   "why": "linux-1 fits",
+   "asked": {
+    "cpu_milli": 4000,
+    "mem_bytes": 8589934592
+   },
+   "given": {
+    "cpu_milli": 4000,
+    "mem_bytes": 8589934592
+   },
+   "used": {
+    "cpu_milli": 3200,
+    "mem_bytes": 5476083302
+   },
+   "peak": {
+    "cpu_milli": 3520,
+    "mem_bytes": 6023691633
+   },
+   "runner": "linux-1",
+   "machine": "linux-1",
+   "parts": [
+    {
+     "kind": "container",
+     "name": "game-j151-1",
+     "use": {
+      "cpu_milli": 3200,
+      "mem_bytes": 5476083302
+     },
+     "limit": {
+      "cpu_milli": 4000,
+      "mem_bytes": 8589934592
+     },
+     "limit_by": "dmc"
+    }
+   ],
+   "command": false,
+   "sign": "2026-12-27T02:41:37Z",
+   "choices": null,
+   "holds_up": null,
+   "notices": [],
+   "arrived": "2026-12-27T01:50:09Z",
+   "granted": "2026-12-27T01:50:09Z",
+   "started": "2026-12-27T01:50:11Z",
+   "waited_s": 0,
+   "ran_s": 4324,
+   "moments": null
+  },
+  {
+   "id": "j152",
+   "project": "maps",
+   "name": "api-test",
+   "description": "API tests against the recorded tile server; needs no network",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "kvm",
+    "linux"
+   ],
+   "phase": "running",
+   "why": "linux-1 fits",
+   "asked": {
+    "cpu_milli": 4000,
+    "mem_bytes": 4294967296
+   },
+   "given": {
+    "cpu_milli": 4000,
+    "mem_bytes": 4294967296
+   },
+   "used": {
+    "cpu_milli": 2700,
+    "mem_bytes": 2040109466
+   },
+   "peak": {
+    "cpu_milli": 2970,
+    "mem_bytes": 2244120412
+   },
+   "runner": "linux-1",
+   "machine": "linux-1",
+   "parts": [
+    {
+     "kind": "container",
+     "name": "maps-j152-1",
+     "use": {
+      "cpu_milli": 2700,
+      "mem_bytes": 2040109466
+     },
+     "limit": {
+      "cpu_milli": 4000,
+      "mem_bytes": 4294967296
+     },
+     "limit_by": "dmc"
+    }
+   ],
+   "command": true,
+   "sign": "2026-12-27T03:02:07Z",
+   "choices": null,
+   "holds_up": null,
+   "notices": [],
+   "arrived": "2026-12-27T01:57:09Z",
+   "granted": "2026-12-27T01:57:09Z",
+   "started": "2026-12-27T01:57:11Z",
+   "waited_s": 0,
+   "ran_s": 3904,
+   "moments": null
+  },
+  {
+   "id": "j153",
+   "project": "maps",
+   "name": "unit",
+   "description": "Unit tests of the renderer",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "kvm",
+    "linux"
+   ],
+   "phase": "running",
+   "why": "linux-1 fits",
+   "asked": {
+    "cpu_milli": 2000,
+    "mem_bytes": 2147483648
+   },
+   "given": {
+    "cpu_milli": 2000,
+    "mem_bytes": 2147483648
+   },
+   "used": {
+    "cpu_milli": 1600,
+    "mem_bytes": 1288490189
+   },
+   "peak": {
+    "cpu_milli": 1760,
+    "mem_bytes": 1417339208
+   },
+   "runner": "linux-1",
+   "machine": "linux-1",
+   "parts": [
+    {
+     "kind": "container",
+     "name": "maps-j153-1",
+     "use": {
+      "cpu_milli": 1600,
+      "mem_bytes": 1288490189
+     },
+     "limit": {
+      "cpu_milli": 2000,
+      "mem_bytes": 2147483648
+     },
+     "limit_by": "dmc"
+    }
+   ],
+   "command": true,
+   "sign": "2026-12-27T03:02:07Z",
+   "choices": null,
+   "holds_up": null,
+   "notices": [],
+   "arrived": "2026-12-27T02:02:09Z",
+   "granted": "2026-12-27T02:02:09Z",
+   "started": "2026-12-27T02:02:11Z",
+   "waited_s": 0,
+   "ran_s": 3604,
+   "moments": null
+  },
+  {
+   "id": "j155",
+   "project": "chat",
+   "name": "lint",
+   "description": "Linters of the chat server",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "linux"
+   ],
+   "phase": "running",
+   "why": "wsl fits",
+   "asked": {
+    "cpu_milli": 2000,
+    "mem_bytes": 2147483648
+   },
+   "given": {
+    "cpu_milli": 2000,
+    "mem_bytes": 2147483648
+   },
+   "used": {
+    "cpu_milli": 1800,
+    "mem_bytes": 644245094
+   },
+   "peak": {
+    "cpu_milli": 1980,
+    "mem_bytes": 708669604
+   },
+   "runner": "wsl",
+   "machine": "win-1/wsl",
+   "parts": [
+    {
+     "kind": "container",
+     "name": "chat-j155-1",
+     "use": {
+      "cpu_milli": 1800,
+      "mem_bytes": 644245094
+     },
+     "limit": {
+      "cpu_milli": 2000,
+      "mem_bytes": 2147483648
+     },
+     "limit_by": "dmc"
+    }
+   ],
+   "command": true,
+   "sign": "2026-12-27T03:02:07Z",
+   "choices": null,
+   "holds_up": null,
+   "notices": [],
+   "arrived": "2026-12-27T02:12:09Z",
+   "granted": "2026-12-27T02:12:09Z",
+   "started": "2026-12-27T02:12:11Z",
+   "waited_s": 0,
+   "ran_s": 3004,
+   "moments": null
+  },
+  {
+   "id": "j156",
+   "project": "chat",
+   "name": "win-build",
+   "description": "Windows installer of the chat program",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "windows"
+   ],
+   "phase": "running",
+   "why": "win-1 fits",
+   "asked": {
+    "cpu_milli": 8000,
+    "mem_bytes": 12884901888
+   },
+   "given": {
+    "cpu_milli": 8000,
+    "mem_bytes": 12884901888
+   },
+   "runner": "win-1",
+   "machine": "win-1",
+   "parts": [],
+   "command": true,
+   "sign": "2026-12-27T03:02:07Z",
+   "choices": null,
+   "holds_up": null,
+   "notices": [],
+   "arrived": "2026-12-27T02:18:09Z",
+   "granted": "2026-12-27T02:18:09Z",
+   "started": "2026-12-27T02:18:11Z",
+   "waited_s": 0,
+   "ran_s": 2644,
+   "moments": null
+  },
+  {
+   "id": "j157",
+   "project": "shop",
+   "name": "unit",
+   "description": "Unit tests of the shop",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "linux"
+   ],
+   "phase": "running",
+   "why": "wsl fits",
+   "asked": {
+    "cpu_milli": 2000,
+    "mem_bytes": 4294967296
+   },
+   "given": {
+    "cpu_milli": 2000,
+    "mem_bytes": 4294967296
+   },
+   "used": {
+    "cpu_milli": 1900,
+    "mem_bytes": 2362232013
+   },
+   "peak": {
+    "cpu_milli": 2000,
+    "mem_bytes": 2598455214
+   },
+   "runner": "wsl",
+   "machine": "win-1/wsl",
+   "parts": [
+    {
+     "kind": "container",
+     "name": "shop-j157-1",
+     "use": {
+      "cpu_milli": 1900,
+      "mem_bytes": 2362232013
+     },
+     "limit": {
+      "cpu_milli": 2000,
+      "mem_bytes": 4294967296
+     },
+     "limit_by": "dmc"
+    }
+   ],
+   "command": true,
+   "sign": "2026-12-27T03:02:07Z",
+   "choices": null,
+   "holds_up": null,
+   "notices": [],
+   "arrived": "2026-12-27T02:21:09Z",
+   "granted": "2026-12-27T02:21:09Z",
+   "started": "2026-12-27T02:21:11Z",
+   "waited_s": 0,
+   "ran_s": 2464,
+   "moments": null
+  },
+  {
+   "id": "j158",
+   "project": "game",
+   "name": "lint",
+   "description": "Linters of the lobby server",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "linux"
+   ],
+   "phase": "running",
+   "why": "wsl fits",
+   "asked": {
+    "cpu_milli": 1000,
+    "mem_bytes": 1073741824
+   },
+   "given": {
+    "cpu_milli": 1000,
+    "mem_bytes": 1073741824
+   },
+   "used": {
+    "cpu_milli": 900,
+    "mem_bytes": 429496730
+   },
+   "peak": {
+    "cpu_milli": 990,
+    "mem_bytes": 472446403
+   },
+   "runner": "wsl",
+   "machine": "win-1/wsl",
+   "parts": [
+    {
+     "kind": "container",
+     "name": "game-j158-1",
+     "use": {
+      "cpu_milli": 900,
+      "mem_bytes": 429496730
+     },
+     "limit": {
+      "cpu_milli": 1000,
+      "mem_bytes": 1073741824
+     },
+     "limit_by": "dmc"
+    }
+   ],
+   "command": true,
+   "sign": "2026-12-27T03:02:07Z",
+   "choices": null,
+   "holds_up": null,
+   "notices": [],
+   "arrived": "2026-12-27T02:27:09Z",
+   "granted": "2026-12-27T02:27:09Z",
+   "started": "2026-12-27T02:27:11Z",
+   "waited_s": 0,
+   "ran_s": 2104,
+   "moments": null
+  },
+  {
+   "id": "j159",
+   "project": "maps",
+   "name": "docs-build",
+   "description": "Builds the pages of the manual",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "linux"
+   ],
+   "phase": "running",
+   "why": "wsl fits",
+   "asked": {
+    "cpu_milli": 1000,
+    "mem_bytes": 1073741824
+   },
+   "given": {
+    "cpu_milli": 1000,
+    "mem_bytes": 1073741824
+   },
+   "used": {
+    "cpu_milli": 700,
+    "mem_bytes": 536870912
+   },
+   "peak": {
+    "cpu_milli": 770,
+    "mem_bytes": 590558003
+   },
+   "runner": "wsl",
+   "machine": "win-1/wsl",
+   "parts": [
+    {
+     "kind": "container",
+     "name": "maps-j159-1",
+     "use": {
+      "cpu_milli": 700,
+      "mem_bytes": 536870912
+     },
+     "limit": {
+      "cpu_milli": 1000,
+      "mem_bytes": 1073741824
+     },
+     "limit_by": "dmc"
+    }
+   ],
+   "command": true,
+   "sign": "2026-12-27T03:02:07Z",
+   "choices": null,
+   "holds_up": null,
+   "notices": [],
+   "arrived": "2026-12-27T02:32:09Z",
+   "granted": "2026-12-27T02:32:09Z",
+   "started": "2026-12-27T02:32:11Z",
+   "waited_s": 0,
+   "ran_s": 1804,
+   "moments": null
+  }
+ ],
+ "waiting": [
+  {
+   "id": "j161",
+   "project": "shop",
+   "name": "preflight",
+   "description": "All release gates for the shop before the evening release",
+   "from": "win-1",
+   "important": true,
+   "reason": "Release this evening",
+   "need": [
+    "linux"
+   ],
+   "phase": "queued",
+   "why": "wsl: win-1 threads: 2.8 free, 8 needed, win-1 commit: 0 GiB free, 12 GiB needed; linux-1: linux-1 memory: 2.5 GiB free, 12 GiB needed",
+   "asked": {
+    "cpu_milli": 8000,
+    "mem_bytes": 12884901888
+   },
+   "parts": null,
+   "command": true,
+   "sign": "2026-12-27T03:02:11Z",
+   "position": 1,
+   "choices": [
+    {
+     "runner": "win-1",
+     "machine": "win-1",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "label",
+       "machine": "win-1",
+       "resource": "linux",
+       "why": "it lacks the label linux"
+      }
+     ],
+     "after": null
+    },
+    {
+     "runner": "wsl",
+     "machine": "win-1/wsl",
+     "blocks": [
+      {
+       "kind": "full",
+       "machine": "win-1",
+       "resource": "threads",
+       "need": 8000,
+       "free": 2800,
+       "why": "win-1 threads: 2.8 free, 8 needed"
+      },
+      {
+       "kind": "full",
+       "machine": "win-1",
+       "resource": "commit",
+       "need": 12884901840,
+       "free": 0,
+       "why": "win-1 commit: 0 GiB free, 12 GiB needed"
+      }
+     ],
+     "after": [
+      [
+       "j156"
+      ]
+     ]
+    },
+    {
+     "runner": "linux-1",
+     "machine": "linux-1",
+     "blocks": [
+      {
+       "kind": "full",
+       "machine": "linux-1",
+       "resource": "memory",
+       "need": 12884901840,
+       "free": 2684354550,
+       "why": "linux-1 memory: 2.5 GiB free, 12 GiB needed"
+      }
+     ],
+     "after": [
+      [
+       "j150"
+      ],
+      [
+       "j151",
+       "j152"
+      ],
+      [
+       "j151",
+       "j153"
+      ]
+     ]
+    },
+    {
+     "runner": "lab-1",
+     "machine": "lab-1",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "exclusive",
+       "machine": "lab-1",
+       "resource": "lab",
+       "why": "it is only for jobs that ask for the label lab"
+      }
+     ],
+     "after": null
+    }
+   ],
+   "holds_up": [],
+   "notices": [],
+   "arrived": "2026-12-27T02:50:15Z",
+   "waited_s": 720,
+   "ran_s": 0,
+   "moments": null
+  },
+  {
+   "id": "j154",
+   "project": "game",
+   "name": "preflight",
+   "description": "All release gates for the spring season build",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "linux"
+   ],
+   "phase": "queued",
+   "why": "wsl: win-1 commit: outside load leaves 20 GiB, 24 GiB needed; linux-1: linux-1 memory: 2.5 GiB free, 24 GiB needed",
+   "asked": {
+    "cpu_milli": 8000,
+    "mem_bytes": 25769803776
+   },
+   "parts": null,
+   "command": true,
+   "sign": "2026-12-27T03:02:11Z",
+   "position": 2,
+   "choices": [
+    {
+     "runner": "win-1",
+     "machine": "win-1",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "label",
+       "machine": "win-1",
+       "resource": "linux",
+       "why": "it lacks the label linux"
+      }
+     ],
+     "after": null
+    },
+    {
+     "runner": "wsl",
+     "machine": "win-1/wsl",
+     "blocks": [
+      {
+       "kind": "outside",
+       "machine": "win-1",
+       "resource": "commit",
+       "need": 25769803680,
+       "free": 21474836400,
+       "why": "win-1 commit: outside load leaves 20 GiB, 24 GiB needed"
+      }
+     ],
+     "after": null
+    },
+    {
+     "runner": "linux-1",
+     "machine": "linux-1",
+     "blocks": [
+      {
+       "kind": "full",
+       "machine": "linux-1",
+       "resource": "memory",
+       "need": 25769803680,
+       "free": 2684354550,
+       "why": "linux-1 memory: 2.5 GiB free, 24 GiB needed"
+      }
+     ],
+     "after": [
+      [
+       "j150",
+       "j151",
+       "j152",
+       "j161"
+      ],
+      [
+       "j150",
+       "j151",
+       "j153",
+       "j161"
+      ]
+     ]
+    },
+    {
+     "runner": "lab-1",
+     "machine": "lab-1",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "exclusive",
+       "machine": "lab-1",
+       "resource": "lab",
+       "why": "it is only for jobs that ask for the label lab"
+      }
+     ],
+     "after": null
+    }
+   ],
+   "holds_up": [],
+   "notices": [],
+   "arrived": "2026-12-27T02:04:15Z",
+   "waited_s": 3480,
+   "ran_s": 0,
+   "moments": null
+  },
+  {
+   "id": "j160",
+   "project": "chat",
+   "name": "soak",
+   "description": "Message queue under steady load, second try with the larger buffer",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "linux"
+   ],
+   "phase": "queued",
+   "why": "wsl: win-1 threads: 2.8 free, 4 needed, win-1 commit: 0 GiB free, 8 GiB needed; linux-1: linux-1 memory: 2.5 GiB free, 8 GiB needed",
+   "asked": {
+    "cpu_milli": 4000,
+    "mem_bytes": 8589934592
+   },
+   "parts": null,
+   "command": true,
+   "sign": "2026-12-27T03:02:11Z",
+   "position": 3,
+   "choices": [
+    {
+     "runner": "win-1",
+     "machine": "win-1",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "label",
+       "machine": "win-1",
+       "resource": "linux",
+       "why": "it lacks the label linux"
+      }
+     ],
+     "after": null
+    },
+    {
+     "runner": "wsl",
+     "machine": "win-1/wsl",
+     "blocks": [
+      {
+       "kind": "full",
+       "machine": "win-1",
+       "resource": "threads",
+       "need": 4000,
+       "free": 2800,
+       "why": "win-1 threads: 2.8 free, 4 needed"
+      },
+      {
+       "kind": "full",
+       "machine": "win-1",
+       "resource": "commit",
+       "need": 8589934560,
+       "free": 0,
+       "why": "win-1 commit: 0 GiB free, 8 GiB needed"
+      }
+     ],
+     "after": [
+      [
+       "j156",
+       "j161"
+      ]
+     ]
+    },
+    {
+     "runner": "linux-1",
+     "machine": "linux-1",
+     "blocks": [
+      {
+       "kind": "full",
+       "machine": "linux-1",
+       "resource": "memory",
+       "need": 8589934560,
+       "free": 2684354550,
+       "why": "linux-1 memory: 2.5 GiB free, 8 GiB needed"
+      }
+     ],
+     "after": [
+      [
+       "j150",
+       "j151",
+       "j154"
+      ],
+      [
+       "j150",
+       "j161",
+       "j154"
+      ],
+      [
+       "j151",
+       "j161",
+       "j154"
+      ]
+     ]
+    },
+    {
+     "runner": "lab-1",
+     "machine": "lab-1",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "exclusive",
+       "machine": "lab-1",
+       "resource": "lab",
+       "why": "it is only for jobs that ask for the label lab"
+      }
+     ],
+     "after": null
+    }
+   ],
+   "holds_up": [],
+   "notices": [],
+   "arrived": "2026-12-27T02:36:15Z",
+   "waited_s": 1560,
+   "ran_s": 0,
+   "moments": null
+  },
+  {
+   "id": "j162",
+   "project": "maps",
+   "name": "unit",
+   "description": "Unit tests of the tile index",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "linux"
+   ],
+   "phase": "queued",
+   "why": "wsl: win-1 commit: 0 GiB free, 4 GiB needed; linux-1: linux-1 memory: 2.5 GiB free, 4 GiB needed",
+   "asked": {
+    "cpu_milli": 2000,
+    "mem_bytes": 4294967296
+   },
+   "parts": null,
+   "command": true,
+   "sign": "2026-12-27T03:02:11Z",
+   "position": 4,
+   "choices": [
+    {
+     "runner": "win-1",
+     "machine": "win-1",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "label",
+       "machine": "win-1",
+       "resource": "linux",
+       "why": "it lacks the label linux"
+      }
+     ],
+     "after": null
+    },
+    {
+     "runner": "wsl",
+     "machine": "win-1/wsl",
+     "blocks": [
+      {
+       "kind": "full",
+       "machine": "win-1",
+       "resource": "commit",
+       "need": 4294967280,
+       "free": 0,
+       "why": "win-1 commit: 0 GiB free, 4 GiB needed"
+      }
+     ],
+     "after": [
+      [
+       "j156",
+       "j161"
+      ],
+      [
+       "j156",
+       "j157",
+       "j160"
+      ],
+      [
+       "j157",
+       "j161",
+       "j160"
+      ]
+     ]
+    },
+    {
+     "runner": "linux-1",
+     "machine": "linux-1",
+     "blocks": [
+      {
+       "kind": "full",
+       "machine": "linux-1",
+       "resource": "memory",
+       "need": 4294967280,
+       "free": 2684354550,
+       "why": "linux-1 memory: 2.5 GiB free, 4 GiB needed"
+      }
+     ],
+     "after": [
+      [
+       "j150",
+       "j161",
+       "j154"
+      ],
+      [
+       "j150",
+       "j151",
+       "j152",
+       "j154"
+      ],
+      [
+       "j150",
+       "j151",
+       "j153",
+       "j154"
+      ]
+     ]
+    },
+    {
+     "runner": "lab-1",
+     "machine": "lab-1",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "exclusive",
+       "machine": "lab-1",
+       "resource": "lab",
+       "why": "it is only for jobs that ask for the label lab"
+      }
+     ],
+     "after": null
+    }
+   ],
+   "holds_up": [],
+   "notices": [],
+   "arrived": "2026-12-27T02:51:15Z",
+   "waited_s": 660,
+   "ran_s": 0,
+   "moments": null
+  },
+  {
+   "id": "j163",
+   "project": "game",
+   "name": "soak",
+   "description": "Lobby server with twenty players",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "linux"
+   ],
+   "phase": "queued",
+   "why": "wsl: win-1 threads: 2.8 free, 4 needed, win-1 commit: 0 GiB free, 8 GiB needed; linux-1: linux-1 memory: 2.5 GiB free, 8 GiB needed",
+   "asked": {
+    "cpu_milli": 4000,
+    "mem_bytes": 8589934592
+   },
+   "parts": null,
+   "command": true,
+   "sign": "2026-12-27T03:02:11Z",
+   "position": 5,
+   "choices": [
+    {
+     "runner": "win-1",
+     "machine": "win-1",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "label",
+       "machine": "win-1",
+       "resource": "linux",
+       "why": "it lacks the label linux"
+      }
+     ],
+     "after": null
+    },
+    {
+     "runner": "wsl",
+     "machine": "win-1/wsl",
+     "blocks": [
+      {
+       "kind": "full",
+       "machine": "win-1",
+       "resource": "threads",
+       "need": 4000,
+       "free": 2800,
+       "why": "win-1 threads: 2.8 free, 4 needed"
+      },
+      {
+       "kind": "full",
+       "machine": "win-1",
+       "resource": "commit",
+       "need": 8589934560,
+       "free": 0,
+       "why": "win-1 commit: 0 GiB free, 8 GiB needed"
+      }
+     ],
+     "after": [
+      [
+       "j156",
+       "j161",
+       "j160"
+      ],
+      [
+       "j156",
+       "j157",
+       "j161",
+       "j162"
+      ]
+     ]
+    },
+    {
+     "runner": "linux-1",
+     "machine": "linux-1",
+     "blocks": [
+      {
+       "kind": "full",
+       "machine": "linux-1",
+       "resource": "memory",
+       "need": 8589934560,
+       "free": 2684354550,
+       "why": "linux-1 memory: 2.5 GiB free, 8 GiB needed"
+      }
+     ],
+     "after": [
+      [
+       "j150",
+       "j151",
+       "j161",
+       "j154"
+      ],
+      [
+       "j150",
+       "j161",
+       "j154",
+       "j160"
+      ]
+     ]
+    },
+    {
+     "runner": "lab-1",
+     "machine": "lab-1",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "exclusive",
+       "machine": "lab-1",
+       "resource": "lab",
+       "why": "it is only for jobs that ask for the label lab"
+      }
+     ],
+     "after": null
+    }
+   ],
+   "holds_up": [],
+   "notices": [],
+   "arrived": "2026-12-27T02:52:15Z",
+   "waited_s": 600,
+   "ran_s": 0,
+   "moments": null
+  },
+  {
+   "id": "j164",
+   "project": "shop",
+   "name": "unit",
+   "description": "Unit tests of the checkout",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "linux"
+   ],
+   "phase": "queued",
+   "why": "wsl: win-1 commit: 0 GiB free, 4 GiB needed; linux-1: linux-1 memory: 2.5 GiB free, 4 GiB needed",
+   "asked": {
+    "cpu_milli": 2000,
+    "mem_bytes": 4294967296
+   },
+   "parts": null,
+   "command": true,
+   "sign": "2026-12-27T03:02:11Z",
+   "position": 6,
+   "choices": [
+    {
+     "runner": "win-1",
+     "machine": "win-1",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "label",
+       "machine": "win-1",
+       "resource": "linux",
+       "why": "it lacks the label linux"
+      }
+     ],
+     "after": null
+    },
+    {
+     "runner": "wsl",
+     "machine": "win-1/wsl",
+     "blocks": [
+      {
+       "kind": "full",
+       "machine": "win-1",
+       "resource": "commit",
+       "need": 4294967280,
+       "free": 0,
+       "why": "win-1 commit: 0 GiB free, 4 GiB needed"
+      }
+     ],
+     "after": [
+      [
+       "j156",
+       "j157",
+       "j161",
+       "j160"
+      ],
+      [
+       "j156",
+       "j157",
+       "j161",
+       "j163"
+      ],
+      [
+       "j156",
+       "j161",
+       "j160",
+       "j162"
+      ]
+     ]
+    },
+    {
+     "runner": "linux-1",
+     "machine": "linux-1",
+     "blocks": [
+      {
+       "kind": "full",
+       "machine": "linux-1",
+       "resource": "memory",
+       "need": 4294967280,
+       "free": 2684354550,
+       "why": "linux-1 memory: 2.5 GiB free, 4 GiB needed"
+      }
+     ],
+     "after": [
+      [
+       "j150",
+       "j151",
+       "j152",
+       "j161",
+       "j154"
+      ]
+     ]
+    },
+    {
+     "runner": "lab-1",
+     "machine": "lab-1",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "exclusive",
+       "machine": "lab-1",
+       "resource": "lab",
+       "why": "it is only for jobs that ask for the label lab"
+      }
+     ],
+     "after": null
+    }
+   ],
+   "holds_up": [],
+   "notices": [],
+   "arrived": "2026-12-27T02:53:15Z",
+   "waited_s": 540,
+   "ran_s": 0,
+   "moments": null
+  },
+  {
+   "id": "j165",
+   "project": "chat",
+   "name": "win-build",
+   "description": "Windows installer from the main branch",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "windows"
+   ],
+   "phase": "queued",
+   "why": "win-1: win-1 threads: 2.8 free, 8 needed, win-1 commit: 0 GiB free, 12 GiB needed",
+   "asked": {
+    "cpu_milli": 8000,
+    "mem_bytes": 12884901888
+   },
+   "parts": null,
+   "command": true,
+   "sign": "2026-12-27T03:02:11Z",
+   "position": 7,
+   "choices": [
+    {
+     "runner": "win-1",
+     "machine": "win-1",
+     "blocks": [
+      {
+       "kind": "full",
+       "machine": "win-1",
+       "resource": "threads",
+       "need": 8000,
+       "free": 2800,
+       "why": "win-1 threads: 2.8 free, 8 needed"
+      },
+      {
+       "kind": "full",
+       "machine": "win-1",
+       "resource": "commit",
+       "need": 12884901840,
+       "free": 0,
+       "why": "win-1 commit: 0 GiB free, 12 GiB needed"
+      }
+     ],
+     "after": [
+      [
+       "j155",
+       "j156",
+       "j157",
+       "j158",
+       "j159",
+       "j161",
+       "j160",
+       "j163"
+      ]
+     ]
+    },
+    {
+     "runner": "wsl",
+     "machine": "win-1/wsl",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "label",
+       "machine": "win-1/wsl",
+       "resource": "windows",
+       "why": "it lacks the label windows"
+      }
+     ],
+     "after": null
+    },
+    {
+     "runner": "linux-1",
+     "machine": "linux-1",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "label",
+       "machine": "linux-1",
+       "resource": "windows",
+       "why": "it lacks the label windows"
+      }
+     ],
+     "after": null
+    },
+    {
+     "runner": "lab-1",
+     "machine": "lab-1",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "label",
+       "machine": "lab-1",
+       "resource": "windows",
+       "why": "it lacks the label windows"
+      }
+     ],
+     "after": null
+    }
+   ],
+   "holds_up": [],
+   "notices": [],
+   "arrived": "2026-12-27T02:54:15Z",
+   "waited_s": 480,
+   "ran_s": 0,
+   "moments": null
+  },
+  {
+   "id": "j166",
+   "project": "maps",
+   "name": "api-test",
+   "description": "API tests against the recorded tile server",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "linux"
+   ],
+   "phase": "queued",
+   "why": "wsl: win-1 commit: 0 GiB free, 4 GiB needed; linux-1: linux-1 memory: 2.5 GiB free, 4 GiB needed",
+   "asked": {
+    "cpu_milli": 2000,
+    "mem_bytes": 4294967296
+   },
+   "parts": null,
+   "command": true,
+   "sign": "2026-12-27T03:02:11Z",
+   "position": 8,
+   "choices": [
+    {
+     "runner": "win-1",
+     "machine": "win-1",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "label",
+       "machine": "win-1",
+       "resource": "linux",
+       "why": "it lacks the label linux"
+      }
+     ],
+     "after": null
+    },
+    {
+     "runner": "wsl",
+     "machine": "win-1/wsl",
+     "blocks": [
+      {
+       "kind": "full",
+       "machine": "win-1",
+       "resource": "commit",
+       "need": 4294967280,
+       "free": 0,
+       "why": "win-1 commit: 0 GiB free, 4 GiB needed"
+      }
+     ],
+     "after": [
+      [
+       "j155",
+       "j156",
+       "j157",
+       "j158",
+       "j159",
+       "j161",
+       "j160",
+       "j162",
+       "j163"
+      ]
+     ]
+    },
+    {
+     "runner": "linux-1",
+     "machine": "linux-1",
+     "blocks": [
+      {
+       "kind": "full",
+       "machine": "linux-1",
+       "resource": "memory",
+       "need": 4294967280,
+       "free": 2684354550,
+       "why": "linux-1 memory: 2.5 GiB free, 4 GiB needed"
+      }
+     ],
+     "after": [
+      [
+       "j150",
+       "j151",
+       "j152",
+       "j153",
+       "j161",
+       "j154"
+      ]
+     ]
+    },
+    {
+     "runner": "lab-1",
+     "machine": "lab-1",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "exclusive",
+       "machine": "lab-1",
+       "resource": "lab",
+       "why": "it is only for jobs that ask for the label lab"
+      }
+     ],
+     "after": null
+    }
+   ],
+   "holds_up": [],
+   "notices": [],
+   "arrived": "2026-12-27T02:55:15Z",
+   "waited_s": 420,
+   "ran_s": 0,
+   "moments": null
+  },
+  {
+   "id": "j167",
+   "project": "game",
+   "name": "unit",
+   "description": "Unit tests of the lobby",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "linux"
+   ],
+   "phase": "queued",
+   "why": "wsl: win-1 commit: 0 GiB free, 4 GiB needed; linux-1: linux-1 memory: 2.5 GiB free, 4 GiB needed",
+   "asked": {
+    "cpu_milli": 2000,
+    "mem_bytes": 4294967296
+   },
+   "parts": null,
+   "command": true,
+   "sign": "2026-12-27T03:02:11Z",
+   "position": 9,
+   "choices": [
+    {
+     "runner": "win-1",
+     "machine": "win-1",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "label",
+       "machine": "win-1",
+       "resource": "linux",
+       "why": "it lacks the label linux"
+      }
+     ],
+     "after": null
+    },
+    {
+     "runner": "wsl",
+     "machine": "win-1/wsl",
+     "blocks": [
+      {
+       "kind": "full",
+       "machine": "win-1",
+       "resource": "commit",
+       "need": 4294967280,
+       "free": 0,
+       "why": "win-1 commit: 0 GiB free, 4 GiB needed"
+      }
+     ],
+     "after": [
+      [
+       "j155",
+       "j156",
+       "j157",
+       "j158",
+       "j159",
+       "j161",
+       "j160",
+       "j162",
+       "j163",
+       "j164"
+      ]
+     ]
+    },
+    {
+     "runner": "linux-1",
+     "machine": "linux-1",
+     "blocks": [
+      {
+       "kind": "full",
+       "machine": "linux-1",
+       "resource": "memory",
+       "need": 4294967280,
+       "free": 2684354550,
+       "why": "linux-1 memory: 2.5 GiB free, 4 GiB needed"
+      }
+     ],
+     "after": [
+      [
+       "j150",
+       "j151",
+       "j152",
+       "j161",
+       "j154",
+       "j160"
+      ]
+     ]
+    },
+    {
+     "runner": "lab-1",
+     "machine": "lab-1",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "exclusive",
+       "machine": "lab-1",
+       "resource": "lab",
+       "why": "it is only for jobs that ask for the label lab"
+      }
+     ],
+     "after": null
+    }
+   ],
+   "holds_up": [],
+   "notices": [],
+   "arrived": "2026-12-27T02:57:15Z",
+   "waited_s": 300,
+   "ran_s": 0,
+   "moments": null
+  },
+  {
+   "id": "j168",
+   "project": "shop",
+   "name": "load-test",
+   "description": "Two hundred buyers for five minutes",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "linux"
+   ],
+   "phase": "queued",
+   "why": "linux-1: linux-1 threads: 25 free, 32 needed, linux-1 memory: 2.5 GiB free, 20 GiB needed",
+   "asked": {
+    "cpu_milli": 32000,
+    "mem_bytes": 21474836480
+   },
+   "parts": null,
+   "command": true,
+   "sign": "2026-12-27T03:02:11Z",
+   "position": 10,
+   "choices": [
+    {
+     "runner": "win-1",
+     "machine": "win-1",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "label",
+       "machine": "win-1",
+       "resource": "linux",
+       "why": "it lacks the label linux"
+      }
+     ],
+     "after": null
+    },
+    {
+     "runner": "wsl",
+     "machine": "win-1/wsl",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "size",
+       "machine": "win-1/wsl",
+       "resource": "threads",
+       "need": 32000,
+       "free": 22000,
+       "why": "win-1/wsl has 22 threads for jobs, 32 are asked for"
+      }
+     ],
+     "after": null
+    },
+    {
+     "runner": "linux-1",
+     "machine": "linux-1",
+     "blocks": [
+      {
+       "kind": "full",
+       "machine": "linux-1",
+       "resource": "threads",
+       "need": 32000,
+       "free": 25000,
+       "why": "linux-1 threads: 25 free, 32 needed"
+      },
+      {
+       "kind": "full",
+       "machine": "linux-1",
+       "resource": "memory",
+       "need": 21474836400,
+       "free": 2684354550,
+       "why": "linux-1 memory: 2.5 GiB free, 20 GiB needed"
+      }
+     ],
+     "after": [
+      [
+       "j150",
+       "j151",
+       "j152",
+       "j153",
+       "j161",
+       "j154",
+       "j160",
+       "j162",
+       "j163",
+       "j164"
+      ]
+     ]
+    },
+    {
+     "runner": "lab-1",
+     "machine": "lab-1",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "exclusive",
+       "machine": "lab-1",
+       "resource": "lab",
+       "why": "it is only for jobs that ask for the label lab"
+      }
+     ],
+     "after": null
+    }
+   ],
+   "holds_up": [],
+   "notices": [],
+   "arrived": "2026-12-27T02:58:15Z",
+   "waited_s": 240,
+   "ran_s": 0,
+   "moments": null
+  },
+  {
+   "id": "j169",
+   "project": "chat",
+   "name": "soak",
+   "description": "Message queue under steady load",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "linux"
+   ],
+   "phase": "queued",
+   "why": "wsl: win-1 threads: 2.8 free, 4 needed, win-1 commit: 0 GiB free, 8 GiB needed; linux-1: linux-1 memory: 2.5 GiB free, 8 GiB needed",
+   "asked": {
+    "cpu_milli": 4000,
+    "mem_bytes": 8589934592
+   },
+   "parts": null,
+   "command": true,
+   "sign": "2026-12-27T03:02:11Z",
+   "position": 11,
+   "choices": [
+    {
+     "runner": "win-1",
+     "machine": "win-1",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "label",
+       "machine": "win-1",
+       "resource": "linux",
+       "why": "it lacks the label linux"
+      }
+     ],
+     "after": null
+    },
+    {
+     "runner": "wsl",
+     "machine": "win-1/wsl",
+     "blocks": [
+      {
+       "kind": "full",
+       "machine": "win-1",
+       "resource": "threads",
+       "need": 4000,
+       "free": 2800,
+       "why": "win-1 threads: 2.8 free, 4 needed"
+      },
+      {
+       "kind": "full",
+       "machine": "win-1",
+       "resource": "commit",
+       "need": 8589934560,
+       "free": 0,
+       "why": "win-1 commit: 0 GiB free, 8 GiB needed"
+      }
+     ],
+     "after": [
+      [
+       "j155",
+       "j156",
+       "j157",
+       "j158",
+       "j159",
+       "j161",
+       "j160",
+       "j162",
+       "j163",
+       "j165"
+      ]
+     ]
+    },
+    {
+     "runner": "linux-1",
+     "machine": "linux-1",
+     "blocks": [
+      {
+       "kind": "full",
+       "machine": "linux-1",
+       "resource": "memory",
+       "need": 8589934560,
+       "free": 2684354550,
+       "why": "linux-1 memory: 2.5 GiB free, 8 GiB needed"
+      }
+     ],
+     "after": [
+      [
+       "j150",
+       "j151",
+       "j152",
+       "j153",
+       "j161",
+       "j154",
+       "j160",
+       "j162",
+       "j163",
+       "j164",
+       "j166",
+       "j167"
+      ]
+     ]
+    },
+    {
+     "runner": "lab-1",
+     "machine": "lab-1",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "exclusive",
+       "machine": "lab-1",
+       "resource": "lab",
+       "why": "it is only for jobs that ask for the label lab"
+      }
+     ],
+     "after": null
+    }
+   ],
+   "holds_up": [],
+   "notices": [],
+   "arrived": "2026-12-27T03:00:15Z",
+   "waited_s": 120,
+   "ran_s": 0,
+   "moments": null
+  }
+ ],
+ "ended": null,
+ "ended_count": 0,
+ "works": null,
+ "load": null
+}

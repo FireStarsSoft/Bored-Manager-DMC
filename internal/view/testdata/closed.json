@@ -1,0 +1,626 @@
+{
+ "format": 1,
+ "made": "2026-12-27T03:02:15Z",
+ "controller": {
+  "version": "0.1.0",
+  "started": "2026-12-20T01:14:03Z",
+  "machine": "lab-1",
+  "trouble": "less than 200 MB are free: history is not written",
+  "utc_offset_s": 25200,
+  "times_s": {
+   "answer": 20,
+   "beat": 30,
+   "closed_door": 1800,
+   "door_window": 1800,
+   "grace": 120,
+   "head_start": 3600,
+   "holder_lost": 90,
+   "idle": 900,
+   "keep_finished": 604800,
+   "keep_parked": 86400,
+   "late": 35,
+   "load_window": 300,
+   "long_run": 14400,
+   "long_wait": 259200,
+   "round": 5,
+   "stale": 15,
+   "tick": 5,
+   "warm_agent": 60,
+   "warm_boot": 300,
+   "warm_drop": 300
+  }
+ },
+ "machines": [
+  {
+   "name": "win-1",
+   "kind": "windows",
+   "open": false,
+   "closed": {
+    "kind": "paused",
+    "machine": "win-1",
+    "ends": "2026-12-27T05:00:15Z",
+    "why": "win-1 is paused for another 1h58m0s"
+   },
+   "since": "2026-12-27T03:00:15Z",
+   "read": "2026-12-27T03:02:13Z",
+   "total": {
+    "cpu_milli": 24000,
+    "mem_bytes": 103079215104,
+    "commit_bytes": 120259084288
+   },
+   "reserve": {
+    "cpu_milli": 2000,
+    "mem_bytes": 10737418240,
+    "commit_bytes": 10737418240
+   },
+   "outside": {
+    "cpu_milli": 5200,
+    "mem_bytes": 54760833024,
+    "commit_bytes": 88046829568
+   },
+   "held": {
+    "cpu_milli": 0,
+    "mem_bytes": 0
+   },
+   "free": {
+    "cpu_milli": 16800,
+    "mem_bytes": 37580963840,
+    "commit_bytes": 21474836480
+   },
+   "disk_free_bytes": 103079215104,
+   "paused": true,
+   "paused_until": "2026-12-27T05:00:15Z",
+   "restarts": 2,
+   "agent": "0.1.0"
+  },
+  {
+   "name": "win-1/wsl",
+   "parent": "win-1",
+   "kind": "wsl-vm",
+   "open": false,
+   "closed": {
+    "kind": "paused",
+    "machine": "win-1",
+    "ends": "2026-12-27T05:00:15Z",
+    "why": "win-1 is paused for another 1h58m0s"
+   },
+   "since": "2026-12-27T03:00:15Z",
+   "read": "2026-12-27T03:02:13Z",
+   "total": {
+    "cpu_milli": 24000,
+    "mem_bytes": 51539607552
+   },
+   "reserve": {
+    "cpu_milli": 2000,
+    "mem_bytes": 2147483648
+   },
+   "outside": {
+    "cpu_milli": 2100,
+    "mem_bytes": 12348030976
+   },
+   "held": {
+    "cpu_milli": 0,
+    "mem_bytes": 0
+   },
+   "free": {
+    "cpu_milli": 19900,
+    "mem_bytes": 37044092928
+   },
+   "disk_free_bytes": 431644213248,
+   "restarts": 3,
+   "agent": "0.1.0"
+  },
+  {
+   "name": "linux-1",
+   "kind": "linux",
+   "open": true,
+   "read": "2026-12-27T03:02:13Z",
+   "total": {
+    "cpu_milli": 64000,
+    "mem_bytes": 68719476736
+   },
+   "reserve": {
+    "cpu_milli": 2000,
+    "mem_bytes": 2147483648
+   },
+   "outside": {
+    "cpu_milli": 11000,
+    "mem_bytes": 35970351104
+   },
+   "held": {
+    "cpu_milli": 20000,
+    "mem_bytes": 21474836480
+   },
+   "free": {
+    "cpu_milli": 31000,
+    "mem_bytes": 9126805504
+   },
+   "disk_free_bytes": 225485783040,
+   "min_disk_bytes": 16106127360,
+   "restarts": 0,
+   "agent": "0.1.0"
+  },
+  {
+   "name": "lab-1",
+   "kind": "linux",
+   "open": false,
+   "closed": {
+    "kind": "silent",
+    "machine": "lab-1",
+    "why": "no contact with lab-1"
+   },
+   "since": "2026-12-27T02:58:30Z",
+   "read": "2026-12-27T02:58:15Z",
+   "total": {
+    "cpu_milli": 8000,
+    "mem_bytes": 17179869184
+   },
+   "reserve": {
+    "cpu_milli": 2000,
+    "mem_bytes": 2147483648
+   },
+   "outside": {
+    "cpu_milli": 700,
+    "mem_bytes": 2469606195
+   },
+   "held": {
+    "cpu_milli": 0,
+    "mem_bytes": 0
+   },
+   "free": {
+    "cpu_milli": 5300,
+    "mem_bytes": 12562779341
+   },
+   "disk_free_bytes": 54760833024,
+   "temp_c": 58,
+   "max_temp_c": 75,
+   "restarts": 0,
+   "agent": "0.1.0",
+   "refused": "the use of lab-1 is below zero"
+  }
+ ],
+ "runners": [
+  {
+   "name": "win-1",
+   "machine": "win-1",
+   "labels": [
+    "windows",
+    "x64"
+   ],
+   "use": {
+    "ok": true
+   }
+  },
+  {
+   "name": "wsl",
+   "machine": "win-1/wsl",
+   "labels": [
+    "linux",
+    "x64",
+    "docker",
+    "wsl"
+   ],
+   "use": {
+    "ok": true
+   }
+  },
+  {
+   "name": "linux-1",
+   "machine": "linux-1",
+   "labels": [
+    "linux",
+    "x64",
+    "docker",
+    "kvm"
+   ],
+   "ssh": "linux-1",
+   "use": {
+    "ok": true
+   }
+  },
+  {
+   "name": "lab-1",
+   "machine": "lab-1",
+   "labels": [
+    "linux",
+    "x64",
+    "docker",
+    "lab"
+   ],
+   "ssh": "lab-1",
+   "exclusive": "lab",
+   "allow": [
+    {
+     "project": "demo"
+    },
+    {
+     "project": "shop",
+     "until": "2026-12-31T17:00:00Z"
+    }
+   ],
+   "use": {
+    "ok": false,
+    "why": "shop asks for it with --need lab"
+   }
+  }
+ ],
+ "strays": [
+  {
+   "machine": "linux-1",
+   "name": "shop-stack",
+   "containers": 14,
+   "use": {
+    "cpu_milli": 5200,
+    "mem_bytes": 22978075034
+   }
+  },
+  {
+   "machine": "linux-1",
+   "name": "maps-db",
+   "containers": 3,
+   "use": {
+    "cpu_milli": 1900,
+    "mem_bytes": 6764573491
+   }
+  },
+  {
+   "machine": "linux-1",
+   "name": "quiet_turing",
+   "containers": 1,
+   "use": {
+    "cpu_milli": 100,
+    "mem_bytes": 429496730
+   }
+  },
+  {
+   "machine": "win-1/wsl",
+   "name": "shop-j142-web",
+   "job": "j142",
+   "containers": 1,
+   "use": {
+    "cpu_milli": 200,
+    "mem_bytes": 322122547
+   }
+  }
+ ],
+ "running": [
+  {
+   "id": "j142",
+   "project": "shop",
+   "name": "e2e-smoke",
+   "description": "Checkout smoke test in three containers: starts the shop, its database and a browser runner, then buys one article with each payment method",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "linux"
+   ],
+   "phase": "running",
+   "why": "linux-1 fits",
+   "asked": {
+    "cpu_milli": 16000,
+    "mem_bytes": 12884901888
+   },
+   "given": {
+    "cpu_milli": 16000,
+    "mem_bytes": 12884901888
+   },
+   "used": {
+    "cpu_milli": 9300,
+    "mem_bytes": 7623566950
+   },
+   "peak": {
+    "cpu_milli": 11800,
+    "mem_bytes": 9019431322
+   },
+   "runner": "linux-1",
+   "machine": "linux-1",
+   "parts": [
+    {
+     "kind": "container",
+     "name": "shop-j142-web",
+     "use": {
+      "cpu_milli": 4100,
+      "mem_bytes": 2362232013
+     },
+     "limit": {
+      "cpu_milli": 4000,
+      "mem_bytes": 3221225472
+     },
+     "limit_by": "job"
+    },
+    {
+     "kind": "container",
+     "name": "shop-j142-db",
+     "use": {
+      "cpu_milli": 1900,
+      "mem_bytes": 3865470566
+     },
+     "limit": {
+      "cpu_milli": 4000,
+      "mem_bytes": 5368709120
+     },
+     "limit_by": "job"
+    },
+    {
+     "kind": "container",
+     "name": "shop-j142-runner",
+     "use": {
+      "cpu_milli": 3300,
+      "mem_bytes": 1395864371
+     },
+     "limit": {
+      "cpu_milli": 16000,
+      "mem_bytes": 12884901888
+     },
+     "limit_by": "dmc"
+    }
+   ],
+   "command": true,
+   "sign": "2026-12-27T03:02:07Z",
+   "choices": null,
+   "holds_up": null,
+   "notices": [],
+   "arrived": "2026-12-27T02:48:09Z",
+   "granted": "2026-12-27T02:48:09Z",
+   "started": "2026-12-27T02:48:11Z",
+   "waited_s": 0,
+   "ran_s": 844,
+   "moments": null
+  },
+  {
+   "id": "j145",
+   "project": "game",
+   "name": "soak",
+   "description": "Lobby server with forty players for two hours",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "linux"
+   ],
+   "phase": "running",
+   "why": "linux-1 fits",
+   "asked": {
+    "cpu_milli": 4000,
+    "mem_bytes": 8589934592
+   },
+   "given": {
+    "cpu_milli": 4000,
+    "mem_bytes": 8589934592
+   },
+   "used": {
+    "cpu_milli": 3200,
+    "mem_bytes": 8482560410
+   },
+   "peak": {
+    "cpu_milli": 3600,
+    "mem_bytes": 8912057139
+   },
+   "runner": "linux-1",
+   "machine": "linux-1",
+   "parts": [
+    {
+     "kind": "container",
+     "name": "game-j145-lobby",
+     "use": {
+      "cpu_milli": 3200,
+      "mem_bytes": 8482560410
+     },
+     "limit": {
+      "cpu_milli": 4000,
+      "mem_bytes": 8589934592
+     },
+     "limit_by": "dmc",
+     "oom_kills": 1
+    }
+   ],
+   "oom_kills": 1,
+   "command": true,
+   "sign": "2026-12-27T03:02:07Z",
+   "choices": null,
+   "holds_up": null,
+   "notices": [
+    "overheated: linux-1 is at 91.0 degrees; stop the work"
+   ],
+   "overheated": true,
+   "arrived": "2026-12-27T02:01:09Z",
+   "granted": "2026-12-27T02:01:09Z",
+   "started": "2026-12-27T02:01:11Z",
+   "waited_s": 0,
+   "ran_s": 3664,
+   "moments": null
+  }
+ ],
+ "waiting": [
+  {
+   "id": "j146",
+   "project": "shop",
+   "name": "load-test",
+   "description": "Two hundred buyers for five minutes",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "linux"
+   ],
+   "phase": "queued",
+   "why": "linux-1: linux-1 memory: 8.5 GiB free, 16 GiB needed; wsl: win-1 is paused for another 1h58m0s",
+   "asked": {
+    "cpu_milli": 8000,
+    "mem_bytes": 17179869184
+   },
+   "parts": null,
+   "command": true,
+   "sign": "2026-12-27T03:02:11Z",
+   "position": 1,
+   "choices": [
+    {
+     "runner": "linux-1",
+     "machine": "linux-1",
+     "blocks": [
+      {
+       "kind": "full",
+       "machine": "linux-1",
+       "resource": "memory",
+       "need": 17179869184,
+       "free": 9126805504,
+       "why": "linux-1 memory: 8.5 GiB free, 16 GiB needed"
+      }
+     ],
+     "after": [
+      [
+       "j142"
+      ],
+      [
+       "j145"
+      ]
+     ]
+    },
+    {
+     "runner": "wsl",
+     "machine": "win-1/wsl",
+     "blocks": [
+      {
+       "kind": "paused",
+       "machine": "win-1",
+       "ends": "2026-12-27T05:00:15Z",
+       "why": "win-1 is paused for another 1h58m0s"
+      }
+     ],
+     "after": null
+    },
+    {
+     "runner": "win-1",
+     "machine": "win-1",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "label",
+       "machine": "win-1",
+       "resource": "linux",
+       "why": "it lacks the label linux"
+      }
+     ],
+     "after": null
+    },
+    {
+     "runner": "lab-1",
+     "machine": "lab-1",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "exclusive",
+       "machine": "lab-1",
+       "resource": "lab",
+       "why": "it is only for jobs that ask for the label lab"
+      }
+     ],
+     "after": null
+    }
+   ],
+   "holds_up": [],
+   "notices": [
+    "it asks for 16 GiB; the last 5 runs used at most 5.9 GiB"
+   ],
+   "arrived": "2026-12-27T02:55:15Z",
+   "waited_s": 420,
+   "ran_s": 0,
+   "moments": null
+  },
+  {
+   "id": "j147",
+   "project": "chat",
+   "name": "soak",
+   "description": "Message queue under steady load",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "linux"
+   ],
+   "phase": "queued",
+   "why": "linux-1: it would delay j146: with only j145 left, j146 fits, but not together with this job; wsl: win-1 is paused for another 1h58m0s",
+   "asked": {
+    "cpu_milli": 4000,
+    "mem_bytes": 8589934592
+   },
+   "parts": null,
+   "command": true,
+   "sign": "2026-12-27T03:02:11Z",
+   "position": 2,
+   "choices": [
+    {
+     "runner": "linux-1",
+     "machine": "linux-1",
+     "blocks": [
+      {
+       "kind": "delays",
+       "machine": "linux-1",
+       "job": "j146",
+       "left": [
+        "j145"
+       ],
+       "why": "it would delay j146: with only j145 left, j146 fits, but not together with this job"
+      }
+     ],
+     "after": [
+      [
+       "j142"
+      ],
+      [
+       "j146"
+      ]
+     ]
+    },
+    {
+     "runner": "wsl",
+     "machine": "win-1/wsl",
+     "blocks": [
+      {
+       "kind": "paused",
+       "machine": "win-1",
+       "ends": "2026-12-27T05:00:15Z",
+       "why": "win-1 is paused for another 1h58m0s"
+      }
+     ],
+     "after": null
+    },
+    {
+     "runner": "win-1",
+     "machine": "win-1",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "label",
+       "machine": "win-1",
+       "resource": "linux",
+       "why": "it lacks the label linux"
+      }
+     ],
+     "after": null
+    },
+    {
+     "runner": "lab-1",
+     "machine": "lab-1",
+     "never": true,
+     "blocks": [
+      {
+       "kind": "exclusive",
+       "machine": "lab-1",
+       "resource": "lab",
+       "why": "it is only for jobs that ask for the label lab"
+      }
+     ],
+     "after": null
+    }
+   ],
+   "holds_up": [],
+   "notices": [],
+   "arrived": "2026-12-27T02:59:15Z",
+   "waited_s": 180,
+   "ran_s": 0,
+   "moments": null
+  }
+ ],
+ "ended": null,
+ "ended_count": 0,
+ "works": null,
+ "load": null
+}

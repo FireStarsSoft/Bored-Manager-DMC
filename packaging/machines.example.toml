@@ -1,0 +1,48 @@
+# The machines, on the controller only. A key that dmc does not know is an error.
+
+# here     = "lab-1"      # when the controller also gives seats on its own machine: then that needs no agent
+utc_offset = "+00:00"     # for times of day on the screen
+
+# ---- What there is. reserve is never given to jobs: cpu in threads, the rest in GiB ----
+
+[node.win-1]
+kind    = "windows"
+reserve = { cpu = 2, ram = 10, commit = 10 }
+
+# WSL2 is a virtual machine inside Windows, so what it uses is counted there too.
+[node."win-1/wsl"]
+kind    = "wsl-vm"
+parent  = "win-1"
+reserve = { cpu = 2, ram = 2 }
+
+[node.linux-1]
+kind         = "linux"
+reserve      = { cpu = 2, ram = 2 }
+min_disk_gib = 15         # with less free space no new job starts
+
+# ---- Where jobs may start ----
+
+[runner.win-1]
+node   = "win-1"
+labels = ["windows", "x64"]
+
+[runner.wsl]
+node   = "win-1/wsl"
+labels = ["linux", "x64", "docker", "wsl"]
+
+[runner.linux-1]
+node   = "linux-1"
+labels = ["linux", "x64", "docker"]
+ssh    = "linux-1"        # the SSH alias by which the other machines reach it; without one only jobs typed there can have it
+
+# Only for jobs that ask for the label lab, and only for these projects. dmc allow adds one for a while.
+[runner.lab]
+node      = "linux-1"
+labels    = ["linux", "x64", "lab"]
+ssh       = "linux-1"
+exclusive = "lab"
+allow     = ["maps"]
+
+# [times]                 # every limit of time has a default; dmc machines --json shows them. None can be below 100ms, and
+#                         # those that depend on each other are checked: a wrong one is an error with its reason
+# grace = "2m"

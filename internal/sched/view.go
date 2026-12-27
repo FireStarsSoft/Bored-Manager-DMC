@@ -1,6 +1,7 @@
 package sched
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -17,7 +18,7 @@ const (
 func (r *request) view() Job {
 	return Job{ID: r.ID, Project: r.Project, Name: r.Name, Description: r.Description, From: r.From, Important: r.Important, Reason: r.Reason,
 		Asked: r.Asked, CPUMax: r.CPUMax, MemMax: r.MemMax, MemSoft: r.MemSoft, Arrived: r.Arrived,
-		Containers: slices.Clone(r.Containers), ComposeProject: r.ComposeProject}
+		Only: r.Only, Need: slices.Clone(r.Need), Containers: slices.Clone(r.Containers), ComposeProject: r.ComposeProject}
 }
 
 // tooMuch says that a job asked for far more than it used.
@@ -63,11 +64,14 @@ func (s *State) viewTicket(k *ticket, place int) Job {
 	j := k.request.view()
 	j.Phase, j.Why, j.Position = PhaseQueued, k.why, place
 	if k.Parked {
-		j.Phase = PhaseParked
+		j.Phase, j.Expires = PhaseParked, k.ParkedAt.Add(s.lay.times.KeepParked)
+	}
+	for _, w := range k.waiters {
+		j.Sign = max(j.Sign, w.sign)
 	}
 	var all []string
 	for _, o := range s.options(&k.request) {
-		if o.miss != "" {
+		if o.miss != nil {
 			continue
 		}
 		why := s.everything(&k.request, o.runner.machine)
@@ -91,9 +95,15 @@ func (s *State) viewLease(l *lease) Job {
 		j.Phase = PhaseGranted
 	}
 	j.Given, j.Used, j.Peak, j.Work, j.Held = l.Given, l.Use, l.Peak, slices.Clone(l.Work), l.held()
-	j.Granted, j.Started = l.Granted, l.Started
+	j.Granted, j.Started, j.Exit = l.Granted, l.Started, copied(l.Exit)
 	if !l.First.IsZero() {
-		j.Holder = l.Holder
+		j.Holder, j.Sign = l.Holder, l.First
+	}
+	for _, w := range l.Steps {
+		j.Steps = append(j.Steps, w.Name)
+	}
+	for _, c := range l.Cut {
+		j.Steps = append(j.Steps, c.Name)
 	}
 	if all := s.everything(&l.request, l.at); all != "" {
 		j.Notices = append(j.Notices, all)
@@ -105,6 +115,7 @@ func (s *State) viewLease(l *lease) Job {
 		j.Notices = append(j.Notices, fmt.Sprintf("it uses %s threads and %s, more than it asked for", threads(l.Use.CPU), gib(l.Use.Mem)))
 	}
 	if t := s.machines[l.at].temp; t >= overheated && s.lay.machines[l.at].MaxTempC > 0 && s.heard(l.at) {
+		j.Overheated = true
 		j.Notices = append(j.Notices, fmt.Sprintf("overheated: %s is at %.1f degrees; stop the work", l.Machine, t))
 	}
 	return j
@@ -113,7 +124,7 @@ func (s *State) viewLease(l *lease) Job {
 func (f *finished) view() Job {
 	j := f.request.view()
 	j.Phase, j.Cause, j.Runner, j.Machine, j.Given, j.Peak = PhaseEnded, f.Cause, f.Runner, f.Machine, f.Given, f.Peak
-	j.Granted, j.Started, j.Ended = f.Granted, f.Started, f.Ended
+	j.Granted, j.Started, j.Ended, j.Exit, j.LostWith = f.Granted, f.Started, f.Ended, copied(f.Exit), f.LostWith
 	if much := f.tooMuch(f.Peak); much != "" {
 		j.Notices = append(j.Notices, much)
 	}
@@ -159,9 +170,11 @@ func (s *State) Machines() []Machine {
 	var out []Machine
 	for i := range s.machines {
 		m, p := &s.machines[i], &s.lay.machines[i]
-		v := Machine{Name: p.Name, Parent: p.Parent, Why: s.shut(i), Total: m.Total,
+		v := Machine{Name: p.Name, Parent: p.Parent, Open: true, Read: m.read, Total: m.Total, Reserve: p.Reserve,
 			FreeDisk: m.disk, TempC: m.temp, Paused: m.Paused, PausedUntil: m.PausedUntil, Restarts: m.Restarts}
-		v.Open = v.Why == ""
+		if v.Closed = s.shut(i); v.Closed != nil {
+			v.Open, v.Why, v.Since = false, v.Closed.Why, cmp.Or(m.closed, s.now) // nothing has noted it before the first event
+		}
 		for _, l := range s.leases {
 			if s.lay.under(l.at, i) {
 				h := s.hold(l)

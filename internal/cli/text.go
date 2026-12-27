@@ -1,0 +1,407 @@
+package cli
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/FireStarsSoft/DevMachinesController/internal/tui"
+	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+)
+
+// full is the width from which on a table has all its columns, as on the screen.
+const full = 120
+
+func narrow(width int) bool { return width > 0 && width < full }
+
+// overview is the text of dmc queue.
+func overview(a *view.Answer, width int) string {
+	var b strings.Builder
+	b.WriteString(trouble(a))
+	b.WriteString(machineTable(a, false, narrow(width)).fit(width))
+	if len(a.Runners) > 0 && a.Runners[0].Use != nil {
+		t := table{{"Runner", "Machine", "Can Be Used"}}
+		for _, r := range a.Runners {
+			t = append(t, []string{r.Name, r.Machine, use(r)})
+		}
+		b.WriteString("\n" + t.fit(width))
+	}
+	b.WriteString(live(a, width))
+	b.WriteString(strayTable(a.Strays, width))
+	return b.String()
+}
+
+// machinesText is the text of dmc machines.
+func machinesText(a *view.Answer, width int) string {
+	t := table{{"Runner", "Machine", "Labels", "SSH Alias"}}
+	project := len(a.Runners) > 0 && a.Runners[0].Use != nil
+	if project {
+		t[0] = append(t[0], "Can Be Used")
+	}
+	for _, r := range a.Runners {
+		ssh := cmp.Or(r.SSH, "none")
+		row := []string{r.Name, r.Machine, strings.Join(r.Labels, " ") + owners(a, r), ssh}
+		if project {
+			row = append(row, use(r))
+		}
+		t = append(t, row)
+	}
+	return trouble(a) + machineTable(a, true, narrow(width)).fit(width) + "\n" + t.fit(width) + strayTable(a.Strays, width)
+}
+
+// jobText is the text of dmc job: the page of the screen, without its first row and its keys. So both say the same.
+func jobText(a *view.Answer, width int) string {
+	if a.Job == nil {
+		return "The controller says nothing about this job.\n"
+	}
+	if width == 0 {
+		width = full
+	}
+	m := tui.Model{Page: tui.Detail, Selected: a.Job.ID, Data: a, Detail: a, Got: a.Made, Now: a.Made}
+	const rows = 1000 // more than any job needs
+	page := strings.Split(strings.TrimSuffix(m.Draw(max(width, 80), rows).Text(), "\n"), "\n")
+	text := strings.Trim(strings.Join(page[1:len(page)-1], "\n"), "\n") + "\n"
+	if a.Job.Overheated {
+		text = "warning=overheated\nIts machine is far too hot: stop its work.\n\n" + text
+	}
+	return trouble(a) + text
+}
+
+// mineText is the text of dmc mine.
+func mineText(a *view.Answer, width int) string {
+	text := trouble(a) + strings.TrimPrefix(live(a, width), "\n") + endedTable(a, width)
+	if slices.ContainsFunc(a.Waiting, func(j view.Job) bool { return j.Phase == view.PhaseParked }) {
+		text += "\nGo on with a parked job: dmc run --ticket <id> -- <command>, or dmc wait <id>\n"
+	}
+	if slices.ContainsFunc(a.Ended, func(j view.Job) bool { return j.Result == view.ResultLost }) {
+		text += "\nLook at what a lost job left behind. Nothing is started again by itself.\n"
+	}
+	return text
+}
+
+// historyText is the text of dmc history.
+func historyText(a *view.Answer, width int) string {
+	text := trouble(a) + strings.TrimPrefix(endedTable(a, width), "\n")
+	if len(a.Works) == 0 {
+		return text
+	}
+	t := table{{"Work", "Project", "Runs", "Failed", "Lost", "Asked", "Highest Use", "Took"}}
+	for _, w := range a.Works {
+		peak, took := "not measured", ""
+		if w.Peak != (view.Amount{}) {
+			peak = view.Threads(w.Peak.CPU) + " / " + view.GiB(w.Peak.Mem)
+		}
+		if w.Longest > 0 {
+			if took = ago(w.Shortest); w.Shortest != w.Longest {
+				took += " to " + ago(w.Longest)
+			}
+		}
+		t = append(t, []string{w.Name, w.Project, fmt.Sprint(w.Runs), fmt.Sprint(w.Failed), fmt.Sprint(w.Lost), size(w.Asked), peak, took})
+	}
+	return text + "\nEarlier runs, in threads / GiB. They decide nothing:\n" + t.fit(width)
+}
+
+// owners says who may use an exclusive runner.
+func owners(a *view.Answer, r view.Runner) string {
+	if r.Exclusive == "" {
+		return ""
+	}
+	var who []string
+	for _, w := range r.Allow {
+		name := w.Project
+		if !w.Until.IsZero() {
+			name += " until " + w.Until.Add(-time.Second).In(zone(a)).Format("02/01/2006") // it is the midnight after that day
+		}
+		who = append(who, name)
+	}
+	return "; only for " + cmp.Or(strings.Join(who, ", "), "nobody now")
+}
+
+func trouble(a *view.Answer) string {
+	if a.Controller.Trouble == "" {
+		return ""
+	}
+	return "The controller has a problem: " + view.Clean(a.Controller.Trouble, 1000) + "\n\n"
+}
+
+func use(r view.Runner) string {
+	switch {
+	case r.Use == nil:
+		return "not known"
+	case r.Use.OK:
+		return "yes"
+	}
+	return "no: " + r.Use.Why
+}
+
+// live lists the jobs with a seat and those that wait.
+func live(a *view.Answer, width int) string {
+	var b strings.Builder
+	narrow := narrow(width)
+	// less leaves out the columns with these numbers where there is little room.
+	less := func(row []string, columns ...int) []string {
+		if narrow {
+			for i := len(columns) - 1; i >= 0; i-- {
+				row = slices.Delete(row, columns[i], columns[i]+1)
+			}
+		}
+		return row
+	}
+	b.WriteString("\nRunning: " + count(len(a.Running), "job") + "\n")
+	if len(a.Running) > 0 {
+		t := table{less([]string{"ID", "Job", "Project", "Machine", "CPU (Threads)", "RAM (GiB)", "Running"}, 2)}
+		for _, j := range a.Running {
+			t = append(t, less([]string{j.ID, j.Name, j.Project, j.Machine, held(j, view.Threads, func(a view.Amount) int64 { return a.CPU }),
+				held(j, view.GiB, func(a view.Amount) int64 { return a.Mem }), lasted(j)}, 2))
+		}
+		b.WriteString(t.fit(width))
+	}
+
+	b.WriteString("\nWaiting: " + count(len(a.Waiting), "job") + "\n")
+	if len(a.Waiting) > 0 {
+		cpu, ram := "CPU (Threads)", "RAM (GiB)"
+		if narrow {
+			cpu, ram = "CPU", "RAM"
+		}
+		t := table{less([]string{"ID", "Job", "Project", cpu, ram, "Waiting", "Starts"}, 2)}
+		for _, j := range a.Waiting {
+			name := j.Name
+			if j.Important {
+				name = "! " + name
+			}
+			row := less([]string{j.ID, name, j.Project, short(view.Threads(j.Asked.CPU)), short(view.GiB(j.Asked.Mem)), ago(j.Waited)}, 2)
+			for _, why := range starts(a, j, narrow) {
+				t = append(t, append(row, why))
+				row = make([]string, len(row)) // the other sentences stand below the first one
+			}
+		}
+		b.WriteString(t.fit(width))
+		if slices.ContainsFunc(a.Waiting, func(j view.Job) bool { return j.Important }) {
+			b.WriteString("! is important\n")
+		}
+	}
+	return b.String()
+}
+
+func endedTable(a *view.Answer, width int) string {
+	text := "\nEnded: " + count(a.EndedCount, "job") + "\n"
+	if len(a.Ended) == 0 {
+		return text
+	}
+	t := table{{"ID", "Job", "Project", "Machine", "Asked", "Ran", "Ended", "Result"}}
+	for _, j := range a.Ended {
+		ran := "not started"
+		if !j.Started.IsZero() {
+			ran = ago(j.Ran)
+		}
+		result := cmp.Or(j.Result, "not known")
+		switch {
+		case j.Lost != "":
+			result += ", " + j.Lost + " restarted or stopped"
+		case j.Exit != nil && *j.Exit != 0:
+			result += fmt.Sprintf(", exit code %d", *j.Exit)
+		}
+		t = append(t, []string{j.ID, j.Name, j.Project, j.Machine, size(j.Asked), ran, clock(a, j.Ended), result})
+	}
+	if narrow(width) {
+		for i := range t {
+			t[i] = slices.Delete(t[i], 3, 5)
+		}
+	}
+	text += t.fit(width)
+	if a.Next != "" {
+		text += "More of them: --before " + view.Clean(a.Next, 100) + "\n"
+	}
+	return text
+}
+
+func strayTable(strays []view.Stray, width int) string {
+	return partTable(strays, "Without a seat, counted as other load", ", which has no seat here", width)
+}
+
+// partTable lists what runs in containers and units. of is said behind the job that a label names.
+func partTable(strays []view.Stray, head, of string, width int) string {
+	if len(strays) == 0 {
+		return ""
+	}
+	t := table{{"Machine", "Containers", "CPU (Threads)", "RAM (GiB)", "Name"}}
+	for _, w := range strays {
+		name, containers := w.Name, fmt.Sprint(w.Containers)
+		if w.Job != "" {
+			name += " (label of " + w.Job + of + ")"
+		}
+		if w.Containers == 0 {
+			containers = "service"
+		}
+		t = append(t, []string{w.Machine, containers, view.Threads(w.Use.CPU), view.GiB(w.Use.Mem), name})
+	}
+	return "\n" + head + ":\n" + t.fit(width)
+}
+
+// machineTable has a row for each resource of each machine. more: also what else is known of the machine, below its status.
+func machineTable(a *view.Answer, more, narrow bool) table {
+	t := table{{"Machine", "Resource", "Free", "Total", "Reserved", "Other Load", "Held", "Status"}}
+	for _, m := range a.Machines {
+		status := []string{"open"}
+		if !m.Open {
+			status[0] = "closed"
+			if b := m.Closed; b != nil {
+				status[0] += ": " + b.Why
+				if b.Kind == "silent" && b.Machine == m.Name {
+					status[0] = "closed: " + silent(a, m, b.Why)
+				}
+			}
+		}
+		if more {
+			status = append(status, facts(m)...)
+		}
+		row := 0
+		add := func(resource string, write func(int64) string, of func(view.Level) int64) {
+			cells := []string{"", resource}
+			if row == 0 {
+				cells[0] = m.Name
+			}
+			for _, l := range []view.Level{m.Free, m.Total, m.Reserve, m.Outside, m.Held} {
+				switch {
+				case write == nil:
+					cells = append(cells, "")
+				case m.Total.CPU == 0: // it was never measured, so the numbers say nothing
+					cells = append(cells, "-")
+				default:
+					cells = append(cells, write(of(l)))
+				}
+			}
+			said := ""
+			if row < len(status) {
+				said = status[row]
+			}
+			t, row = append(t, append(cells, said)), row+1
+		}
+		add("CPU (Threads)", view.Threads, func(l view.Level) int64 { return l.CPU })
+		add("RAM (GiB)", view.GiB, func(l view.Level) int64 { return l.Mem })
+		if m.Kind == view.KindWindows {
+			add("Commit (GiB)", view.GiB, func(l view.Level) int64 { return l.Commit })
+		}
+		for row < len(status) {
+			add("", nil, nil)
+		}
+	}
+	if narrow {
+		for i := range t {
+			t[i] = slices.Delete(t[i], 4, 7)
+		}
+	}
+	return t
+}
+
+// facts are what closes a machine when it goes too far, and how often it restarted.
+func facts(m view.Machine) (out []string) {
+	if m.TempC > 0 || m.MaxTempC > 0 {
+		text := "temperature not known"
+		if m.TempC > 0 {
+			text = fmt.Sprintf("%.0f °C", m.TempC)
+		}
+		if m.MaxTempC > 0 {
+			text += fmt.Sprintf(", limit %.0f", m.MaxTempC)
+		}
+		out = append(out, text)
+	}
+	if m.Disk != nil {
+		text := fmt.Sprintf("%d GiB of disk free", *m.Disk>>30)
+		if m.MinDisk > 0 {
+			text += fmt.Sprintf(", %d needed", m.MinDisk>>30)
+		}
+		out = append(out, text)
+	}
+	if m.Paused && (m.Closed == nil || m.Closed.Kind != "paused") {
+		out = append(out, "paused too")
+	}
+	if m.Refused != "" {
+		out = append(out, "report refused: "+m.Refused)
+	}
+	if m.Restarts > 0 {
+		out = append(out, "restarted "+count(m.Restarts, "time"))
+	}
+	return out
+}
+
+// held says what a job uses of its seat, or only its seat when nothing of it can be measured.
+func held(j view.Job, write func(int64) string, of func(view.Amount) int64) string {
+	switch {
+	case j.Given == nil:
+		return ""
+	case j.Used == nil:
+		return short(write(of(*j.Given))) + " held"
+	}
+	return write(of(*j.Used)) + " of " + short(write(of(*j.Given)))
+}
+
+func lasted(j view.Job) string {
+	switch {
+	case j.Overheated:
+		return "too hot: stop it"
+	case j.Phase == view.PhaseClosing:
+		return "closing"
+	case j.Started.IsZero():
+		return "not started"
+	}
+	return ago(j.Ran)
+}
+
+// starts are the sentences of view.StartsAt as the screen has them: times of day in the zone of the controller's configuration, and
+// for a silent machine since when it is silent.
+func starts(a *view.Answer, j view.Job, narrow bool) []string {
+	at := zone(a)
+	j.Expires = j.Expires.In(at)
+	j.Choices = slices.Clone(j.Choices)
+	for i, c := range j.Choices {
+		blocks := slices.Clone(c.Blocks)
+		for k := range blocks {
+			b := &blocks[k]
+			b.Ends = b.Ends.In(at)
+			if m := slices.IndexFunc(a.Machines, func(m view.Machine) bool { return m.Name == b.Machine }); b.Kind == "silent" && m >= 0 {
+				b.Why = silent(a, a.Machines[m], b.Why)
+			}
+		}
+		j.Choices[i].Blocks = blocks
+	}
+	return view.StartsAt(j, a.Made, narrow)
+}
+
+func silent(a *view.Answer, m view.Machine, why string) string {
+	if m.Read.IsZero() {
+		return why
+	}
+	return m.Name + " has not reported for " + view.Ago(a.Made.Sub(m.Read))
+}
+
+// zone is where times of day are shown.
+func zone(a *view.Answer) *time.Location { return time.FixedZone("", a.Controller.Offset) }
+
+// clock writes a time of day, with the day when it is not today.
+func clock(a *view.Answer, t time.Time) string {
+	if t.IsZero() {
+		return "not known"
+	}
+	t = t.In(zone(a))
+	if t.Format(time.DateOnly) != a.Made.In(zone(a)).Format(time.DateOnly) {
+		return t.Format("02/01 15:04")
+	}
+	return t.Format("15:04")
+}
+
+func ago(seconds int64) string { return view.Ago(time.Duration(seconds) * time.Second) }
+
+// size writes threads and GiB: 8 / 6.
+func size(a view.Amount) string { return short(view.Threads(a.CPU)) + " / " + short(view.GiB(a.Mem)) }
+
+func short(number string) string { return strings.TrimSuffix(number, ".0") }
+
+func count(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return fmt.Sprintf("%d %ss", n, what)
+}

@@ -19,10 +19,10 @@ func gapSequences() []sequence {
 		d.at(d.t + 1)
 		first := d.t
 		d.waits("K")
-		rests(d, "win-1/wsl", "1m0s")
+		rests(d, "win-1/wsl", "1 min")
 		inner(d, 30)
 		d.at(first + minute - 1)
-		rests(d, "win-1/wsl", "5s")
+		rests(d, "win-1/wsl", "5 s")
 		d.at(first + minute)
 		d.ok(d.open("win-1/wsl"), "open after a minute: %q", d.machine("win-1/wsl").Why)
 		d.waits("K")
@@ -71,8 +71,8 @@ func gapSequences() []sequence {
 			d.at(6)
 			d.sites["linux-1"].boot = "boot-linux-1"
 			d.at(7)
-			rests(d, "linux-1", "1m0s")
-			rests(d, "win-1/wsl", "1m0s")
+			rests(d, "linux-1", "1 min")
+			rests(d, "win-1/wsl", "1 min")
 			d.ok(d.open("win-1"), "the machine around was read all the time: %q", d.machine("win-1").Why)
 			d.at(7 + minute - 1)
 			d.ok(!d.open("linux-1") && !d.open("win-1/wsl"), "for a minute: %+v", d.s.Machines())
@@ -91,7 +91,7 @@ func gapSequences() []sequence {
 			d.at(d.t + 3)
 			d.t++
 			d.agent("win-1", true)
-			rests(d, "win-1", "1m0s")
+			rests(d, "win-1", "1 min")
 		}),
 		seq("Gap: the longest rest counts", roomy, func(d *desk) {
 			d.sites["win-1/wsl"].unread = true
@@ -99,18 +99,18 @@ func gapSequences() []sequence {
 			d.sites["win-1/wsl"].unread = false
 			d.newBoot("win-1/wsl")
 			d.at(minute + 1)
-			rests(d, "win-1/wsl", "5m0s")
+			rests(d, "win-1/wsl", "5 min")
 			d.sites["win-1/wsl"].unread = true
 			d.at(5 * minute)
 			d.sites["win-1/wsl"].unread = false
 			d.at(5*minute + 1)
-			rests(d, "win-1/wsl", "1m0s") // the same moment as that of the restart
+			rests(d, "win-1/wsl", "1 min") // the same moment as that of the restart
 			d.at(5*minute + 2)
 			d.sites["win-1/wsl"].unread = true
 			d.at(5*minute + 8)
 			d.sites["win-1/wsl"].unread = false
 			d.at(5*minute + 9)
-			rests(d, "win-1/wsl", "1m0s") // later than that
+			rests(d, "win-1/wsl", "1 min") // later than that
 		}),
 	)
 }

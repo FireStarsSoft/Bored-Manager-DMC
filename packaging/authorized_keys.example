@@ -1,0 +1,13 @@
+# Lines for ~/.ssh/authorized_keys on the controller. "restrict" takes away everything but the command, and the command decides what
+# the key may do, whatever the other side asks for. sshd gives the command to the login shell of the user, so ~ is the home of that
+# user, as in the service files. Put the public key in the place of KEY.
+
+# The agent of one machine: it may only report for that machine and for those inside it.
+restrict,command="~/.local/bin/dmc gateway --role agent --machine linux-1" ssh-ed25519 KEY dmc agent on linux-1
+restrict,command="~/.local/bin/dmc gateway --role agent --machine win-1" ssh-ed25519 KEY dmc agent on win-1
+
+# CI on one machine: it asks for seats, gives back its own, and looks. It cannot touch the jobs of other machines.
+restrict,command="~/.local/bin/dmc gateway --role ci --machine linux-1" ssh-ed25519 KEY dmc for CI on linux-1
+
+# Somebody who may only look.
+restrict,command="~/.local/bin/dmc gateway --role view" ssh-ed25519 KEY dmc for a dashboard

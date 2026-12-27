@@ -37,6 +37,7 @@ type request struct {
 	Runners        []string // that could take it when it came; the reason of the ticket speaks of these
 	Containers     []string
 	ComposeProject string
+	Shared         bool // it was asked for with a share of the queue: see Most in Submit
 	Arrived        Point
 }
 
@@ -80,12 +81,14 @@ type lease struct {
 	Granted         Point
 	Started         Point // zero: nothing has run yet
 	Closing         bool
-	Holder          string // the last command that did the work of the ticket, or was about to
-	First           Point  // last sign of the Holder; zero: it is not there
+	Holder          string   // the last command that did the work of the ticket, or was about to
+	First           Point    // last sign of the Holder; zero: it is not there
+	Replaced        []string // of the ticket, and Holders that another one followed: they never do its work, whoever is there
 	Steps           []step
 	Cut             []cut
 	Use, Peak       Amount
 	Work            []string
+	Exit            *int64 // of the command that closed the seat, if it is known
 
 	at    int    // index of the machine
 	kept  Amount // the Peak that was stored last
@@ -98,6 +101,8 @@ type finished struct {
 	Runner, Machine         string
 	Given, Peak             Amount
 	Cause                   Cause
+	Exit                    *int64
+	LostWith                string // CauseLost: the machine that restarted or stopped
 	Granted, Started, Ended Point
 }
 
@@ -112,6 +117,20 @@ func New(c Config) (*State, error) {
 
 // Now returns the last moment that the State knows. The time line of the caller goes on from here; see [StartClock].
 func (s *State) Now() Point { return s.now }
+
+// SkipTo returns the state in which the next job gets a higher number than num. For a caller that goes on from an older Snapshot, or
+// from none, and knows from its history which IDs were given. A number that no count reaches comes from a spoiled ID and changes
+// nothing. s stays as it was.
+func (s *State) SkipTo(num int64) *State {
+	n := *s
+	if num <= mostJobs {
+		n.count = max(n.count, num)
+	}
+	return &n
+}
+
+// mostJobs is far above every real count: a million jobs a day for more than two thousand years.
+const mostJobs int64 = 1e12
 
 // Apply returns the state after an event that happened at now, and what was decided. s stays as it was.
 //
@@ -165,7 +184,7 @@ func (s *State) clone() *State {
 	n.leases = make([]*lease, len(s.leases))
 	for i, l := range s.leases {
 		c := *l
-		c.Steps, c.Cut = slices.Clone(l.Steps), slices.Clone(l.Cut)
+		c.Steps, c.Cut, c.Replaced = slices.Clone(l.Steps), slices.Clone(l.Cut), slices.Clone(l.Replaced)
 		n.leases[i] = &c
 	}
 	n.finished = slices.Clone(s.finished)

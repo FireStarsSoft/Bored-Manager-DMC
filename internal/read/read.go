@@ -1,0 +1,70 @@
+// Package read measures the machine that it runs on, and on Windows also the virtual machine of WSL. It changes nothing but the
+// limits of a container, it never starts WSL, and it never puts a value into the text of a script: the loop that reads inside WSL is a
+// constant, and what it needs comes as data.
+package read
+
+import (
+	"context"
+	"errors"
+
+	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+)
+
+// Options say what to read. They come from the configuration on this computer.
+type Options struct {
+	Disk   string
+	Temp   bool   // look for the temperature
+	Distro string // only for the virtual machine of WSL
+}
+
+// Round is what was read at one time. CPU is the mean since the round before.
+type Round struct {
+	Boot       string // another one after a restart
+	Docker     string // identity of Docker. Always empty for Windows itself: every side gives the same, and it is that of WSL
+	NoDocker   error  // why Docker could not be asked; the rest is right all the same
+	Total      view.Level
+	Used       view.Level
+	Disk       int64 // free bytes
+	TempC      float64
+	Containers []Container
+	Units      []Unit // whose name begins with dmc-
+}
+
+// Container is one container of Docker.
+type Container struct {
+	ID      string // whole
+	Name    string
+	Job     string // its label dmc.job
+	Compose string // its compose project
+	Running bool   // stopped ones have no use
+	// Measured: its cgroup was read. Without that Use and Limit are 0 because nobody knows them: it starts or ends just now, waits to
+	// be started again, or has its cgroup in another place than usual.
+	Measured bool
+	Use      view.Amount
+	Limit    view.Amount // 0: none, when it was measured
+	OOM      int64       // how often something in it was killed for memory
+}
+
+// Unit is one unit of systemd in which something runs.
+type Unit struct {
+	Name string // dmc-chat-j149.service
+	Use  view.Amount
+}
+
+// Errors of a round that are no fault.
+var (
+	ErrFirst = errors.New("the first round: CPU needs two")
+	ErrOff   = errors.New("no distribution of WSL is running") // seen, not guessed
+)
+
+// Reader belongs to one goroutine. After any other error than the two above the next Read begins anew.
+type Reader interface {
+	// Read takes one round. fresh: ask Docker for its containers also when nothing seems to have changed.
+	Read(ctx context.Context, fresh bool) (Round, error)
+	// Limit sets what is above 0 on one container that was measured in the last round, with docker update.
+	Limit(ctx context.Context, id string, to view.Amount) error
+	// Killed tells whether Docker says of one container of the last round that it was killed for memory. false: also when nobody knows,
+	// because the container is gone by now or Docker does not answer.
+	Killed(ctx context.Context, id string) bool
+	Close() error
+}

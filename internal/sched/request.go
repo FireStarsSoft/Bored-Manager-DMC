@@ -46,12 +46,17 @@ func (ev Submit) apply(t *turn) string {
 	r := request{
 		Key: ev.Key, From: ev.From, Project: ev.Project, Name: ev.Name, Description: kept(ev.Description), Important: ev.Important,
 		Asked: asked, CPUMax: ev.CPUMax, MemMax: ev.MemMax, MemSoft: ev.MemSoft, Only: ev.Runner, Need: slices.Clone(ev.Need),
-		Containers: slices.Clone(ev.Containers), ComposeProject: ev.ComposeProject, Arrived: t.now,
+		Containers: slices.Clone(ev.Containers), ComposeProject: ev.ComposeProject, Shared: ev.Most > 0, Arrived: t.now,
+	}
+	out, problem := t.crowded(&ev)
+	if problem != "" {
+		t.refuse(CodeInvalid, problem)
+		return ""
 	}
 	if ev.Runner == "" && !slices.Contains(ev.Need, "windows") && !slices.Contains(ev.Need, "linux") {
 		r.Need = append(r.Need, "linux")
 	}
-	if r.Runners, problem = t.runnersFor(&r); problem != "" {
+	if r.Runners, problem, t.res.Choices = t.runnersFor(&r); problem != "" {
 		t.refuse(CodeImpossible, problem)
 		return ""
 	}
@@ -62,6 +67,9 @@ func (ev Submit) apply(t *turn) string {
 				return ""
 			}
 		}
+	}
+	if out != nil { // only now: a request that is refused ends nothing
+		t.endTicket(out, CauseExpired)
 	}
 	t.count++
 	r.ID, r.Num = jobID(t.count), t.count
@@ -76,6 +84,46 @@ func (ev Submit) apply(t *turn) string {
 	slices.SortStableFunc(t.tickets, t.order)
 	t.changed(k.ID, PhaseQueued, "")
 	return k.ID
+}
+
+// mostOpen is how many jobs can wait or have a seat at one time. More than all machines work off in days, and few enough that the
+// whole queue is one answer and each event is quick.
+const mostOpen = 500
+
+// crowded looks whether there is room for one more job. When there is none, out is the ticket that has to end for it, or text says why
+// it is refused.
+//
+// Only a parked ticket that came with a share makes room, the oldest one. A request with a share takes it from its own machine alone:
+// jobs that people typed there, and those of other machines, are none of its business. Without that, commands that were cancelled
+// would keep all later ones of the same key out for as long as their tickets are kept.
+func (s *State) crowded(ev *Submit) (out *ticket, text string) {
+	own := func(r *request) bool { return r.Shared && r.From == ev.From }
+	share := 0
+	for _, k := range s.tickets {
+		if own(&k.request) {
+			share++
+		}
+		if k.Parked && k.Shared && (ev.Most <= 0 || k.From == ev.From) && (out == nil || k.Num < out.Num) {
+			out = k
+		}
+	}
+	for _, l := range s.leases {
+		if own(&l.request) {
+			share++
+		}
+	}
+	switch {
+	case len(s.tickets)+len(s.leases) >= mostOpen:
+		text = fmt.Sprintf("%d jobs wait or have a seat, more are not taken: ask again when some of them have ended", mostOpen)
+	case ev.Most > 0 && share >= ev.Most:
+		text = fmt.Sprintf("%d jobs that keys like this one asked for on %s wait or have a seat, none of them is parked, and no more are taken: ask again when some of them have ended", share, ev.From)
+	default:
+		return nil, ""
+	}
+	if out != nil {
+		return out, ""
+	}
+	return nil, text
 }
 
 // jobID is the ID of the job with this number.
@@ -124,6 +172,13 @@ var (
 // longest is the most characters that a text for people may have.
 const longest = 200
 
+// LongestName is how many bytes a name that somebody else has made up can have, such as that of a container or of a command: twice
+// what is usual. All of them stay in the state for days.
+const LongestName = 128
+
+// mostNames is how many containers or labels one request can name. Work with more containers has a compose project, which is one name.
+const mostNames = 20
+
 // wrongLine says what is wrong with a text for people that is not empty, or nothing.
 func wrongLine(what, text string) string {
 	text = strings.TrimSpace(text)
@@ -158,6 +213,14 @@ func (ev Submit) check() (asked Amount, problem string) {
 		return asked, "the waiting command has no name"
 	case ev.From == "":
 		return asked, "the machine it was typed on is not given"
+	case len(ev.Key) > LongestName || len(ev.Who) > LongestName || len(ev.From) > LongestName:
+		return asked, fmt.Sprintf("the key, the command and the machine must have names of at most %d bytes", LongestName)
+	case len(ev.Containers) > mostNames:
+		return asked, fmt.Sprintf("it names %d containers, at most %d are allowed: give the compose project instead", len(ev.Containers), mostNames)
+	case len(ev.Need) > mostNames:
+		return asked, fmt.Sprintf("it names %d labels, at most %d are allowed", len(ev.Need), mostNames)
+	case len(ev.ComposeProject) > LongestName || slices.ContainsFunc(slices.Concat(ev.Containers, ev.Need), func(s string) bool { return len(s) > LongestName }):
+		return asked, fmt.Sprintf("a container, a compose project or a label has a name of more than %d bytes", LongestName)
 	case ev.Important && strings.TrimSpace(ev.Reason) == "":
 		return asked, "an important job needs a reason"
 	case ev.Important && badReason != "":
@@ -219,7 +282,7 @@ func roundedUp(v int64) string {
 // option is a runner that a request names or could name.
 type option struct {
 	runner *runner
-	miss   string // why it can never take the request as things are; empty: it can
+	miss   *Block // why it can never take the request as things are; nil: it can
 }
 
 // options goes through the runners with the configuration and the sizes of now, not those from when the request came. When
@@ -232,10 +295,10 @@ func (s *State) options(r *request) (out []option) {
 			continue
 		}
 		root, miss := s.lay.machines[run.machine].root, s.miss(run, r)
-		if miss == "" && slices.Contains(taken, root) {
+		if miss == nil && slices.Contains(taken, root) {
 			continue
 		}
-		if miss == "" {
+		if miss == nil {
 			taken = append(taken, root)
 		}
 		out = append(out, option{run, miss})
@@ -243,59 +306,66 @@ func (s *State) options(r *request) (out []option) {
 	return out
 }
 
-// runnersFor returns the runners that could take the request if they were empty, or why there is none.
-func (s *State) runnersFor(r *request) (names []string, problem string) {
+// runnersFor returns the runners that could take the request if they were empty, or why there is none: in a sentence and by runner.
+func (s *State) runnersFor(r *request) (names []string, problem string, none []Choice) {
 	options := s.options(r)
 	var misses []string
 	for _, o := range options {
-		if o.miss == "" {
+		if o.miss == nil {
 			names = append(names, o.runner.Name)
 		} else {
-			misses = append(misses, o.runner.Name+": "+o.miss)
+			misses = append(misses, o.runner.Name+": "+o.miss.Why)
+			none = append(none, never(o.runner.Name, o.runner.Machine, *o.miss))
 		}
 	}
 	switch {
 	case len(names) > 0:
-		return names, ""
+		return names, "", nil
 	case len(misses) == 0 && r.Only != "":
-		return nil, "there is no runner " + r.Only
+		return nil, "there is no runner " + r.Only, nil
 	case len(misses) == 0:
-		return nil, "there is no runner"
+		return nil, "there is no runner", nil
 	}
-	return nil, "no runner could ever take it. " + strings.Join(misses, "; ")
+	return nil, "no runner could ever take it. " + strings.Join(misses, "; "), none
 }
 
 // miss says why a runner can never take the request, or nothing.
-func (s *State) miss(run *runner, r *request) string {
+func (s *State) miss(run *runner, r *request) *Block {
+	block := func(kind BlockKind, resource, why string) *Block {
+		return &Block{Kind: kind, Machine: run.Machine, Resource: resource, Why: why}
+	}
 	for _, l := range r.Need {
 		if !slices.Contains(run.Labels, l) {
-			return "it lacks the label " + l
+			return block(BlockLabel, l, "it lacks the label "+l)
 		}
 	}
 	if run.Exclusive != "" {
 		if r.Only == "" && !slices.Contains(r.Need, run.Exclusive) {
-			return "it is only for jobs that ask for the label " + run.Exclusive
+			return block(BlockExclusive, run.Exclusive, "it is only for jobs that ask for the label "+run.Exclusive)
 		}
 		if !slices.Contains(run.Allow, r.Project) {
-			return r.Project + " is not approved for it"
+			return block(BlockApproval, "", r.Project+" is not approved for it")
 		}
 	}
 	if run.SSH == "" && !s.lay.sameTree(r.From, run.Machine) {
-		return "it cannot be reached from " + r.From
+		return block(BlockReach, "", "it cannot be reached from "+r.From)
 	}
 	for _, m := range s.lay.machines[run.machine].path {
 		if !s.machines[m].known() { // never measured: it waits for the first reading
 			continue
 		}
 		size, p := s.size(m), s.lay.machines[m]
+		small := func(resource string, need, free int64, why string) *Block {
+			return &Block{Kind: BlockSize, Machine: p.Name, Resource: resource, Need: need, Free: free, Why: why}
+		}
 		switch {
 		case r.Asked.CPU > size.CPU:
-			return fmt.Sprintf("%s has %s threads for jobs, %s are asked for", p.Name, threads(size.CPU), threads(r.Asked.CPU))
+			return small("threads", r.Asked.CPU, size.CPU, fmt.Sprintf("%s has %s threads for jobs, %s are asked for", p.Name, threads(size.CPU), threads(r.Asked.CPU)))
 		case r.Asked.Mem > size.Mem:
-			return fmt.Sprintf("%s has %s of memory for jobs, %s are asked for", p.Name, gib(size.Mem), gib(r.Asked.Mem))
+			return small("memory", r.Asked.Mem, size.Mem, fmt.Sprintf("%s has %s of memory for jobs, %s are asked for", p.Name, gib(size.Mem), gib(r.Asked.Mem)))
 		case p.CountCommit && r.Asked.Mem > size.Commit:
-			return fmt.Sprintf("%s has %s of commit for jobs, %s are asked for", p.Name, gib(size.Commit), gib(r.Asked.Mem))
+			return small("commit", r.Asked.Mem, size.Commit, fmt.Sprintf("%s has %s of commit for jobs, %s are asked for", p.Name, gib(size.Commit), gib(r.Asked.Mem)))
 		}
 	}
-	return ""
+	return nil
 }

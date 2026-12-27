@@ -274,7 +274,7 @@ func caseSequences() []sequence {
 			d.ended("a", CauseDropped, 10*minute)
 			d.waits("b")
 			d.at(10*minute + 1)
-			d.ok(regexpMatch("m rests for 4m55s after .* a dropped job", d.machine("m").Why), "it rests: %q", d.machine("m").Why)
+			d.ok(regexpMatch("m rests for 5 min after .* a dropped job", d.machine("m").Why), "it rests: %q", d.machine("m").Why)
 			d.at(15*minute - 1)
 			d.ok(!d.open("m"), "just before the 5 minutes are over")
 			d.at(15 * minute)
@@ -366,8 +366,8 @@ func caseSequences() []sequence {
 			d.finish("J")
 			d.granted("b", 1, "")
 			d.ok(d.job("b").Held && d.job("b").Holder == "b-again", "the second one has it: %+v", d.job("b"))
-			d.code(run("b"), CodeHeld, "the first one asks for the seat")
-			d.code(d.apply(Hold{ID: b.id, Who: "b", From: "m"}), CodeHeld, "and tries to work in it")
+			d.code(run("b"), CodeReplaced, "the first one asks for the seat")
+			d.code(d.apply(Hold{ID: b.id, Who: "b", From: "m"}), CodeReplaced, "and tries to work in it")
 			d.code(d.apply(Done{ID: b.id, Who: "b"}), CodeHeld, "and ends")
 			d.at(2)
 			d.ok(d.has("b") && d.job("b").Holder == "b-again", "the seat stays with the second one")
@@ -391,6 +391,87 @@ func caseSequences() []sequence {
 			d.restart()
 			d.code(d.apply(Wait{ID: b.id, Who: "b", From: "m", Runs: true}), CodeReplaced, "also after a restart of the controller")
 		}),
+		seq("Commands: one that was replaced never does the work, also when the newer one is gone from the seat", real(10, 10), func(d *desk) {
+			d.run("J", small, 8, ask{})
+			d.sub("b", small, 8, ask{})
+			b := d.tasks["b"]
+			b.who = "b-again"
+			d.back("b")
+			d.finish("J")
+			d.at(3)
+			d.ok(d.has("b"), "the newer one has the seat: %q", d.reason("b"))
+			d.hold("b", "")
+			d.cut("b", "")
+			d.at(30)
+			d.ok(!d.job("b").Held && d.job("b").Phase == PhaseRunning, "its command is gone: %+v", d.job("b"))
+			old := func(when string) {
+				d.code(d.apply(Wait{ID: b.id, Who: "b", From: "m", Runs: true}), CodeReplaced, "it waits "+when)
+				d.code(d.apply(Hold{ID: b.id, Who: "b", From: "m"}), CodeReplaced, "it works "+when)
+			}
+			old("at once")
+			d.restart()
+			d.at(60)
+			old("after a restart of the controller")
+			d.code(d.apply(Wait{ID: b.id, Who: "b", From: "m"}), CodeOK, "it may still look on")
+			d.code(d.apply(Hold{ID: b.id, Who: "b", Step: "s", From: "m"}), CodeOK, "and be a further command")
+			d.code(d.apply(Hold{ID: b.id, Who: "b-again", From: "m"}), CodeOK, "the newer one comes back")
+		}),
+		seq("Commands: no answer has the name of another command", real(10, 10), func(d *desk) {
+			d.run("a", small, 8, ask{})
+			a := d.tasks["a"]
+			a.who = "secret-1"
+			d.sub("b", small, 8, ask{})
+			b := d.tasks["b"]
+			b.who = "secret-2"
+			d.back("b")
+			d.cut("a", "")
+			d.at(19)
+			d.apply(Hold{ID: a.id, Who: "secret-1", From: "m"})
+			d.apply(Hold{ID: a.id, Who: "secret-3", Step: "s", From: "m"})
+			for _, ev := range []Event{
+				Wait{ID: a.id, Who: "x", From: "m", Runs: true}, Hold{ID: a.id, Who: "x", From: "m"}, Hold{ID: a.id, Who: "x", Step: "s", From: "m"},
+				Done{ID: a.id, Who: "x"}, Done{ID: a.id, Who: "x", Step: "s"}, Release{ID: a.id}, Cancel{ID: a.id}, Wait{ID: b.id, Who: "b", From: "m", Runs: true},
+			} {
+				r := d.apply(ev)
+				d.ok(r.Code != CodeOK && !regexpMatch("secret", r.Reason+r.Job.Why), "%T %+v: %d %s", ev, ev, r.Code, r.Reason)
+			}
+		}),
+		seq("Commands: a seat takes only so many further ones, and no name that is very long", real(10, 10), func(d *desk) {
+			d.run("a", small, 8, ask{})
+			a := d.tasks["a"]
+			hold := func(step string) Result { return d.apply(Hold{ID: a.id, Who: step, Step: step, From: "m"}) }
+			d.code(hold(strings.Repeat("s", LongestName+1)), CodeInvalid, "a long name")
+			for i := range mostSteps - 1 {
+				d.s.lease(a.id).Steps = append(d.s.lease(a.id).Steps, step{Name: strconv.Itoa(i), Who: "w", sign: d.clock()})
+			}
+			d.code(hold("last"), CodeOK, "the last one")
+			d.code(hold("more"), CodeInvalid, "one more")
+			d.code(hold("last"), CodeOK, "one that is there goes on")
+		}),
+		seq("Requests: too many jobs that have not ended", wide(10, 10), func(d *desk) {
+			ci := ask{key: "K"}
+			ask := func(from, key string, most int) Result {
+				ev := d.submit("n", small, 8, ci)
+				ev.Key, ev.From, ev.Most = key, from, most
+				return d.apply(ev)
+			}
+			d.code(ask("other", "a", 2), CodeOK, "the first")
+			d.code(ask("other", "b", 2), CodeOK, "the second")
+			r := ask("other", "c", 2)
+			d.code(r, CodeInvalid, "the third")
+			d.ok(regexpMatch("^2 jobs that keys like this one asked for on other wait or have a seat, none of them is parked, and no more are taken", r.Reason), "%s", r.Reason)
+			d.ok(ask("other", "b", 2).Repeated, "one that is sent again")
+			d.code(ask("m", "d", 2), CodeOK, "another machine")
+			d.code(ask("other", "e", 0), CodeOK, "one who has no such limit")
+			for i := len(d.s.tickets) + len(d.s.leases); i < mostOpen; i++ {
+				k := *d.s.tickets[0]
+				k.ID, k.Key = "x"+strconv.Itoa(i), ""
+				d.s.tickets = append(d.s.tickets, &k)
+			}
+			r = ask("m", "f", 0)
+			d.code(r, CodeInvalid, "one more than all may have")
+			d.ok(regexpMatch("^500 jobs wait or have a seat, more are not taken", r.Reason), "%s", r.Reason)
+		}),
 		seq("Commands: a holder that fell silent can be followed by another one", real(10, 10), func(d *desk) {
 			d.run("a", small, 8, ask{})
 			a := d.tasks["a"]
@@ -403,8 +484,36 @@ func caseSequences() []sequence {
 			d.code(d.apply(Wait{ID: a.id, Who: "a2", From: "m", Runs: true}), CodeOK, "the seat is there for another one")
 			d.code(other(), CodeOK, "it works")
 			d.ok(d.job("a").Holder == "a2", "it is the holder: %q", d.job("a").Holder)
-			d.code(d.apply(Hold{ID: a.id, Who: "a", From: "m"}), CodeHeld, "the first one is back too late")
+			d.code(d.apply(Hold{ID: a.id, Who: "a", From: "m"}), CodeReplaced, "the first one is back too late")
 			d.ok(d.has("a"), "running")
+		}),
+		seq("Commands: a holder that was followed by another one never comes back, and its end closes nothing", real(10, 10), func(d *desk) {
+			d.sub("a", small, 8, ask{}) // it gets the seat, and is cut off before it says so
+			a := d.tasks["a"]
+			d.cut("a", "")
+			d.at(18)
+			hold := func(who string) Result { return d.apply(Hold{ID: a.id, Who: who, From: "m"}) }
+			d.code(hold("a2"), CodeOK, "another one works")
+			late := func(when string, end Code) {
+				d.code(d.apply(Wait{ID: a.id, Who: "a", From: "m", Runs: true}), CodeReplaced, "the first one waits "+when)
+				d.code(hold("a"), CodeReplaced, "it works "+when)
+				d.code(d.apply(Done{ID: a.id, Who: "a", Exit: new(int64)}), end, "it ends "+when)
+				j := d.job("a")
+				d.ok(j.Phase == PhaseRunning && j.Exit == nil, "%s the seat stays: %+v", when, j)
+			}
+			late("beside the other one", CodeHeld)
+			d.at(36)
+			d.ok(!d.job("a").Held, "the other one is gone too")
+			late("when nobody is there", CodeOK)
+			d.restart()
+			d.at(54)
+			late("after a restart of the controller", CodeOK)
+			d.code(hold("a2"), CodeOK, "the other one comes back")
+			d.at(72)
+			d.code(hold("a2"), CodeOK, "the same one again takes no place")
+			d.code(hold("a2"), CodeOK, "and goes on")
+			d.code(d.apply(Done{ID: a.id, Who: "a2"}), CodeOK, "its end")
+			d.ok(d.job("a").Phase == PhaseClosing, "closes the seat")
 		}),
 		seq("Commands: a Wait of the one in the seat is a sign of life", real(10, 10), func(d *desk) {
 			d.run("a", small, 8, ask{})
@@ -835,7 +944,7 @@ func caseSequences() []sequence {
 			d.ok(d.open("m"), "still open")
 			d.apply(Pause{Machine: "m", Paused: true, Until: until(120)})
 			d.sub("k", small, 1, ask{})
-			d.why("k", "m is paused for another 2h0m0s")
+			d.why("k", "m is paused for another 2 h 00")
 			d.ok(d.machine("m").PausedUntil == until(120), "the end is shown")
 			d.at(60)
 			d.restart()

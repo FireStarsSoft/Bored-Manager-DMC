@@ -1,0 +1,72 @@
+package internal
+
+import (
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+const module = "github.com/FireStarsSoft/DevMachinesController/"
+
+// may lists, for each package, what it may import beside the standard library. cli puts everything together, so it may import all.
+var may = map[string][]string{
+	"internal/sched":      {},
+	"internal/view":       {},
+	"internal/golden":     {},
+	"internal/wire":       {"internal/view"},
+	"internal/conf":       {"internal/sched", "github.com/BurntSushi/toml"},
+	"internal/store":      {"internal/view", "golang.org/x/sys"},
+	"internal/read":       {"internal/view", "golang.org/x/sys"},
+	"internal/link":       {"internal/wire", "internal/conf", "golang.org/x/sys"},
+	"internal/agent":      {"internal/read", "internal/wire", "internal/view", "internal/link"},
+	"internal/board":      {"internal/sched", "internal/view", "internal/wire", "internal/conf", "internal/store"},
+	"internal/controller": {"internal/board", "internal/sched", "internal/view", "internal/wire", "internal/conf", "internal/store"},
+	"internal/run":        {"internal/wire", "internal/view", "internal/link", "golang.org/x/sys"},
+	"internal/tui":        {"internal/view", "golang.org/x/sys"},
+	"cmd/dmc":             {"internal/cli"},
+}
+
+// It reads the files themselves, so it also sees those of the other systems.
+func TestWhoMayImportWhom(t *testing.T) {
+	err := filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		rel, err := filepath.Rel("..", filepath.Dir(path))
+		if err != nil {
+			return err
+		}
+		pkg := filepath.ToSlash(rel)
+		allowed, known := may[pkg]
+		if pkg == "internal/cli" {
+			return nil
+		}
+		if !known {
+			t.Errorf("%s: package %s is not in the list", path, pkg)
+			return nil
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		for _, i := range f.Imports {
+			name, _ := strconv.Unquote(i.Path.Value)
+			own, inside := strings.CutPrefix(name, module)
+			if first, _, _ := strings.Cut(name, "/"); !inside && !strings.Contains(first, ".") {
+				continue // the standard library
+			}
+			if !slices.ContainsFunc(allowed, func(a string) bool { return own == a || strings.HasPrefix(own, a+"/") }) {
+				t.Errorf("%s: %s must not import %s", path, pkg, name)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

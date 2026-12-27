@@ -1,0 +1,30 @@
+Dev Machines  Overview                                                                     No answer  27/12 10:02:15 +07
+The controller has not answered since 10:01:40. These are the numbers from then. The next try is in 5 seconds.
+the connection was cut
+Running jobs go on and connect again by themselves. A new job cannot start until then.
+Machines ────────────────────────────────────────────────────── /// Reserved  ▒▒▒ Other Load  ███ Held by Jobs  ··· Free
+Machine     Resource         Free   Total                             Reserved  Other Load   Held  Status
+win-1       CPU (Threads)  Unknown   24.0 //▒▒▒▒▒▒███████████·······       2.0         5.2   10.0  Unknown
+            RAM (GiB)      Unknown   96.0 ///▒▒▒▒▒▒▒▒▒▒▒▒▒████······      10.0        51.0   14.0
+            Commit (GiB)   Unknown  112.0 //▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒███·      10.0        82.0   14.0
+  wsl       CPU (Threads)  Unknown   24.0 //▒▒██····················       2.0         2.1    2.0  Unknown
+  in win-1  RAM (GiB)      Unknown   48.0 /▒▒▒▒▒▒█··················       2.0        11.5    2.0
+linux-1     CPU (Threads)  Unknown   64.0 /▒▒▒▒███████··············       2.0        11.0   16.0  Unknown
+            RAM (GiB)      Unknown   64.0 /▒▒▒▒▒▒▒▒▒▒▒▒▒█████·······       2.0        33.5   12.0
+lab-1       CPU (Threads)  Unknown    8.0 ///////▒▒·················       2.0         0.7    0.0  Unknown
+            RAM (GiB)      Unknown   16.0 ///▒▒▒▒···················       2.0         2.3    0.0
+
+Running ───────────────────────────────────────────────────────────────────────────────────────────── 3 jobs at 10:01:40
+  ID    Job         Description                             Project  Machine  CPU (Threads)  RAM (GiB)     Running
+  j140  win-build   Windows installer for the 2.3 release…  chat     win-1    Unknown        Unknown       31 min
+  j141  api-test    API tests against the recorded tile s…  maps     wsl      Unknown        Unknown       24 min
+  j142  e2e-smoke   Checkout smoke test in three containe…  shop     linux-1  Unknown        Unknown       14 min
+
+Waiting ───────────────────────────────────────────────────────────────────────────────────────────── 3 jobs at 10:01:40
+    ID    Job         Project  CPU (Threads)  RAM (GiB)  Waiting  Starts
+  ! j143  preflight   game                 8         24    9 min  On linux-1 after j142 ends
+    j138  asset-bake  maps                 8         30   41 min  Parked: nobody waits for it, kept until 09:22 tomorrow
+    j144  soak        chat                 4          8    6 min  On wsl after j140 or j141 ends
+
+
+↑ ↓ Select   Tab Next List   ? Help   q Quit

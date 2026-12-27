@@ -3,7 +3,9 @@ package sched
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -88,6 +90,46 @@ func TestTheOldStateStaysWithManyReplaced(t *testing.T) {
 		}
 		worker = fmt.Sprintf("b%d", i)
 		d.s, _ = wait(worker)
+	}
+}
+
+func TestLeft(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		time.Nanosecond: "1 s", 400 * time.Millisecond: "1 s", 40 * time.Second: "40 s", 59*time.Second + 1: "1 min", time.Minute: "1 min",
+		61 * time.Second: "2 min", time.Hour - 1: "1 h 00", time.Hour: "1 h 00", 2*time.Hour + 5*time.Minute: "2 h 05", 50 * time.Hour: "50 h 00",
+	} {
+		if got := left(d); got != want {
+			t.Errorf("%s is left as %q, want %q", d, got, want)
+		}
+	}
+}
+
+// TestNamesInARequest: what stays in the state for days has a limit in number and in length.
+func TestNamesInARequest(t *testing.T) {
+	d := newDesk(one(10, 10))
+	long, list := strings.Repeat("n", LongestName), func(n int, name string) []string { return slices.Repeat([]string{name}, n) }
+	for what, c := range map[string]struct {
+		change func(ev *Submit)
+		reason string // empty: it is taken
+	}{
+		"the most": {func(ev *Submit) {
+			ev.Key, ev.Who, ev.ComposeProject, ev.Containers, ev.Need = long, long, long, list(mostNames, long), list(mostNames, "linux")
+		}, ""},
+		"key":             {func(ev *Submit) { ev.Key = long + "n" }, "names of at most 128 bytes"},
+		"command":         {func(ev *Submit) { ev.Who = long + "n" }, "names of at most 128 bytes"},
+		"machine":         {func(ev *Submit) { ev.From = long + "n" }, "names of at most 128 bytes"},
+		"compose project": {func(ev *Submit) { ev.ComposeProject = long + "n" }, "a name of more than 128 bytes"},
+		"container":       {func(ev *Submit) { ev.Containers = []string{"a", long + "n"} }, "a name of more than 128 bytes"},
+		"label":           {func(ev *Submit) { ev.Need = []string{long + "n"} }, "a name of more than 128 bytes"},
+		"many containers": {func(ev *Submit) { ev.Containers = list(mostNames+1, "a") }, "it names 21 containers, at most 20 are allowed"},
+		"many labels":     {func(ev *Submit) { ev.Need = list(mostNames+1, "linux") }, "it names 21 labels, at most 20 are allowed"},
+	} {
+		ev := d.submit("a", 1, 1, ask{})
+		c.change(&ev)
+		_, r := d.s.Apply(d.clock(), ev)
+		if (r.Code == CodeOK) != (c.reason == "") || c.reason != "" && (r.Code != CodeInvalid || !strings.Contains(r.Reason, c.reason)) {
+			t.Errorf("%s: %d, %q", what, r.Code, r.Reason)
+		}
 	}
 }
 
@@ -242,12 +284,24 @@ func TestDamagedSnapshot(t *testing.T) {
 		"an ID of another number":   strings.Replace(good, `"ID":"j2"`, `"ID":"j4"`, 1),
 		"no moment":                 strings.Replace(good, `"Now":`, `"Other":`, 1),
 		"no machines":               strings.Replace(good, `"Machines":{`, `"Other":{`, 1),
+		"no format":                 strings.Replace(good, `"Format":`, `"Other":`, 1),
+		"a format of 0":             strings.Replace(good, fmt.Sprintf(`"Format":%d`, format), `"Format":0`, 1),
+		"a seat without a machine":  strings.Replace(good, `"Runner":"r-m","Machine":"m"`, `"Runner":"r-m","Machine":""`, 1),
+		"a newer format, in which a field has another type": strings.Replace(strings.Replace(good, fmt.Sprintf(`"Format":%d`, format), fmt.Sprintf(`"Format":%d`, format+1), 1),
+			count, `"Count":"3"`, 1),
 	} {
 		if bad == good {
 			t.Fatalf("%s: nothing was changed", what)
 		}
-		if _, err := Restore(d.cfg, []byte(bad)); err == nil {
+		_, err := Restore(d.cfg, []byte(bad))
+		if err == nil {
 			t.Errorf("%s was accepted", what)
+			continue
+		}
+		// One of another version is whole: starting with an empty queue would throw it away.
+		whole := strings.HasPrefix(what, "an older") || strings.HasPrefix(what, "a newer")
+		if errors.Is(err, ErrDamaged) == whole || strings.Contains(err.Error(), "start the version that wrote it") != whole {
+			t.Errorf("%s: %v", what, err)
 		}
 	}
 	for i := range good {

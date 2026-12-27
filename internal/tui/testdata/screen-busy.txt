@@ -1,0 +1,31 @@
+Dev Machines  Overview                                                                     Every 5 s  27/12 10:02:15 +07
+Machines ────────────────────────────────────────────────────── /// Reserved  ▒▒▒ Other Load  ███ Held by Jobs  ··· Free
+Machine     Resource         Free   Total                             Reserved  Other Load   Held  Status
+win-1       CPU (Threads)     2.8    24.0 //▒▒▒▒▒▒███████████████···       2.0         5.2   14.0  Open
+            RAM (GiB)        15.0    96.0 ///▒▒▒▒▒▒▒▒▒▒▒▒▒▒█████····      10.0        51.0   20.0
+            Commit (GiB)      0.0   112.0 //▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒█████      10.0        82.0   20.0
+  wsl       CPU (Threads)    13.9    24.0 //▒▒███████···············       2.0         2.1    6.0  Open
+  in win-1  RAM (GiB)        26.5    48.0 /▒▒▒▒▒▒████···············       2.0        11.5    8.0
+linux-1     CPU (Threads)    25.0    64.0 /▒▒▒▒███████████··········       2.0        11.0   26.0  Open
+            RAM (GiB)         2.5    64.0 /▒▒▒▒▒▒▒▒▒▒▒▒▒███████████·       2.0        33.5   26.0  210 GiB of disk free
+lab-1       CPU (Threads)     5.3     8.0 ///////▒▒·················       2.0         0.7    0.0  Open
+            RAM (GiB)        11.7    16.0 ///▒▒▒▒···················       2.0         2.3    0.0  58 °C, limit 75
+
+Running ──────────────────────────────────────────────────────────────────────────────── 1 to 4 of 9 jobs, PgDn for more
+  ID    Job         Description                             Project  Machine  CPU (Threads)  RAM (GiB)     Running
+  j150  e2e-smoke   Checkout smoke test on the branch wit…  shop     linux-1  12.4 of 16     8.8 of 12     1 h 20
+  j151  soak        No command is with it: Lobby server w…  game     linux-1  3.2 of 4       5.1 of 8      1 h 12
+  j152  api-test    API tests against the recorded tile s…  maps     linux-1  2.7 of 4       1.9 of 4      1 h 05
+  j153  unit        Unit tests of the renderer              maps     linux-1  1.6 of 2       1.2 of 2      1 h 00
+
+Waiting ─────────────────────────────────────────────────────────────── 1 to 3 of 11 jobs, PgDn for more, ! is important
+    ID    Job         Project  CPU (Threads)  RAM (GiB)  Waiting  Starts
+> ! j161  preflight   shop                 8         12   12 min  On linux-1 after j150 ends
+    j154  preflight   game                 8         24   58 min  On linux-1 after 4 jobs end, j150 among them
+    j160  soak        chat                 4          8   26 min  On wsl after j156 and j161 end
+  All release gates for the shop before the evening release
+  On wsl after j156 ends
+
+Without a Seat ──────────────────────────────────────────────────────────────────── 18 containers, counted as other load
+linux-1: shop-stack 14, maps-db 3, quiet_turing 1
+↑ ↓ Select   PgUp PgDn Scroll   Enter Details   Tab Next List   + − Refresh Rate   ? Help   q Quit

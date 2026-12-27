@@ -1,0 +1,30 @@
+Dev Machines  Overview                                                                     Every 5 s  27/12 10:02:15 +07
+Machines ────────────────────────────────────────────────────── /// Reserved  ▒▒▒ Other Load  ███ Held by Jobs  ··· Free
+Machine     Resource         Free   Total                             Reserved  Other Load   Held  Status
+win-1       CPU (Threads)    None    24.0 //▒▒▒▒▒▒███████████·······       2.0         5.2   10.0  Closed: silent 4 min
+            RAM (GiB)        None    96.0 ///▒▒▒▒▒▒▒▒▒▒▒▒▒████······      10.0        51.0   14.0  Numbers of 09:58:11
+            Commit (GiB)     None   112.0 //▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒███·      10.0        82.0   14.0
+  wsl       CPU (Threads)    None    24.0 //▒▒██····················       2.0         2.1    2.0  Closed with win-1
+  in win-1  RAM (GiB)        None    48.0 /▒▒▒▒▒▒█··················       2.0        11.5    2.0
+linux-1     CPU (Threads)    35.0    64.0 /▒▒▒▒███████··············       2.0        11.0   16.0  Open
+            RAM (GiB)        16.5    64.0 /▒▒▒▒▒▒▒▒▒▒▒▒▒█████·······       2.0        33.5   12.0  210 GiB of disk free
+lab-1       CPU (Threads)    None     8.0 ///////▒▒·················       2.0         0.7    0.0  Closed: 78 °C
+            RAM (GiB)        None    16.0 ///▒▒▒▒···················       2.0         2.3    0.0  Limit 75
+
+Running ─────────────────────────────────────────────────── A closed machine takes no new job. Its jobs keep their seats
+  ID    Job         Description                             Project  Machine  CPU (Threads)  RAM (GiB)     Running
+  j140  win-build   Windows installer for the 2.3 release…  chat     win-1    Unknown        Unknown       31 min
+  j141  api-test    API tests against the recorded tile s…  maps     wsl      Unknown        Unknown       24 min
+  j142  e2e-smoke   Checkout smoke test in three containe…  shop     linux-1  9.3 of 16      7.1 of 12     14 min
+
+Waiting ───────────────────────────────────────────────────────────────────────────────────────── 3 jobs, ! is important
+    ID    Job         Project  CPU (Threads)  RAM (GiB)  Waiting  Starts
+> ! j143  preflight   game                 8         24    9 min  On linux-1 after j142 ends
+    j138  asset-bake  maps                 8         30   41 min  Parked: nobody waits for it, kept until 09:22 tomorrow
+    j144  soak        chat                 4          8    6 min  Not on wsl: win-1 has not reported for 4 min
+  All release gates for v2 before the tag is set: unit, contract and load, one after the other; the load gate needs t…
+  Not on wsl: win-1 has not reported for 4 min
+
+Without a Seat ──────────────────────────────────────────────────────────────────── 18 containers, counted as other load
+linux-1: shop-stack 14, maps-db 3, quiet_turing 1
+↑ ↓ Select   Enter Details   Tab Next List   + − Refresh Rate   ? Help   q Quit

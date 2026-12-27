@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/rand"
 	"slices"
 	"strings"
@@ -71,6 +72,7 @@ type entry struct {
 	left      Point            // when the last one was gone
 	parked    *Point
 	cancelled bool
+	outed     bool // it makes room for a newer job
 
 	// with a seat
 	machine       string
@@ -78,6 +80,7 @@ type entry struct {
 	granted       Point
 	started       *Point
 	holder        string            // who does the work, or did it last
+	followed      map[string]bool   // holders before it: they are among the replaced ones too
 	holders       map[string]Point  // by step; the first command has none
 	dead          map[string]bool   // holders that say nothing any more
 	cut           map[string]Point  // steps that were cut off, and since when they can come back; zero: the time does not run
@@ -165,6 +168,12 @@ func (o *oracle) waits(e *entry, who, from string, runs bool) (code Code, out st
 		return CodeImpossible, ""
 	case e.seat() && e.closing:
 		return CodeGone, ""
+	case runs && e.replaced[who]:
+		o.seen["replaced and asks again"]++
+		if e.seat() {
+			o.seen["replaced and asks for the seat"]++
+		}
+		return CodeReplaced, ""
 	case e.seat():
 		by := e.there()
 		if runs && by != "" && by != who {
@@ -175,9 +184,6 @@ func (o *oracle) waits(e *entry, who, from string, runs bool) (code Code, out st
 			e.holders[""] = o.now
 		}
 		return CodeOK, ""
-	case runs && e.replaced[who]:
-		o.seen["replaced and asks again"]++
-		return CodeReplaced, ""
 	}
 	if runs && e.runner != who {
 		if e.runner != "" {
@@ -345,6 +351,15 @@ func (o *oracle) submitted(ev Submit, res Result) {
 			}
 		}
 	}
+	if full, out := o.shareOf(ev); full && out == nil {
+		code = CodeInvalid
+		o.seen["share is full"]++
+	} else if full && code == CodeOK {
+		out.outed = true
+		o.seen["share makes room"]++
+	} else if full {
+		o.seen["share makes no room for a refused one"]++
+	}
 	o.seen[fmt.Sprintf("code %d", code)]++
 	if res.Code != code {
 		o.fail("%+v answers %d (%s), expected %d", ev, res.Code, res.Reason, code)
@@ -363,6 +378,24 @@ func (o *oracle) submitted(ev Submit, res Result) {
 	if ev.Key != "" {
 		o.keys[ev.Key] = res.Job.ID
 	}
+}
+
+// shareOf tells whether the share of a request is used up, and which ticket then ends for it. The stories never have as many jobs as the
+// limit for all: TestSequences looks at that one.
+func (o *oracle) shareOf(ev Submit) (full bool, out *entry) {
+	if ev.Most == 0 {
+		return false, nil
+	}
+	count := 0
+	for _, e := range o.jobs {
+		if e.ask.Most == 0 || e.from != ev.From || !e.seat() && o.ending(e) != "" {
+			continue
+		}
+		if count++; !e.seat() && e.parked != nil && (out == nil || e.num < out.num) {
+			out = e
+		}
+	}
+	return count >= ev.Most, out
 }
 
 // mayGet works out the runners for a request from the configuration alone.
@@ -658,6 +691,8 @@ func (o *oracle) ending(e *entry) Cause {
 		return CauseDropped
 	case !e.seat() && e.cancelled:
 		return CauseCancelled
+	case !e.seat() && e.outed:
+		return CauseExpired
 	case !e.seat():
 		if e.parked != nil && o.now.Sub(*e.parked) >= t.KeepParked {
 			return CauseExpired
@@ -960,7 +995,7 @@ func (o *oracle) grant(e *entry, with []*entry) {
 			e.holder, e.holders[""] = w, sign
 		}
 	}
-	e.waiters = nil
+	e.waiters, e.followed = nil, map[string]bool{}
 }
 
 func (o *oracle) allowed(e *entry, m string, a Amount) bool {
@@ -1053,6 +1088,15 @@ func (o *oracle) compare(res Result) {
 			continue
 		}
 		live--
+		steps := slices.Collect(maps.Keys(e.cut))
+		for step := range e.holders {
+			if step != "" {
+				steps = append(steps, step)
+			}
+		}
+		if !slices.Equal(slices.Sorted(slices.Values(j.Steps)), slices.Sorted(slices.Values(steps))) {
+			o.fail("%s has the steps %q, expected %q", j.ID, j.Steps, steps)
+		}
 		want := PhaseGranted
 		if e.closing {
 			want = PhaseClosing

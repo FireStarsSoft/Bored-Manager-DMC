@@ -27,6 +27,13 @@ func (a load) plus(b load) load {
 	return c
 }
 
+// add puts b on top of a, in place.
+func (a load) add(b load) {
+	for i := range a {
+		a[i] += b[i]
+	}
+}
+
 // within tells whether a stays inside room in the marked pools.
 func (a load) within(room load, marked []bool) bool {
 	for i := range a {

@@ -238,6 +238,20 @@ func threads(v int64) string {
 	return strings.TrimSuffix(strings.TrimRight(s, "0"), ".")
 }
 
+// left writes how long something still lasts, in the form that people see elsewhere: 40 s, 5 min, 1 h 00. It is rounded up, so what
+// is not over is never 0 s.
+func left(d time.Duration) string {
+	up := func(unit time.Duration) int64 { return int64((d + unit - 1) / unit) }
+	if s := up(time.Second); s < 60 {
+		return fmt.Sprintf("%d s", s)
+	}
+	m := up(time.Minute)
+	if m < 60 {
+		return fmt.Sprintf("%d min", m)
+	}
+	return fmt.Sprintf("%d h %02d", m/60, m%60)
+}
+
 func gib(v int64) string {
 	s := fmt.Sprintf("%.1f", float64(v)/float64(GiB))
 	return strings.TrimSuffix(s, ".0") + " GiB"

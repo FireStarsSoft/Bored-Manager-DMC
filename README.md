@@ -2,27 +2,30 @@
 
 A queue and seats for heavy jobs on a few shared development machines.
 
-> **Status: early.** The rules of the queue are written and tested as a Go package (`internal/sched`). There is no program to
-> install yet; the examples show what is being built.
+> **Status: early.** The program works and is tested, but there is no release and no installer, and it has not served a
+> group of machines yet. You can build it and try it on one computer.
 
 ## The problem
 
 Several people, scripts and coding agents use the same two or three machines for builds, test stacks and long runs. Each
 one sees a machine that looks free and starts. Together they fill the memory, and the system kills something.
 
-## What it will do
+## What it does
 
-- **Know the machines.** A small agent on each machine reports CPU, memory and what is already running. A virtual
+- **It knows the machines.** A small agent on each machine reports CPU, memory and what is already running. A virtual
   machine is counted inside its host, so WSL2 and the Windows PC around it are never promised twice.
-- **Hand out seats.** A job names the most CPU and memory it will use, waits in one queue, and starts when it fits.
+- **It hands out seats.** A job names the most CPU and memory it will use, waits in one queue, and starts when it fits.
   A small job may go first when that does not delay the ones ahead of it. A job that has already run for hours, or a
   machine that stays closed, does not hold up the rest.
-- **Never stop a job.** Nobody states a duration, and no running job is stopped or paused to make room for another.
-  A seat is free again when the work is seen to have ended. What a job names is also its limit: `dmc` sets it on the
-  job's containers when they have none, so name the most the job will need.
-- **Say why.** Every waiting job shows what has to end before it can start.
-- **Stay small.** One program, `dmc`, is the command, the controller, the agent and the terminal screen. Every
+- **It never stops a job.** Nobody states a duration, and no running job is stopped or paused to make room for another.
+  A seat is free again when the work is seen to have ended. What a job names is also the limit of each of its
+  containers: `dmc` sets it on those that have none, with [a few exceptions](#an-example), so name the most the job
+  will need.
+- **It says why.** Every waiting job shows what has to end before it can start.
+- **It stays small.** One program, `dmc`, is the command, the controller, the agent and the terminal screen. Every
   connection goes out over the SSH you already have; no new port is opened.
+
+The controller is meant for Linux. Agents run on Linux and Windows, commands on both and inside WSL.
 
 ## An example
 
@@ -31,8 +34,102 @@ dmc run --project demo --name e2e-smoke --desc "Smoke test of the web shop" --cp
 ```
 
 `dmc run` waits for a seat, runs the command where you typed it, and gives the seat back when the command and the
-containers it started have ended. The command finds the machine it was given in `DMC_MACHINE` and its limits in
-`DMC_CPUS` and `DMC_MEM`.
+containers of the job have ended: those with its label, those of the compose project `$DMC_PREFIX`, and those whose
+fixed name was given with `--container` or `--compose-project`. It ends with the exit code of the command. The first and
+the last line of the output are for scripts:
+
+```
+JOB=j142
+...
+DMC_RESULT id=j142 started=yes state=released exit=0 code=0 asked=8/6g
+```
+
+The command does not move to another machine by itself. It finds the one it was given in `DMC_MACHINE` (an SSH alias, or
+`local`), its limits in `DMC_CPUS` and `DMC_MEM`, and the label for its containers in `DMC_LABEL`:
+
+```
+docker run --label "$DMC_LABEL" --cpus "$DMC_CPUS" --memory "$DMC_MEM" --memory-swap "$DMC_MEM" ...
+```
+
+Without `--memory-swap`, Docker lets a container use as much swap again.
+
+`dmc` leaves some containers without a limit: those that were there before the seat, and those that already use more than
+it when `dmc` comes to set it. It also leaves out those that it knows only by a name from `--container` or
+`--compose-project`, when that name does not begin with the project: in the project `demo` it limits `demo-db`, but not
+`db`. Give those their limits yourself, as above.
+
+Exit code 125 means that the command was not started; `code=` in the last line says why. A job that still waits when its
+command goes away keeps its place for a while: `dmc run --ticket j142 -- ./ci/e2e.sh` goes on with it. `dmc --help` and
+`dmc help run` have the rest.
+
+## Try it on one computer
+
+You need Go 1.25 or newer. Everything stays in the folder `dist`, which git ignores.
+
+1. Build it:
+
+   ```
+   go build -o dist/ ./cmd/dmc
+   ```
+
+2. Write `dist/machines.toml`. This is for Linux:
+
+   ```toml
+   here = "my-pc"                    # the controller measures this computer itself
+
+   [node.my-pc]
+   kind    = "linux"
+   reserve = { cpu = 2, ram = 4 }    # threads and GiB that jobs never get
+
+   [runner.my-pc]
+   node   = "my-pc"
+   labels = ["linux"]
+   ```
+
+   On Windows write `kind = "windows"`, `reserve = { cpu = 2, ram = 4, commit = 4 }` and `labels = ["windows"]`. Inside
+   WSL this does not work: WSL is measured from Windows.
+
+3. Write `dist/client.toml`:
+
+   ```toml
+   machine = "my-pc"
+   connect = ["dist/dmc", "gateway", "--socket", "dist/run/dmc.sock"]
+   ```
+
+4. Start the controller, and leave it running. Ctrl-C ends it. The whole path of the socket may have 100 bytes: in a deep
+   folder name a shorter one, here and in `client.toml`.
+
+   ```
+   dist/dmc controller --config dist/machines.toml --dir dist/state --socket dist/run/dmc.sock
+   ```
+
+5. In a second terminal (in PowerShell the first line is `$env:DMC_CONFIG = "dist/client.toml"`):
+
+   ```
+   export DMC_CONFIG=dist/client.toml
+   dist/dmc machines
+   dist/dmc run --project demo --name hello --desc "A first try" --cpus 1 --mem 1g -- sleep 20
+   ```
+
+   On Windows add `--need windows`: without it a job asks for Linux. A machine takes its first job one minute after its
+   first report.
+
+6. In a third one, with the same `DMC_CONFIG`, look at it: `dist/dmc queue`, `dist/dmc job j1`, or `dist/dmc screen`.
+
+[packaging](packaging/README.md) has example files for several machines: services, configurations and lines for SSH.
+
+## On Windows
+
+- **Scripts.** Windows cannot run `./ci/e2e.sh`. `dmc run` reads its first line (`#!`) and looks for that interpreter in
+  the `PATH`, such as the `bash` of Git. It passes over the `bash.exe` of Windows, which leads into WSL.
+- **`npm`, `mvn`, `gradlew`** are `.cmd` files, and `cmd.exe` has rules of its own for quotes. `dmc run` follows them. An
+  argument that cannot be passed on as it is gets refused before the job asks for a seat.
+- **Paths of another machine in Git Bash.** Git Bash changes an argument like `/srv/data` into a path of Windows before
+  `dmc` sees it. Write `MSYS_NO_PATHCONV=1` before the command.
+- **`-- bash ...` from PowerShell** runs the `bash` that the `PATH` names first. That may be the one of WSL.
+
+What runs directly on Windows, or in WSL without Docker, is not measured job by job: it holds what it asked for until its
+command ends.
 
 ## What it is not
 

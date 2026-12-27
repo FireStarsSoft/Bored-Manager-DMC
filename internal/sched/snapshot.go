@@ -8,7 +8,7 @@ import (
 )
 
 // format is the version of a Snapshot.
-const format = 4
+const format = 5
 
 type stored struct {
 	Format   int
@@ -19,6 +19,9 @@ type stored struct {
 	Leases   []*lease
 	Finished []*finished
 }
+
+// ErrDamaged is the error of [Restore] when the Snapshot is not what one can be. Its seats and tickets are not known any more.
+var ErrDamaged = errors.New("the stored state is damaged")
 
 // Snapshot returns what must outlive a restart: the queue, the seats, the ended jobs that are still remembered, and the
 // identity, the last room and the pauses of the machines. Store it whenever a [Result] says Save.
@@ -70,6 +73,10 @@ func (v *stored) check() error {
 			return missing
 		} else if err := one(&l.request); err != nil {
 			return err
+		} else if l.Machine == "" {
+			return fmt.Errorf("%s has a seat without a machine", l.ID)
+		} else if l.Exit != nil && !l.Closing {
+			return fmt.Errorf("the command of %s has an exit code, and its seat is not closing", l.ID)
 		}
 	}
 	for _, f := range v.Finished {
@@ -77,6 +84,10 @@ func (v *stored) check() error {
 			return missing
 		} else if err := one(&f.request); err != nil {
 			return err
+		} else if f.Exit != nil && (f.Machine == "" || !slices.Contains([]Cause{CauseReleased, CauseLost, CauseDropped}, f.Cause)) {
+			return fmt.Errorf("%s has an exit code, but no command closed its seat", f.ID)
+		} else if (f.LostWith != "") != (f.Cause == CauseLost) {
+			return fmt.Errorf("%s ended as %q, and the machine that it was lost with is %q", f.ID, f.Cause, f.LostWith)
 		}
 	}
 	return nil
@@ -88,7 +99,7 @@ func (v *stored) check() error {
 // The commands that worked in a seat count as if they had just given a sign: they have [Times.HolderLost] to come back, and
 // until then nobody takes their places. Commands that wait for a ticket have to send [Wait] again. All machines are closed
 // until they have been read and have rested, and the short limits of time start again. A Snapshot that is damaged is
-// refused.
+// refused with [ErrDamaged].
 //
 // The configuration may have changed, but a machine on which a job still has a seat must be in it. For other runners while the
 // caller runs, use [State.Reconfigure].
@@ -97,15 +108,23 @@ func Restore(c Config, snapshot []byte) (*State, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The format comes first and alone: in another one a field can have another type, and the state is whole all the same.
+	var form struct{ Format int }
+	if err := json.Unmarshal(snapshot, &form); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrDamaged, err)
+	}
+	if form.Format < 1 {
+		return nil, fmt.Errorf("%w: it has the format %d", ErrDamaged, form.Format)
+	}
+	if form.Format != format {
+		return nil, fmt.Errorf("the stored state has format %d, this program knows %d: start the version that wrote it, or put back a copy of the state from before it", form.Format, format)
+	}
 	var v stored
 	if err := json.Unmarshal(snapshot, &v); err != nil {
-		return nil, fmt.Errorf("the stored state cannot be read: %w", err)
-	}
-	if v.Format != format {
-		return nil, fmt.Errorf("the stored state has format %d, this program knows %d", v.Format, format)
+		return nil, fmt.Errorf("%w: %w", ErrDamaged, err)
 	}
 	if err := v.check(); err != nil {
-		return nil, fmt.Errorf("the stored state is damaged: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrDamaged, err)
 	}
 	s.now, s.saved, s.count, s.tickets, s.leases, s.finished = v.Now, v.Now, v.Count, v.Tickets, v.Leases, v.Finished
 	slices.SortStableFunc(s.tickets, s.order) // the head start may be another one

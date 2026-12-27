@@ -1,0 +1,80 @@
+// Package board makes the public form, a view.Answer, from what the controller knows at one moment. It reads and never changes
+// anything, so it can work beside the loop that decides.
+package board
+
+import (
+	"time"
+
+	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
+	"github.com/FireStarsSoft/DevMachinesController/internal/sched"
+	"github.com/FireStarsSoft/DevMachinesController/internal/store"
+	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+)
+
+// SideFormat is the number of the form of [Side].
+const SideFormat = 1
+
+// Side is what the controller stores beside the state of package sched, in the same file and the same write. Every change of it
+// is stored before anything follows from it, also when sched asks for no Save.
+type Side struct {
+	Format int              `json:"format"`
+	Jobs   map[string]Extra `json:"jobs"`  // by ID; until the line of the ended job is written
+	Allow  []Allow          `json:"allow"` // given with dmc allow; those in machines.toml are not here
+}
+
+// Extra is what belongs to one job.
+type Extra struct {
+	Moments []view.Moment `json:"moments"` // by the wall clock; a list that has grown goes through [Shorten]
+	// Old are the IDs of the containers that had a fixed name of the job before it got its seat. null: nobody has looked yet, also
+	// after a restart; until then the agent is asked again, and what is there then is old.
+	Old    []string `json:"old"`
+	Limits []Limit  `json:"limits,omitempty"`    // set by dmc
+	OOM    int64    `json:"oom_kills,omitempty"` // over all of its containers so far
+}
+
+// Limit is one that dmc has set on a container, or could not set.
+type Limit struct {
+	Container string      `json:"container"` // its ID
+	Name      string      `json:"name"`
+	Limit     view.Amount `json:"limit"`
+	Error     string      `json:"error,omitempty"`
+}
+
+// Allow is a project that may use the exclusive runners of a machine.
+type Allow struct {
+	Machine string    `json:"machine"`
+	Project string    `json:"project"`
+	Until   time.Time `json:"until,omitzero"`
+}
+
+// Now is all that the controller knows at one moment. Nothing in it is changed after it was handed over.
+type Now struct {
+	Made    time.Time
+	State   *sched.State
+	Clock   sched.Clock
+	Side    *Side
+	Live    *Live
+	Conf    *conf.Machines
+	Version string // of the controller
+	Started time.Time
+	Trouble string
+}
+
+// Live is what agents said last. It is not stored.
+type Live struct {
+	Agents map[string]Heard       // by the outermost machine; only those that are connected
+	Parts  map[string][]view.Part // by the ID of the job
+	Strays []view.Stray
+}
+
+// Heard is what is known of a connected agent.
+type Heard struct {
+	Version string
+	Refused string // why its last report was not used; empty: it was
+}
+
+// Past is the history. Work is kept in memory and quick; Each reads files.
+type Past interface {
+	Work(project, name string) (w view.Work, known bool)
+	Each(k store.Kind, from, to time.Time, f func(line []byte) error) error
+}

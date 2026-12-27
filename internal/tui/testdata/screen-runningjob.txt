@@ -1,0 +1,30 @@
+Dev Machines  Overview                                                                     Every 5 s  27/12 10:02:15 +07
+
+j142 e2e-smoke ─────────────────────────────────────────────────────────────────────────── Running on linux-1 for 14 min
+Checkout smoke test in three containers: starts the shop, its database and a browser runner, then buys one article
+with each payment method
+
+Holds 16 threads and 12 GiB until its work has ended. There is no time limit.
+
+Project           shop
+Asked From        win-1. Its command answered 8 s ago
+Chosen Because    linux-1 fits
+
+Used ─────────────────────────────────────────────────────────────────────────────────────────── | is the highest so far
+Resource          Now  Highest   Held
+CPU (Threads)     9.3     11.8   16.0   ██████████████████████████████████·········|··············
+RAM (GiB)         7.1      8.4   12.0   ██████████████████████████████████·······|················
+
+Containers ─────────────────────────────────────────────────────────────────────────────────────────────────────────── 3
+Name                    CPU (Threads)   RAM (GiB)    Limit
+shop-j142-web                     4.1         2.2    Set by the job
+shop-j142-db                      1.9         3.6    Set by the job
+shop-j142-runner                  3.3         1.3    16 threads and 12 GiB, set here because the job had set none
+
+What Happened ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+09:48:09    Asked, and got its seat on linux-1 at once
+09:48:11    Started
+
+
+
+Esc Back   ↑ ↓ Other Jobs   ? Help   q Quit

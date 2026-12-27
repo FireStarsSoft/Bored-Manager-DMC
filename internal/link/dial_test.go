@@ -1,0 +1,321 @@
+package link
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
+	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+)
+
+// The test program is also the stand-in for ssh. Its first arguments say so.
+func TestMain(m *testing.M) {
+	if len(os.Args) > 2 && os.Args[1] == "stand-in" {
+		standIn(os.Args[2], os.Args[3:])
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+func standIn(what string, args []string) {
+	switch what {
+	case "echo": // until stdin ends, as ssh does; then a code
+		io.Copy(os.Stdout, os.Stdin)
+		if len(args) > 0 {
+			code, _ := strconv.Atoi(args[0])
+			os.Exit(code)
+		}
+	case "exit": // a code and what to say before it
+		fmt.Fprint(os.Stderr, args[1])
+		code, _ := strconv.Atoi(args[0])
+		os.Exit(code)
+	case "hang": // reads nothing and does not care for the end of stdin
+		fmt.Println("here")
+		time.Sleep(time.Minute)
+	case "greet": // a controller that says hello and then breaks
+		bufio.NewReader(os.Stdin).ReadString('\n')
+		wire.Write(os.Stdout, wire.KindWelcome, 0, welcome)
+		fmt.Fprintln(os.Stderr, "the network is gone")
+		os.Exit(255)
+	case "terminal":
+		terminal()
+	}
+}
+
+func standInFor(t *testing.T, args ...string) Dialer {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return To(conf.Link{Connect: append([]string{self, "stand-in"}, args...)})
+}
+
+// until asks again until it is so. For real processes there is no other clock.
+func until(t *testing.T, what string, so func() bool) {
+	t.Helper()
+	for end := time.Now().Add(20 * time.Second); !so(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("not within 20 s: %s", what)
+		}
+	}
+}
+
+func TestProcess(t *testing.T) {
+	conn, err := standInFor(t, "echo", "7")(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := bufio.NewReader(conn)
+	for range 3 {
+		fmt.Fprintln(conn, "a line")
+		if got, err := r.ReadString('\n'); got != "a line\n" {
+			t.Fatalf("%q, %v", got, err)
+		}
+	}
+	// Close frees a Read that waits.
+	read := make(chan error, 1)
+	go func() {
+		_, err := r.ReadByte()
+		read <- err
+	}()
+	// It ends by itself when its stdin does: one that was killed has no code.
+	var e *exited
+	if err := conn.Close(); !errors.As(err, &e) || e.code != 7 {
+		t.Errorf("Close: %v", err)
+	}
+	if err := <-read; err == nil {
+		t.Error("the Read got something")
+	}
+}
+
+func TestProcessThatHangs(t *testing.T) {
+	conn, err := standInFor(t, "hang")(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bufio.NewReader(conn).ReadString('\n'); err != nil {
+		t.Fatal(err)
+	}
+	wrote := make(chan error, 1)
+	go func() {
+		_, err := conn.Write(make([]byte, 4<<20)) // much more than a pipe holds
+		wrote <- err
+	}()
+	start := time.Now()
+	if err := conn.Close(); err != nil {
+		t.Errorf("that it was killed is no news: %v", err)
+	}
+	if took := time.Since(start); took < grace || took > grace+15*time.Second {
+		t.Errorf("Close took %s", took)
+	}
+	if <-wrote == nil {
+		t.Error("the Write came to an end without an error")
+	}
+}
+
+func TestHowSSHEnded(t *testing.T) {
+	for _, x := range []struct {
+		args []string
+		exit int
+		said string
+	}{
+		{[]string{"exit", "255", "Warning: a new key\r\nshop@lab-1: Permission denied (publickey).\r\n\r\n"}, 255, "ended with code 255: shop@lab-1: Permission denied (publickey)."},
+		{[]string{"exit", "127", "sh: 1: /usr/local/bin/dmc: not found\n"}, 127, "ended with code 127: sh: 1: /usr/local/bin/dmc: not found"},
+		{[]string{"exit", "255", ""}, 255, "ended with code 255"},
+		{[]string{"exit", "0", "nothing wrong"}, 0, "the connection was cut"},
+		{[]string{"greet"}, 255, "the network is gone"},
+	} {
+		c := Start(t.Context(), standInFor(t, x.args...), hello)
+		var s State
+		until(t, "the end of the first try", func() bool { s = c.State(); return !s.Next.IsZero() })
+		if s.Exit != x.exit || s.Up {
+			t.Errorf("%v: %+v", x.args, s)
+		}
+		contains(t, s.Err, x.said)
+		c.Close()
+	}
+	c := Start(t.Context(), To(conf.Link{Connect: []string{"dmc-test-no-such-program"}}), hello)
+	defer c.Close()
+	until(t, "the end of the first try", func() bool { return !c.State().Next.IsZero() })
+	if s := c.State(); s.Exit != 0 || !errors.Is(s.Err, exec.ErrNotFound) {
+		t.Errorf("%+v", s)
+	}
+}
+
+func TestTail(t *testing.T) {
+	var said tail
+	for i := range 5000 {
+		fmt.Fprintf(&said, "line %d\n", i)
+	}
+	if got := said.last(); got != "line 4999" || len(said.b) > 2<<10 {
+		t.Errorf("%q of %d bytes", got, len(said.b))
+	}
+	if got := new(tail).last(); got != "" {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestSSHArgs(t *testing.T) {
+	got, err := sshArgs(conf.Link{Controller: "lab-1", Program: "/usr/local/bin/dmc"}, wire.Gate{Role: wire.Owner})
+	want := "-T -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3" +
+		" -o ControlMaster=no -o ControlPath=none -o ClearAllForwardings=yes -o ForwardAgent=no -o ForwardX11=no lab-1 /usr/local/bin/dmc gateway"
+	if err != nil || strings.Join(got, " ") != want {
+		t.Errorf("%v\n%s\nwant\n%s", err, strings.Join(got, " "), want)
+	}
+	// An agent asks for its role by itself: a key that is not tied to one must not make it the owner.
+	for machine, more := range map[string]string{"linux-1": `'linux-1'`, "a b'; $c": `'a b'\''; $c'`} {
+		got, err := sshArgs(conf.Link{Controller: "lab-1", Program: "/usr/local/bin/dmc"}, wire.Gate{Role: wire.Agent, Machine: machine})
+		if want := want + " --role agent --machine " + more; err != nil || strings.Join(got, " ") != want {
+			t.Errorf("%v\n%s\nwant\n%s", err, strings.Join(got, " "), want)
+		}
+	}
+	for _, l := range []conf.Link{{Program: "/usr/local/bin/dmc"}, {Controller: "-oProxyCommand=x", Program: "/usr/local/bin/dmc"}, {Controller: "lab-1"}} {
+		if _, err := To(l)(t.Context()); err == nil || !strings.Contains(err.Error(), "client.toml") {
+			t.Errorf("%+v: %v", l, err)
+		}
+	}
+}
+
+// shared is a configuration of a user that has everything in it that a connection of dmc must not take over: the two names of one
+// machine, each with a key of its own, would share one connection.
+const shared = `
+Host lab-1 lab-1-agent
+	HostName lab.example
+	User demo
+	LocalForward 18080 localhost:80
+	RemoteForward 18081 localhost:81
+	DynamicForward 18082
+	ExitOnForwardFailure yes
+Host *
+	ControlMaster auto
+	ControlPersist 10m
+	ControlPath ~/.ssh/cm-%r@%h:%p
+	ForwardAgent yes
+	ForwardX11 yes
+	BatchMode no
+	ConnectTimeout 99
+	ServerAliveInterval 0
+	ServerAliveCountMax 99
+	RequestTTY force
+`
+
+// With -G ssh says how it has understood the arguments, and connects to nothing.
+func TestSSHUnderstands(t *testing.T) {
+	ssh, err := sshPath()
+	if err != nil {
+		t.Skip(err)
+	}
+	config := filepath.Join(t.TempDir(), "config")
+	if err := os.WriteFile(config, []byte(shared), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	understood := func(args ...string) []string {
+		t.Helper()
+		out, err := exec.Command(ssh, append([]string{"-F", config, "-G"}, args...)...).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Split(strings.ReplaceAll(strings.ToLower(string(out)), "\r", ""), "\n")
+	}
+	sharing := func(line string) bool {
+		return strings.HasPrefix(line, "controlpath ") && line != "controlpath none"
+	}
+	if !slices.ContainsFunc(understood("lab-1"), sharing) {
+		t.Fatal("ssh does not take the configuration of the test, so the rest would say nothing")
+	}
+	for _, alias := range []string{"lab-1", "lab-1-agent"} {
+		args, err := sshArgs(conf.Link{Controller: alias, Program: "/usr/local/bin/dmc"}, wire.Gate{Role: wire.Agent, Machine: "win-1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := understood(args...)
+		for _, want := range []string{"hostname lab.example", "requesttty false", "batchmode yes", "connecttimeout 10", "serveraliveinterval 15", "serveralivecountmax 3",
+			"controlmaster false", "clearallforwardings yes", "forwardagent no", "forwardx11 no"} {
+			if !slices.Contains(lines, want) {
+				t.Errorf("%s: ssh does not say %s", alias, want)
+			}
+		}
+		if slices.ContainsFunc(lines, sharing) {
+			t.Errorf("%s: another connection can carry this one", alias)
+		}
+	}
+}
+
+func TestDialAfterTheEnd(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := standInFor(t, "echo")(ctx); !errors.Is(err, context.Canceled) {
+		t.Error(err)
+	}
+}
+
+// TestCtrlC: a dmc of its own, away from the terminal of whoever runs the tests, gets a Ctrl-C together with everything that belongs
+// to its terminal. The connection has to go on.
+func TestCtrlC(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(self, "stand-in", "terminal")
+	cmd.SysProcAttr = ownTerminal()
+	out, err := cmd.CombinedOutput()
+	if err != nil || strings.TrimSpace(string(out)) != "the connection goes on" {
+		t.Errorf("%v: %s", err, out)
+	}
+}
+
+// terminal is that dmc. It first makes sure that the Ctrl-C is a real one: a program that was started as usual has to end by it.
+func terminal() {
+	fail := func(what string, err error) {
+		fmt.Println(what, err)
+		os.Exit(1)
+	}
+	time.AfterFunc(30*time.Second, func() { fail("nothing happens", nil) })
+	heard := hearCtrlC()
+	self, err := os.Executable()
+	if err != nil {
+		fail("no name", err)
+	}
+	usual := exec.Command(self, "stand-in", "hang")
+	said, _ := usual.StdoutPipe()
+	if err := usual.Start(); err != nil {
+		fail("cannot start", err)
+	}
+	bufio.NewReader(said).ReadString('\n') // it runs
+	conn, err := To(conf.Link{Connect: []string{self, "stand-in", "echo"}})(context.Background())
+	if err != nil {
+		fail("cannot connect", err)
+	}
+	r := bufio.NewReader(conn)
+	fmt.Fprintln(conn, "before")
+	if _, err := r.ReadString('\n'); err != nil {
+		fail("before the Ctrl-C", err)
+	}
+	if err := sendCtrlC(); err != nil {
+		fail("cannot send", err)
+	}
+	<-heard
+	if usual.Wait() == nil {
+		fail("the usual program lives on", nil)
+	}
+	fmt.Fprintln(conn, "after")
+	if got, err := r.ReadString('\n'); got != "after\n" {
+		fail("the connection has ended:", err)
+	}
+	if err := conn.Close(); err != nil {
+		fail("at the end:", err)
+	}
+	fmt.Println("the connection goes on")
+}

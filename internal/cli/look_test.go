@@ -1,0 +1,228 @@
+package cli
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/FireStarsSoft/DevMachinesController/internal/link"
+	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+)
+
+func TestWhatALookAsks(t *testing.T) {
+	_, a := example(t, "job.json")
+	for args, want := range map[string]string{
+		"queue --json":                               `read {"what":"queue"}`,
+		"machines --project shop":                    `read {"what":"machines","project":"shop"}`,
+		"job j142 --json --load":                     `read {"what":"job","id":"j142","load":true}`,
+		"job --json j142":                            `read {"what":"job","id":"j142"}`,
+		"mine --project shop --limit 5 --before j90": `read {"what":"mine","project":"shop","limit":5,"before":"j90"}`,
+		"history --name e2e --from 2026-12-20T08:00:00+07:00 --json --load": `read {"what":"history","name":"e2e","load":true,"from":"2026-12-20T08:00:00+07:00"}`,
+	} {
+		l := with(t, says(pack(a)))
+		if out, errs, code := main(strings.Fields(args)...); code != 0 || errs != "" || out == "" {
+			t.Errorf("%s: code %d, %q", args, code, errs)
+		}
+		if !slices.Equal(l.asked, []string{want}) {
+			t.Errorf("%s asked %q, want %q", args, l.asked, want)
+		}
+	}
+}
+
+func TestJSONIsGivenOnAsItCame(t *testing.T) {
+	raw := `{"format":99,"new":[1.50],"x":"a` + "\u009b" + `b"}`
+	with(t, says(wire.Answer{View: []byte(raw)}))
+	if out, _, code := main("queue", "--json"); code != 0 || out != string(view.Escape([]byte(raw)))+"\n" || strings.Contains(out, "\u009b") {
+		t.Errorf("code %d, %q", code, out)
+	}
+	if out, errs, code := main("queue"); code != 69 || out != "" || !strings.Contains(errs, "too old") {
+		t.Errorf("a newer format as text: code %d, %q, %q", code, out, errs)
+	}
+}
+
+func TestTheCodesOfALook(t *testing.T) {
+	with(t, says(wire.Answer{Code: 4, Reason: "there is no job j9\x1b[2J"}))
+	if out, errs, code := main("job", "j9"); code != 4 || out != "" || errs != "dmc: there is no job j9\n" {
+		t.Errorf("no job: %d, %q, %q", code, out, errs)
+	}
+	_, a := example(t, "job.json")
+	a.Job.Phase, a.Job.Result, a.Job.Overheated = view.PhaseEnded, view.ResultLost, true
+	with(t, says(pack(a)))
+	for _, args := range [][]string{{"job", "j142"}, {"job", "j142", "--json"}, {"job", "j142", "--watch", "5"}} {
+		if _, _, code := main(args...); code != 76 {
+			t.Errorf("%q of a job that is lost: %d", args, code)
+		}
+	}
+	if out, _, _ := main("job", "j142"); !strings.HasPrefix(out, "warning=overheated\n") {
+		t.Errorf("too hot:\n%s", out)
+	}
+	l := with(t, nil)
+	l.answer = func(string, []byte) (wire.Answer, error) { return wire.Answer{}, link.ErrAway }
+	l.state = link.State{Err: errors.New("no route"), Exit: 255}
+	if _, errs, code := main("queue", "--watch", "5"); code != 255 || !strings.Contains(errs, "no route") {
+		t.Errorf("the first look fails: %d, %q", code, errs)
+	}
+	with(t, func(string, []byte) (wire.Answer, error) { return wire.Answer{}, link.ErrLong })
+	if _, errs, code := main("history"); code != 2 || !strings.Contains(errs, "ask for less") {
+		t.Errorf("too long: %d, %q", code, errs)
+	}
+}
+
+func TestWatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		_, a := example(t, "job.json")
+		start, times := time.Now(), []int{}
+		l := with(t, nil)
+		l.answer = func(string, []byte) (wire.Answer, error) {
+			times = append(times, int(time.Since(start).Seconds()))
+			switch len(times) {
+			case 2, 3:
+				return wire.Answer{}, link.ErrAway
+			case 5:
+				a.Job.Phase = view.PhaseEnded
+			}
+			return pack(a), nil
+		}
+		out, errs, code := main("job", "j142", "--watch", "90")
+		if code != 0 || fmt.Sprint(times) != "[0 90 180 270 360]" {
+			t.Errorf("code %d, looks at %v", code, times)
+		}
+		if n := strings.Count(out, "--- 27/12 10:02:15 ---\n"); n != 3 {
+			t.Errorf("%d answers:\n%s", n, out)
+		}
+		if strings.Count(errs, "\n") != 1 || !strings.Contains(errs, "Trying again") {
+			t.Errorf("one word for one trouble: %q", errs)
+		}
+		if l.opened != 5 {
+			t.Errorf("%d connections: one that is silent for longer than a minute has to be made again", l.opened)
+		}
+
+		l.opened, times = 0, nil
+		l.answer = func(string, []byte) (wire.Answer, error) {
+			if times = append(times, 0); len(times) == 3 {
+				return wire.Answer{}, fmt.Errorf("%w: too old", link.ErrBye)
+			}
+			return pack(a), nil
+		}
+		if _, _, code := main("queue", "--watch", "5"); code != 69 || len(times) != 3 || l.opened != 1 {
+			t.Errorf("a bye ends it: code %d after %d looks over %d connections", code, len(times), l.opened)
+		}
+	})
+}
+
+// full disk, or a pager that was closed.
+type broken struct{}
+
+func (broken) Write([]byte) (int, error) { return 0, errors.New("nobody reads") }
+
+func TestStdoutThatIsGone(t *testing.T) {
+	_, a := example(t, "job.json")
+	with(t, says(pack(a)))
+	var errs bytes.Buffer
+	if code := Main([]string{"queue", "--watch", "1"}, nil, broken{}, &errs); code != 1 || !strings.Contains(errs.String(), "nobody reads") {
+		t.Errorf("code %d, %q", code, errs.String())
+	}
+}
+
+func TestSentAgainAfterACut(t *testing.T) {
+	n := 0
+	l := with(t, func(string, []byte) (wire.Answer, error) {
+		if n++; n == 1 {
+			return wire.Answer{}, link.ErrCut
+		}
+		return wire.Answer{Code: 4, Reason: "j7 has ended: released"}, nil
+	})
+	if _, errs, code := main("release", "j7"); code != 0 || len(l.asked) != 2 || !strings.Contains(errs, "j7 is over") {
+		t.Errorf("the first line had arrived: code %d, %q, %q", code, errs, l.asked)
+	}
+	if _, _, code := main("release", "j7"); code != 4 {
+		t.Errorf("without a cut that is an error: %d", code)
+	}
+	n = 0
+	l.answer = func(string, []byte) (wire.Answer, error) {
+		if n++; n == 1 {
+			return wire.Answer{}, link.ErrCut
+		}
+		return wire.Answer{}, link.ErrAway
+	}
+	if _, errs, code := main("cancel", "j7"); code != 69 || !strings.Contains(errs, "cut before the answer") {
+		t.Errorf("it may have arrived: code %d, %q", code, errs)
+	}
+}
+
+func TestTheTextOfALook(t *testing.T) {
+	_, a := example(t, "job.json")
+	_, h := example(t, "history.json")
+	a.Machines[0].Restarts, a.Machines[0].MaxTempC, a.Machines[0].TempC = 2, 85, 71
+	mine := *h
+	mine.Running, mine.Waiting, mine.Works = a.Running, a.Waiting, nil
+	for name, c := range map[string]struct {
+		text  func(*view.Answer, int) string
+		a     *view.Answer
+		wants []string
+	}{
+		"queue":    {overview, a, []string{"Running: 3 jobs", "On linux-1 after"}},
+		"machines": {machinesText, a, []string{"restarted 2 times", "71 °C, limit 85", "only for demo,", "31/12/2026", "SSH Alias"}},
+		"job":      {jobText, a, []string{"j143 preflight ", "Starts on linux-1 when j142 ends.", "Why Not Now", "Its command was back"}},
+		"mine":     {mineText, &mine, []string{"Ended: 61 jobs", "Waiting: ", "Go on with a parked job", "lost job left behind", "--before j118"}},
+		"history":  {historyText, h, []string{"Ended: 61 jobs", "exit code 3221225786", "win-1 restarted", "not started", "preflight", "12 min to 20 min"}},
+	} {
+		for _, width := range []int{0, 80, 100, 120, 160} {
+			got := c.text(c.a, width)
+			for _, want := range c.wants {
+				// A cell that goes on below has other cells between its words.
+				if !strings.Contains(got, want) && (width == 0 || width >= 120) {
+					t.Errorf("%s, width %d: %q is missing:\n%s", name, width, want, got)
+				}
+			}
+			for line := range strings.Lines(got) {
+				if n := view.Cells(strings.TrimSuffix(line, "\n")); width > 0 && n > width {
+					t.Errorf("%s, width %d: %d cells: %q", name, width, n, line)
+				}
+			}
+		}
+	}
+}
+
+func TestASilentMachine(t *testing.T) {
+	_, a := example(t, "job.json")
+	m := &a.Machines[0]
+	m.Open, m.Read, m.Closed = false, a.Made.Add(-4*time.Minute), &view.Block{Kind: "silent", Machine: m.Name, Why: "no contact with " + m.Name}
+	if got := overview(a, 0); !strings.Contains(got, "closed: "+m.Name+" has not reported for 4 min\n") {
+		t.Errorf("since when is it silent?\n%s", got)
+	}
+}
+
+// The controller was off for ten hours: the job has waited less than the time since it came. The day of a time is still right.
+func TestTheDayAfterTheControllerWasOff(t *testing.T) {
+	_, a := example(t, "job.json")
+	midnight := time.Date(2026, 12, 27, 0, 0, 0, 0, zone(a))
+	a.Made = midnight.Add(9 * time.Hour).UTC()
+	j := view.Job{ID: "j150", Name: "unit", Project: "shop", Phase: view.PhaseQueued, Position: 1, Arrived: a.Made.Add(-11 * time.Hour), Waited: 60 * 60,
+		Choices: []view.Choice{{Runner: "linux-1", Machine: "linux-1", Blocks: []view.Block{{Kind: "paused", Machine: "linux-1", Ends: midnight.Add(12 * time.Hour).UTC()}}}}}
+	a.Job, a.Waiting = &j, []view.Job{j}
+	for name, text := range map[string]string{"queue": overview(a, 0), "job": jobText(a, 0)} {
+		if !strings.Contains(text, "linux-1 is paused until 12:00") || strings.Contains(text, "12:00 tomorrow") {
+			t.Errorf("dmc %s:\n%s", name, text)
+		}
+	}
+}
+
+// dmc probe asks no controller, so it cannot say that a job has no seat.
+func TestProbeKnowsNoSeats(t *testing.T) {
+	_, a := example(t, "job.json")
+	a.Strays = []view.Stray{{Machine: "wsl", Name: "e2e", Job: "j142", Containers: 1}}
+	got := probeText(a, 0)
+	if !strings.Contains(got, "e2e (label of j142)\n") || strings.Contains(got, "no seat") || strings.Contains(got, "Without a seat") {
+		t.Errorf("dmc probe:\n%s", got)
+	}
+	if got := overview(a, 0); !strings.Contains(got, "e2e (label of j142, which has no seat here)\n") {
+		t.Errorf("dmc queue:\n%s", got)
+	}
+}

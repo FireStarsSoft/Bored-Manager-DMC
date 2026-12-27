@@ -1,0 +1,31 @@
+Dev Machines  Overview                                                                     Every 5 s  27/12 10:02:15 +07
+
+j143 preflight ─────────────────────────────────────────────────────────────────────────── Waiting for 9 min, first of 3
+All release gates for v2 before the tag is set: unit, contract and load, one after the other; the load gate needs
+the memory
+
+Starts on linux-1 when j142 ends.
+
+Project           game
+Asked For         8 threads, 24 GiB, a Linux machine
+Important         ! Release gate for v2
+Asked From        win-1. Its command is still waiting there
+
+Why Not Now ───────────────────────────────────────────────────────────────────────────────────────────── needed of free
+Machine      CPU (Threads)      RAM (GiB)   Commit (GiB)   Answer
+linux-1          8 of 35.0     24 of 16.5  No such limit   After j142 ends: it holds 12 GiB
+wsl              8 of 17.9     24 of 32.5  No such limit   Fits in wsl itself, but wsl is a part of win-1:
+  in win-1        8 of 6.8     24 of 21.0      24 of 6.0   Other load leaves 20 GiB of commit, even without any job
+win-1          Not checked    Not checked    Not checked   Runs Windows jobs only
+lab-1          Not checked    Not checked    Not checked   Takes only jobs that ask for it
+Commit is the memory that Windows has promised to programs. It can run out while RAM is still free.
+
+Waits Because of It ────────────────────────────────────────────────────────────────────────────────────────────────────
+j144 soak         Fits on linux-1 now, but this job would then wait longer
+
+Earlier Runs of preflight ───────────────────────────────────────────────────────── For information, they decide nothing
+Last 5            Highest use 6.2 threads and 17.4 GiB, 12 to 20 min each
+
+
+
+Esc Back   ↑ ↓ Other Jobs   ? Help   q Quit

@@ -59,13 +59,16 @@
 //
 // # Left to the caller, for now
 //
-//   - What must end before a waiting ticket gets its seat. [Job] says why it waits, not which jobs have to end.
 //   - Which containers belong to a job. The caller lists its work in [JobReading], and leaves out containers that are older
 //     than the seat, also when they have the name of the job.
 //   - Telling the command that got the seat ([Job.Holder]) and the one that was replaced ([Result.Replaced]).
 //   - Two connections of one agent. Use only the newest one, and drop what the older one still sends.
-//   - Signs of commands that are waiting when the caller has stood still for longer than [Times.HolderLost]. Take in every [Hold]
-//     and [Wait] before other events: the first event counts all silent commands as gone.
+//   - Its own pauses. Before each event, look at the age of the State: clock.At(time.Now()).Sub(state.Now()). It grows while the
+//     caller stands still, and while nothing can be stored. Above a limit of the caller, such as 35 seconds, go on as after a
+//     restart: [Restore] from the [State.Snapshot], and a new clock from its [State.Now]. Otherwise the first event counts every
+//     command as gone whose last sign is older than [Times.HolderLost], before a sign that already waits can be read. The limit, the
+//     time between two signs and the longest time that one is under way must together be less than HolderLost. On Linux the monotonic
+//     clock stands still while the computer sleeps, and the age does not grow: there only the wall clock shows it.
 //
 // # What always holds
 //
@@ -90,9 +93,16 @@
 //     wait: more than 16 jobs and tickets would have to be tried in every order for a ticket ahead of it.
 //   - Silence ends no seat: a job ends only after readings without work on a machine that is heard, by a restart or stop of the
 //     machine, or by [Drop] (TestRandomStories).
-//   - At most one command does the work of a ticket, and at most one works in each step (TestRandomStories).
+//   - At most one command does the work of a ticket, and at most one works in each step. One that was replaced while the ticket waited,
+//     or that had the seat and was followed by another one, never does (TestRandomStories).
+//   - A request ends no job of others: only a parked ticket that came with a share, as described at Most in [Submit], and only when the
+//     new one is taken (TestRandomStories, TestSequences).
+//   - What [Choice] gives as After is enough: when the jobs of one set have all ended before the next event, and nothing else has
+//     changed, the ticket has its seat at that event. When they end one by one, a ticket behind it can get in first, as long as a job
+//     older than [Times.LongRun] is in the way. A set can hold a job that was not needed (TestRandomStories, TestSequences).
 //   - What must outlive a restart is announced by [Result.Save] (TestRandomStories, TestSequences).
-//   - Apply and Reconfigure leave the old State as it was (TestTheOldStateStays, TestRandomStories).
+//   - Apply and Reconfigure leave the old State as it was (TestTheOldStateStays, TestRandomStories), and so does
+//     [State.Choices] (TestChoicesChangeNothing, TestRandomStories).
 //   - A report that cannot be true changes nothing (TestSequences).
 //   - A damaged Snapshot is refused, or gives a State that works (TestDamagedSnapshot).
 //   - The list of ended jobs has a limit in time and in number (TestEndedJobsAreForgotten, TestOnlySoManyEndedJobs).
@@ -105,12 +115,13 @@
 // The caller:
 //
 //   - It stops, also without warning, and starts again from a Snapshot that is minutes old: [Restore].
-//   - It cannot store a Snapshot: it goes on from the old State, as shown at the top.
+//   - It goes on from an older Snapshot, or from none, and jobs were given IDs since: [State.SkipTo].
+//   - It cannot store a Snapshot: it goes on from the old State, as shown at the top. That one gets older meanwhile; see above.
 //   - The wall clock is set, or was wrong at the start: [Clock].
 //   - It starts with other machines, reserves, limits or runners: [Restore]. While it runs, only the runners can change:
 //     [State.Reconfigure].
-//   - It sends nothing for a while, or stands still: all limits that have passed meanwhile count at the next event. After more than
-//     [Times.HolderLost] the order of the events matters; see above.
+//   - It sends nothing for a while, or stands still: all limits that have passed meanwhile count at the next event; see
+//     above for how it keeps the seats.
 //
 // An agent, and its machines:
 //
@@ -136,6 +147,7 @@
 //   - It is killed, sleeps or loses its connection: after [Times.HolderLost] it counts as gone. Its ticket is parked after
 //     [Times.Grace]; its seat stays while work is seen, and for [Times.Idle] after that.
 //   - It comes back late, and another one has its place: [Wait] for a ticket, [Hold] for a seat.
+//   - It asks for job after job and leaves them all behind, such as cancelled runs of CI: Most in [Submit].
 //   - It ends without having worked, or twice: [Done].
 //   - It asks again with the same Key, or from another machine: [Submit], [Wait].
 //   - It asks for a seat that no command holds, and perhaps never uses it: the seat ends when there was neither a step nor visible

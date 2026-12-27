@@ -1,0 +1,30 @@
+Dev Machines  Overview                                                                     Every 5 s  27/12 10:02:15 +07
+
+The controller restarted 20 seconds ago. A machine opens when it has reported for a minute.
+
+Machines ────────────────────────────────────────────────────── /// Reserved  ▒▒▒ Other Load  ███ Held by Jobs  ··· Free
+Machine     Resource         Free   Total                             Reserved  Other Load   Held  Status
+win-1       CPU (Threads)    None    24.0 //▒▒▒▒▒▒··················       2.0         5.2    0.0  Opens in 40 s
+            RAM (GiB)        None    96.0 ///▒▒▒▒▒▒▒▒▒▒▒▒▒▒·········      10.0        51.0    0.0
+            Commit (GiB)     None   112.0 //▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒·····      10.0        82.0    0.0
+  wsl       CPU (Threads)    None    24.0 //▒▒······················       2.0         2.1    0.0  Opens in 40 s
+  in win-1  RAM (GiB)        None    48.0 /▒▒▒▒▒▒···················       2.0        11.5    0.0
+linux-1     CPU (Threads)    None       ? No numbers yet                   2.0           ?    0.0  No report yet
+            RAM (GiB)        None       ? No numbers yet                   2.0           ?    0.0
+lab-1       CPU (Threads)    None     8.0 ///////▒▒·················       2.0         0.7    0.0  Opens in 40 s
+            RAM (GiB)        None    16.0 ///▒▒▒▒···················       2.0         2.3    0.0
+
+Running ───────────────────────────────────────────────────────────────────────────────────────────────────────── No job
+No job holds a seat.
+
+Waiting ───────────────────────────────────────────────────────────────────────────────────────────────────────── No job
+To run a job, type on any of the machines:
+dmc run --project demo --name build --desc "Build of the main branch" --cpus 4 --mem 6g -- make
+
+Without a Seat ──────────────────────────────────────────────────────────────────────────────────────── Nothing seen yet
+Programs that run without asking for a seat are listed here. linux-1 has not reported.
+
+
+
+
++ − Refresh Rate   ? Help   q Quit

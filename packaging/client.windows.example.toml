@@ -1,0 +1,10 @@
+# How this computer reaches the controller.
+machine    = "win-1"                   # its name in the configuration of the controller
+controller = "lab-1"                   # an SSH alias
+program    = "~/.local/bin/dmc"       # where dmc is on the controller; the login shell there reads the ~
+
+# Only where dmc agent runs. It needs a key, and so an alias, of its own.
+[agent]
+controller = "lab-1-agent"
+disk       = 'C:\'                     # the disk whose free space counts
+distro     = "docker-desktop"          # a distribution that runs while Docker does; WSL is read there, and never started

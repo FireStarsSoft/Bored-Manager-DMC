@@ -1,0 +1,18 @@
+# The agent of dmc on a Linux machine, as a service of a normal user. It waits by itself for a controller that is away.
+[Unit]
+Description=dmc agent: measures this machine for the controller
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+ExecStart=%h/.local/bin/dmc agent
+Restart=on-failure
+RestartSec=2
+# 69: the controller does not want this agent, for example because a newer one has come with the same key. Coming back at once would
+# push that one out, and so on.
+RestartPreventExitStatus=69
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target
