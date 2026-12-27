@@ -1,0 +1,7 @@
+/dist/
+*.exe
+*.test
+*.out
+/machines.toml
+.env*
+!.env.example
