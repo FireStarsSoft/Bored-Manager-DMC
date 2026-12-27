@@ -68,8 +68,9 @@ const (
 // Job is a ticket, a seat or an ended job. An ended one keeps only its names, its amounts, its times, its Cause and the
 // notice about a request that was far too large.
 type Job struct {
-	ID            string
-	Project, What string
+	ID            string // "j" and a number that counts the tickets of all projects: j1, j142
+	Project, Name string
+	Description   string // what it does, for people
 	From          string // the machine it was typed on
 	Important     bool
 	Reason        string // why it is important

@@ -25,7 +25,8 @@ type request struct {
 	Num            int64
 	Key            string
 	From           string
-	Project, What  string
+	Project, Name  string
+	Description    string
 	Important      bool
 	Reason         string
 	Asked          Amount

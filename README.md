@@ -27,7 +27,7 @@ one sees a machine that looks free and starts. Together they fill the memory, an
 ## An example
 
 ```
-dmc run --project demo --what e2e-smoke --cpus 8 --mem 6g -- ./ci/e2e.sh
+dmc run --project demo --name e2e-smoke --desc "Smoke test of the web shop" --cpus 8 --mem 6g -- ./ci/e2e.sh
 ```
 
 `dmc run` waits for a seat, runs the command where you typed it, and gives the seat back when the command and the

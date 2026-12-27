@@ -161,6 +161,30 @@ func mutations() []mutation {
 		broken("auto forgets the memory when the threads are not known", request, `		if ev.Peak.Mem > 0 {`, `		if ev.Peak.Mem > 0 && ev.Peak.CPU > 0 {`),
 		broken("an absurd amount is accepted", request, `	case absurd(asked.CPU, asked.Mem):`, `	case false:`),
 		broken("a project may have many important tickets", request, `if k.Important && k.Project == ev.Project {`, `if k.Important && false {`),
+		broken("a project may have 17 characters", request, `{0,14}`, `{0,15}`),
+		broken("a project may have only 15 characters", request, `{0,14}`, `{0,13}`),
+		broken("a project may start with a digit", request, `^[a-z]([`, `^[a-z0-9]([`),
+		broken("a project may end with a dash", request, `{0,14}[a-z0-9])?$`, `{0,14}[a-z0-9-])?$`),
+		broken("a name may have 25 characters", request, `{0,23}`, `{0,24}`),
+		broken("a name may have only 23 characters", request, `{0,23}`, `{0,22}`),
+		broken("a name may start with a sign", request, `^[a-z0-9][a-z0-9._-]`, `^[a-z0-9._-][a-z0-9._-]`),
+		broken("a job needs no description", request, `	case strings.TrimSpace(ev.Description) == "":`, `	case false:`),
+		broken("the description is not looked at", request, `	case badDescription != "":`, `	case false:`),
+		broken("the reason is not looked at", request, `	case ev.Important && badReason != "":`, `	case false:`),
+		broken("the reason of a job that is not important is looked at", request, `	case ev.Important && badReason != "":`, `	case badReason != "":`),
+		broken("a text may have 201 characters", request, `n > longest {`, `n > longest+1 {`),
+		broken("a text may have only 199 characters", request, `n > longest {`, `n >= longest {`),
+		broken("the length of a text counts in bytes", request, `utf8.RuneCountInString(text)`, `len(text)`),
+		broken("space around a text counts in its length", request, `	text = strings.TrimSpace(text)
+`, ``),
+		broken("a text need not be UTF-8", request, `if !utf8.ValidString(text) {`, `if false {`),
+		broken("a text may have control characters", request, `unicode.Cc, `, ``),
+		broken("a text may have format characters", request, `unicode.Cf, `, ``),
+		broken("a text may have a line separator", request, `unicode.Zl, `, ``),
+		broken("a text may have a paragraph separator", request, `, unicode.Zp`, ``),
+		broken("the description is stored with the space around it", request, `kept(ev.Description), Important`, `ev.Description, Important`),
+		broken("the ID has the project in it", request, `r.Num = jobID(t.count)`, `r.Num = ev.Project + "-" + jobID(t.count)`),
+		broken("the ID is padded", request, `fmt.Sprintf("j%d", num)`, `fmt.Sprintf("j%04d", num)`),
 		broken("the same request again does not wait", request, `				t.wait(id, ev.Who, ev.From, ev.Runs)
 `, ``),
 
@@ -298,6 +322,9 @@ func mutations() []mutation {
 		broken("a higher peak is not stored", lease, `if grown(l.Peak.Mem, l.kept.Mem, GiB/4) || grown(l.Peak.CPU, l.kept.CPU, Thread/2) {`, `if l.kept.Mem < 0 && grown(0, 0, 1) {`),
 		broken("ended jobs are kept without a limit", lease, `extra := len(t.finished) - maxFinished; extra > 0 {`, `extra := len(t.finished) - maxFinished; false {`),
 		broken("a damaged state is taken in", snapshot, `if err := v.check(); err != nil {`, `if err := v.check(); false {`),
+		broken("a state of an older format is taken in", snapshot, `if v.Format != format {`, `if v.Format > format {`),
+		broken("a state of a newer format is taken in", snapshot, `if v.Format != format {`, `if v.Format < format {`),
+		broken("an ID that is not that of its number is taken in", snapshot, `case r.ID != jobID(r.Num):`, `case false:`),
 		broken("a state without a moment is taken in", snapshot, `v.Now <= 0 {`, `false {`),
 		broken("the time line does not go on after a restart", snapshot, `s.finished = v.Now, v.Now, `, `s.finished = 1, 1, `),
 		broken("nothing is stored while nothing happens", lease, `t.past(t.saved, saveEvery) {`, `false {`),
@@ -313,7 +340,8 @@ func mutations() []mutation {
 
 		// What the views say.
 		broken("the peak is the newest use", lease, `l.Peak = Amount{max(l.Peak.CPU, in.Use.CPU), max(l.Peak.Mem, in.Use.Mem)}`, `l.Peak = in.Use`),
-		broken("the reason of an important job is lost", request, `		r.Reason = strings.TrimSpace(ev.Reason)
+		broken("the description is not shown", view, `Description: r.Description, `, ``),
+		broken("the reason of an important job is lost", request, `		r.Reason = kept(ev.Reason)
 `, `		r.Reason = ""
 `),
 		broken("a job is not told that it uses too many threads", view, `if l.Use.CPU > l.Given.CPU || l.Use.Mem`, `if l.Use.Mem`),
@@ -413,7 +441,8 @@ func TestMutations(t *testing.T) {
 			t.Fatalf("it does not compile, so it says nothing: %v\n%s", err, out)
 		}
 		const slow = "^(TestRandomStories|TestDoorAgainstEveryOrder|TestTruth|TestNames|TestRestart|TestClock)$"
-		runs := [][]string{{"-test.skip", "^TestMutation|" + slow}, {"-test.run", slow, "-stories", "400", "-doors", "400", "-seed", "50001"}}
+		// With this seed the 400 stories reach every situation that TestRandomStories asks for, the rare ones many times.
+		runs := [][]string{{"-test.skip", "^TestMutation|" + slow}, {"-test.run", slow, "-stories", "400", "-doors", "400", "-seed", "60001"}}
 		if by != "" {
 			runs = [][]string{{"-test.run", "^" + by + "$"}}
 		}

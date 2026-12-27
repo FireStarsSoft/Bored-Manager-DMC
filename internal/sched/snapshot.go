@@ -8,7 +8,7 @@ import (
 )
 
 // format is the version of a Snapshot.
-const format = 3
+const format = 4
 
 type stored struct {
 	Format   int
@@ -47,6 +47,8 @@ func (v *stored) check() error {
 		switch {
 		case r.ID == "" || r.Num <= 0:
 			return errors.New("a job in it has no ID or no number")
+		case r.ID != jobID(r.Num):
+			return fmt.Errorf("%s has the number %d", r.ID, r.Num)
 		case ids[r.ID]:
 			return fmt.Errorf("%s is in it twice", r.ID)
 		case r.Num > v.Count:

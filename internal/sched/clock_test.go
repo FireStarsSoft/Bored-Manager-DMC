@@ -53,7 +53,7 @@ func TestTheTimeOffDoesNotCount(t *testing.T) {
 			return r
 		}
 		ask := func(what string, important bool) string {
-			return send(Submit{Who: what, From: "m", Runs: true, Project: "demo", What: what, CPU: Thread, Mem: GiB, Important: important, Reason: "a test"}).Job.ID
+			return send(Submit{Who: what, From: "m", Runs: true, Project: "demo", Name: what, Description: "a test", CPU: Thread, Mem: GiB, Important: important, Reason: "a test"}).Job.ID
 		}
 		gone, old := ask("gone", false), ask("old", false)
 		send(Cancel{ID: gone})

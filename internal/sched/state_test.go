@@ -237,6 +237,9 @@ func TestDamagedSnapshot(t *testing.T) {
 	for what, bad := range map[string]string{
 		"a count below the tickets": strings.Replace(good, count, `"Count":1`, 1),
 		"nothing but a format":      fmt.Sprintf(`{"Format":%d}`, format),
+		"an older format":           strings.Replace(good, fmt.Sprintf(`"Format":%d`, format), fmt.Sprintf(`"Format":%d`, format-1), 1),
+		"a newer format":            strings.Replace(good, fmt.Sprintf(`"Format":%d`, format), fmt.Sprintf(`"Format":%d`, format+1), 1),
+		"an ID of another number":   strings.Replace(good, `"ID":"j2"`, `"ID":"j4"`, 1),
 		"no moment":                 strings.Replace(good, `"Now":`, `"Other":`, 1),
 		"no machines":               strings.Replace(good, `"Machines":{`, `"Other":{`, 1),
 	} {
@@ -308,12 +311,12 @@ func TestNothingKnownYet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, r := s.Apply(epoch, Submit{Who: "w", From: "m", Runs: true, Project: "demo", What: "test", CPU: Thread, Mem: 500 * GiB})
+	s, r := s.Apply(epoch, Submit{Who: "w", From: "m", Runs: true, Project: "demo", Name: "test", Description: "a test", CPU: Thread, Mem: 500 * GiB})
 	if r.Code != CodeOK || r.Job.Phase != PhaseQueued || !strings.Contains(r.Job.Why, "no contact with m") {
 		t.Errorf("%+v", r)
 	}
 	s, _ = s.Apply(epoch, Report{Machine: "m", Readings: []Reading{{Machine: "m", Boot: "b", Total: c.sites["m"].total}}})
-	s, r = s.Apply(epoch, Submit{Who: "w", From: "m", Runs: true, Project: "demo", What: "test", CPU: Thread, Mem: 500 * GiB})
+	s, r = s.Apply(epoch, Submit{Who: "w", From: "m", Runs: true, Project: "demo", Name: "test", Description: "a test", CPU: Thread, Mem: 500 * GiB})
 	if r.Code != CodeImpossible {
 		t.Errorf("now it is known: %+v", r)
 	}

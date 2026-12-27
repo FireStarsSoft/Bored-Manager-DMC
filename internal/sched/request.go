@@ -3,9 +3,11 @@ package sched
 import (
 	"cmp"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 var sizes = map[Size]Amount{
@@ -42,7 +44,7 @@ func (ev Submit) apply(t *turn) string {
 		return ""
 	}
 	r := request{
-		Key: ev.Key, From: ev.From, Project: ev.Project, What: ev.What, Important: ev.Important,
+		Key: ev.Key, From: ev.From, Project: ev.Project, Name: ev.Name, Description: kept(ev.Description), Important: ev.Important,
 		Asked: asked, CPUMax: ev.CPUMax, MemMax: ev.MemMax, MemSoft: ev.MemSoft, Only: ev.Runner, Need: slices.Clone(ev.Need),
 		Containers: slices.Clone(ev.Containers), ComposeProject: ev.ComposeProject, Arrived: t.now,
 	}
@@ -62,9 +64,9 @@ func (ev Submit) apply(t *turn) string {
 		}
 	}
 	t.count++
-	r.ID, r.Num = fmt.Sprintf("%s-%04d", ev.Project, t.count), t.count
+	r.ID, r.Num = jobID(t.count), t.count
 	if ev.Important {
-		r.Reason = strings.TrimSpace(ev.Reason)
+		r.Reason = kept(ev.Reason)
 	}
 	k := &ticket{request: r, waiters: []waiter{{ev.Who, t.now, ev.Runs}}}
 	if ev.Runs {
@@ -75,6 +77,12 @@ func (ev Submit) apply(t *turn) string {
 	t.changed(k.ID, PhaseQueued, "")
 	return k.ID
 }
+
+// jobID is the ID of the job with this number.
+func jobID(num int64) string { return fmt.Sprintf("j%d", num) }
+
+// kept returns a text without the space around it, as a copy: the state must not hold on to all that was sent.
+func kept(text string) string { return strings.Clone(strings.TrimSpace(text)) }
 
 // order: by time of arrival, an important ticket as if it had come earlier.
 func (s *State) order(a, b *ticket) int {
@@ -106,20 +114,54 @@ func (s *State) byKey(key string) string {
 	return ""
 }
 
+// The names that a request gives. Neither needs quotes in a command, and the project can be the first part of the name of a
+// container, a compose project or a unit.
+var (
+	projectName = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,14}[a-z0-9])?$`)
+	jobName     = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,23}$`)
+)
+
+// longest is the most characters that a text for people may have.
+const longest = 200
+
+// wrongLine says what is wrong with a text for people that is not empty, or nothing.
+func wrongLine(what, text string) string {
+	text = strings.TrimSpace(text)
+	if !utf8.ValidString(text) {
+		return "the " + what + " must be text in valid UTF-8"
+	}
+	if n := utf8.RuneCountInString(text); n > longest {
+		return fmt.Sprintf("the %s has %d characters, at most %d are allowed", what, n, longest)
+	}
+	for _, r := range text {
+		if unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) {
+			return fmt.Sprintf("the %s must be one line without control or format characters, and it has %U", what, r)
+		}
+	}
+	return ""
+}
+
 // check looks at the request alone. It returns the amounts asked for, or what is wrong.
 func (ev Submit) check() (asked Amount, problem string) {
 	most := ev.CPUMax || ev.MemMax
+	badDescription, badReason := wrongLine("description", ev.Description), wrongLine("reason", ev.Reason)
 	switch {
-	case !plain(ev.Project) || strings.ContainsFunc(ev.Project, func(r rune) bool { return r != '-' && r != '_' && !(r >= '0' && r <= '9') && !(r >= 'a' && r <= 'z') }):
-		return asked, "the project must be a name of small letters, digits, - and _"
-	case !plain(ev.What):
-		return asked, "the work must have a name without spaces"
+	case !projectName.MatchString(ev.Project):
+		return asked, "the project must be 1 to 16 small letters, digits and -, start with a letter and not end with -"
+	case !jobName.MatchString(ev.Name):
+		return asked, "the name must be 1 to 24 small letters, digits, ., _ and -, and start with a letter or a digit"
+	case strings.TrimSpace(ev.Description) == "":
+		return asked, fmt.Sprintf("the job needs a description: one line of at most %d characters", longest)
+	case badDescription != "":
+		return asked, badDescription
 	case ev.Who == "":
 		return asked, "the waiting command has no name"
 	case ev.From == "":
 		return asked, "the machine it was typed on is not given"
 	case ev.Important && strings.TrimSpace(ev.Reason) == "":
 		return asked, "an important job needs a reason"
+	case ev.Important && badReason != "":
+		return asked, badReason
 	case ev.Important && (most || ev.Size == SizeAuto):
 		return asked, "an important job must state its size: a number, or size s, m or l, not auto or max"
 	case slices.Contains(ev.Need, "windows") && slices.Contains(ev.Need, "linux"):

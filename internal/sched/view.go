@@ -15,7 +15,7 @@ const (
 )
 
 func (r *request) view() Job {
-	return Job{ID: r.ID, Project: r.Project, What: r.What, From: r.From, Important: r.Important, Reason: r.Reason,
+	return Job{ID: r.ID, Project: r.Project, Name: r.Name, Description: r.Description, From: r.From, Important: r.Important, Reason: r.Reason,
 		Asked: r.Asked, CPUMax: r.CPUMax, MemMax: r.MemMax, MemSoft: r.MemSoft, Arrived: r.Arrived,
 		Containers: slices.Clone(r.Containers), ComposeProject: r.ComposeProject}
 }

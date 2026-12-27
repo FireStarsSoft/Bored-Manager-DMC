@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // limitSequences are about single limits: disk, heat, the sizes of a request, silence, readings, and who may resume a
@@ -359,7 +360,7 @@ func limitSequences() []sequence {
 			d.code(d.apply(Drop{ID: d.tasks["J"].id}), CodeOK, "drop of a held seat")
 			d.ended("J", CauseDropped, 0)
 			d.code(d.done("J", ""), CodeGone, "the end of its command")
-			d.code(d.apply(Release{ID: "nobody-0001"}), CodeGone, "release of nothing")
+			d.code(d.apply(Release{ID: "j9999"}), CodeGone, "release of nothing")
 			d.at(5 * minute) // the machine rests after the drop
 			d.run("q", 1, 10, ask{})
 			d.finish("q")
@@ -370,8 +371,8 @@ func limitSequences() []sequence {
 			for what, change := range map[string]func(*Submit){
 				"no project":         func(s *Submit) { s.Project = "" },
 				"project with space": func(s *Submit) { s.Project = "a b" },
-				"no name":            func(s *Submit) { s.What = "" },
-				"name with space":    func(s *Submit) { s.What = "a b" },
+				"no name":            func(s *Submit) { s.Name = "" },
+				"name with space":    func(s *Submit) { s.Name = "a b" },
 				"no CPU":             func(s *Submit) { s.CPU = 0 },
 				"negative memory":    func(s *Submit) { s.Mem = -1 },
 				"no waiting command": func(s *Submit) { s.Who = "" },
@@ -384,6 +385,70 @@ func limitSequences() []sequence {
 			d.ok(len(d.s.Jobs()) == 0, "no job")
 			d.code(d.apply(Pause{Machine: "nowhere", Paused: true}), CodeInvalid, "a machine that is not there")
 			d.code(d.apply(nil), CodeInvalid, "no event")
+		}),
+		seq("Requests: project, name, description and reason, on both sides of each limit", box, func(d *desk) {
+			set := map[string]func(*Submit, string){
+				"project":     func(s *Submit, v string) { s.Project = v },
+				"name":        func(s *Submit, v string) { s.Name = v },
+				"description": func(s *Submit, v string) { s.Description = v },
+				"reason":      func(s *Submit, v string) { s.Reason = v },
+			}
+			try := func(field, value string) (Submit, Result) {
+				ev := d.submit("x", 1, 1, ask{important: true})
+				set[field](&ev, value)
+				_, r := d.s.Apply(d.clock(), ev)
+				return ev, r
+			}
+			good := func(field string, values ...string) {
+				for _, v := range values {
+					ev, r := try(field, v)
+					d.code(r, CodeOK, field+" "+strconv.Quote(v))
+					j := r.Job
+					d.ok(j.Project == ev.Project && j.Name == ev.Name && j.Description == strings.TrimSpace(ev.Description) && j.Reason == strings.TrimSpace(ev.Reason),
+						"%s %q is kept: %+v", field, v, j)
+				}
+			}
+			bad := func(field, pattern string, values ...string) {
+				for _, v := range values {
+					_, r := try(field, v)
+					d.code(r, CodeInvalid, field+" "+strconv.Quote(v))
+					d.ok(regexpMatch(pattern, r.Reason), "%s %q: %q matches %q", field, v, r.Reason, pattern)
+				}
+			}
+			long := func(n int) string { return strings.Repeat("a", n) }
+			good("project", "a", "a1", "a-1", "a--b", long(16))
+			bad("project", "^the project must be 1 to 16 ", "", long(17), "1a", "-a", "a-", "-", "A", "aB", "a_b", "a.b", "a b", " a", "a\n", "\u00e9", "a\xff")
+			good("name", "a", "1", "1a", "a-", "a.b_c-d", "v1.2", long(24))
+			bad("name", "^the name must be 1 to 24 ", "", long(25), ".a", "_a", "-a", "A", "aB", "a b", "a ", "a/b", "a\n", "\u00e9", "a\xff")
+			for _, field := range []string{"description", "reason"} {
+				good(field, "x", "Ki\u1ec3m b\u1ea3n v2, nh\u00e1nh \u00abmain\u00bb: 100% $HOME", long(200), strings.Repeat("\u1ec7", 200), " \t"+strings.Repeat("\u1ec7", 200)+" \r\n", "\u65e5\u672c\u8a9e", "\U0001f680", "\ufffd")
+				bad(field, "^the "+field+" has 201 characters.* 200", long(201), strings.Repeat("\u1ec7", 201))
+				bad(field, "^the "+field+" .*one line .*U\\+", "a\nb", "a\rb", "a\tb", "a\x1b[31mb", "a\x00b", "a\x7fb", "a\u0085b", "a\u2028b", "a\u2029b", "a\u202eb", "a\u2066b", "a\u200bb", "\ufeffa", "a\u200f")
+				bad(field, "^the "+field+" .*UTF-8", "a\xffb", "\xff", "a\xe1\xbb")
+			}
+			bad("description", "^the job needs a description.* 200", "", " ", " \t\n\u00a0\u2028")
+			bad("reason", "^an important job needs a reason", "", " ", " \t\n\u00a0\u2028")
+			ev := d.submit("x", 1, 1, ask{})
+			ev.Reason = "not\nimportant"
+			r := d.apply(ev)
+			d.code(r, CodeOK, "a reason of a job that is not important")
+			d.ok(r.Job.Reason == "", "it is not kept: %q", r.Job.Reason)
+		}),
+		seq("Requests: one count gives the IDs of all projects, and none comes twice", box, func(d *desk) {
+			next := func(project, id string) {
+				r := d.apply(d.submit("x", 1, 1, ask{project: project}))
+				d.ok(r.Job.ID == id && r.Job.Project == project, "%s: %q, not %s", project, r.Job.ID, id)
+			}
+			next("demo", "j1")
+			next("shop", "j2")
+			next("demo", "j3")
+			d.code(d.apply(Submit{}), CodeInvalid, "one that is refused does not count")
+			d.apply(Drop{ID: "j3"})
+			next("shop", "j4")
+			d.restart()
+			for i := 5; i <= 11; i++ {
+				next("maps", "j"+strconv.Itoa(i))
+			}
 		}),
 		seq("Requests: an absurd amount is refused also while the machine is not known", func() setup {
 			c := box()

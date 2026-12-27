@@ -6,8 +6,9 @@ type Event interface{ apply(*turn) string }
 // Size is a ready-made request.
 type Size string
 
-// The sizes. SizeAuto takes the highest CPU and 1.5 times the highest memory seen in earlier runs of the same work, and SizeM for
-// what is not known. More than SizeL is refused with CodeInvalid: the caller has to state the amounts then.
+// The sizes. SizeAuto takes the highest CPU and 1.5 times the highest memory seen in earlier runs of the same work (the same
+// Project and Name), and SizeM for what is not known. More than SizeL is refused with CodeInvalid: the caller has to state the
+// amounts then.
 const (
 	SizeS    Size = "s" // 2 threads, 2 GiB
 	SizeM    Size = "m" // 8 threads, 6 GiB
@@ -29,9 +30,19 @@ type Submit struct {
 	// and lives by the work that is seen (`dmc lease`).
 	Runs bool
 
-	Project, What string
-	Important     bool
-	Reason        string // why it is important
+	// Project is a name of 1 to 16 small letters, digits and "-". It starts with a letter and does not end with "-".
+	Project string
+	// Name says which work it is, and is the same for every run of it: the history is grouped by Project and Name. 1 to 24
+	// small letters, digits, ".", "_" and "-", with a letter or a digit first. What changes from run to run, such as a commit
+	// or a date, belongs in the Description.
+	Name string
+	// Description tells people what the job does, in any language: one line of 1 to 200 characters, without control and
+	// format characters, which also rules out emoji that are joined from several. Space around it is dropped. It decides
+	// nothing.
+	Description string
+	Important   bool
+	// Reason says why it is important, under the rule of the Description. It is looked at and kept only for an important job.
+	Reason string
 
 	// Size, or CPU and Mem.
 	Size Size

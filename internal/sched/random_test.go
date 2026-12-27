@@ -500,7 +500,7 @@ func (w *world) repair(root string) {
 func (w *world) ask() {
 	w.n++
 	r := w.r
-	ev := Submit{Key: fmt.Sprintf("key-%d", w.n), Who: pick(r, []string{"w1", "w1", "w2"}), Runs: r.Intn(10) < 7, Project: pick(r, []string{"demo", "shop", "chat", "maps", "game"}), What: "test",
+	ev := Submit{Key: fmt.Sprintf("key-%d", w.n), Who: pick(r, []string{"w1", "w1", "w2"}), Runs: r.Intn(10) < 7, Project: pick(r, []string{"demo", "shop", "chat", "maps", "game"}), Name: "test", Description: "a test",
 		Important: r.Intn(4) == 0, Reason: "a test", CPU: th(float64(w.between(1, 12))), Mem: gb(float64(w.between(1, 40)*w.between(1, 2)) / 4),
 		Need: pick(r, [][]string{nil, nil, nil, {"windows"}, {"windows"}, {"windows"}, {"docker"}, {"wsl"}, {"wsl"}, {"lab"}, {"windows", "kvm"}, {"windows", "linux"}})}
 	if w.crowd && r.Intn(5) > 0 {

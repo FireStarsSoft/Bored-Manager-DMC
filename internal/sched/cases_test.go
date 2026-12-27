@@ -759,14 +759,16 @@ func caseSequences() []sequence {
 		}),
 
 		// What the controller needs.
-		seq("Names: fixed container names are kept from the request to the end", wide(10, 10), func(d *desk) {
+		seq("Names: name, description and fixed container names are kept from the request to the end", wide(10, 10), func(d *desk) {
 			ev := d.submit("a", 1, 1, ask{key: "K"})
+			ev.Name, ev.Description = "db-check", " Checks the tables\n"
 			ev.Containers, ev.ComposeProject = []string{"shop-db", "shop-web"}, "shop"
 			id := d.apply(ev).Job.ID
 			ev.Containers[0] = "changed by the caller"
 			is := func(what string) {
 				j, _ := d.s.Job(id)
 				d.ok(slices.Equal(j.Containers, []string{"shop-db", "shop-web"}) && j.ComposeProject == "shop", "%s: %q %q", what, j.Containers, j.ComposeProject)
+				d.ok(j.Name == "db-check" && j.Description == "Checks the tables", "%s: %q %q", what, j.Name, j.Description)
 			}
 			is("with a seat")
 			d.restart()

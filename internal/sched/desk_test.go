@@ -1,6 +1,7 @@
 package sched
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"regexp"
@@ -338,7 +339,7 @@ func (d *desk) submit(name string, cpu, mem float64, a ask) Submit {
 	if a.project == "" {
 		a.project = "p-" + strings.ToLower(name)
 	}
-	ev := Submit{Key: a.key, Who: name, From: a.from, Runs: !a.seatOnly, Project: a.project, What: "test", Important: a.important,
+	ev := Submit{Key: a.key, Who: name, From: a.from, Runs: !a.seatOnly, Project: a.project, Name: "test", Description: "a test", Important: a.important,
 		CPU: th(cpu), Mem: gb(mem), CPUMax: a.cpuMax, MemMax: a.memMax, Runner: a.runner, Need: a.need}
 	if a.important {
 		ev.Reason = "a test"
@@ -417,11 +418,15 @@ func (d *desk) lives(names ...string) {
 func (d *desk) reason(name string) string { return d.named(d.job(name).Why) }
 
 func (d *desk) named(s string) string {
+	names := map[string]string{}
 	for _, k := range d.tasks {
-		s = strings.ReplaceAll(s, k.id, k.name)
+		names[k.id] = k.name
 	}
-	return s
+	return anID.ReplaceAllStringFunc(s, func(id string) string { return cmp.Or(names[id], id) })
 }
+
+// anID finds IDs. They are replaced all at once, because the test may use the ID of one job as the name of another.
+var anID = regexp.MustCompile("\\bj[0-9]+\\b")
 
 func (d *desk) why(name, pattern string) {
 	d.ok(regexp.MustCompile(pattern).MatchString(d.reason(name)), "the reason of %s matches %q: %q", name, pattern, d.reason(name))

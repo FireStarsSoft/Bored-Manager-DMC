@@ -20,8 +20,9 @@
 // inner machine then counts in both. A runner is a place on one machine where jobs start; it has labels and no resources
 // of its own.
 //
-// A request that waits is a ticket. When it is let in, it becomes a seat (a lease) with the same ID. A seat ends when the
-// work is seen to have ended, never because time ran out. No event stops, pauses or squeezes a running job.
+// A request that waits is a ticket. When it is let in, it becomes a seat (a lease) with the same ID. The package gives the ID:
+// "j" and a number from one count for all projects, never used twice. A seat ends when the work is seen to have ended, never
+// because time ran out. No event stops, pauses or squeezes a running job.
 //
 // # The rules in short
 //

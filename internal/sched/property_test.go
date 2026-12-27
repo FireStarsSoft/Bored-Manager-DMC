@@ -211,7 +211,7 @@ func (w *reality) ask() {
 	}
 	j := &labour{who: fmt.Sprint("c", n), need: Amount{CPU: int64(1+w.r.Intn(pick(w.r, []int{3, 16}))) * Thread, Mem: int64(1+w.r.Intn(16)) * GiB}}
 	w.jobs = append(w.jobs, j)
-	r := w.send(Submit{Who: j.who, From: "win", Runs: true, Project: "p", What: "x", CPU: j.need.CPU, Mem: j.need.Mem, Need: pick(w.r, [][]string{{"windows"}, {"wsl"}, {"kvm"}})})
+	r := w.send(Submit{Who: j.who, From: "win", Runs: true, Project: "p", Name: "x", Description: "a test", CPU: j.need.CPU, Mem: j.need.Mem, Need: pick(w.r, [][]string{{"windows"}, {"wsl"}, {"kvm"}})})
 	if j.id = r.Job.ID; j.id == "" { // too large
 		w.jobs = w.jobs[:n]
 	}
@@ -418,7 +418,7 @@ func TestClock(t *testing.T) {
 			switch k := r.Intn(120); {
 			case k < 5:
 				n++
-				do(Submit{Who: "c", From: "m", Runs: true, Project: fmt.Sprint("p", n), What: "x", CPU: Thread, Mem: int64(1+r.Intn(30)) * GiB, Important: r.Intn(3) == 0, Reason: "r"})
+				do(Submit{Who: "c", From: "m", Runs: true, Project: fmt.Sprint("p", n), Name: "x", Description: "a test", CPU: Thread, Mem: int64(1+r.Intn(30)) * GiB, Important: r.Intn(3) == 0, Reason: "r"})
 			case k < 6:
 				if js := s.Jobs(); len(js) > 0 {
 					do(Done{ID: js[0].ID, Who: "c"})

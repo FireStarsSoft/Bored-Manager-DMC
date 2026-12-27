@@ -443,7 +443,7 @@ func promiseCase(seed int64, out *doorCount) {
 		if len(c.sites) == 2 && r.Intn(2) == 0 {
 			runner = "win"
 		}
-		j := timed{name: fmt.Sprintf("j%d", i), at: at, lots: between(1, 40), ev: Submit{Who: "w", From: c.cfg.Machines[0].Name, Runs: true, Project: "demo", What: "test",
+		j := timed{name: fmt.Sprintf("j%d", i), at: at, lots: between(1, 40), ev: Submit{Who: "w", From: c.cfg.Machines[0].Name, Runs: true, Project: "demo", Name: "test", Description: "a test",
 			CPU: th(float64(between(1, 6))), Mem: gb(float64(between(1, 12))), Runner: runner}}
 		if _, r := newDesk(c).s.Apply(epoch, j.ev); r.Code == CodeOK {
 			jobs = append(jobs, j)
@@ -482,7 +482,7 @@ func lifeCase(seed int64, out *doorCount) {
 	at := 0
 	for i := range 26 {
 		at += between(0, 5)
-		j := timed{name: fmt.Sprintf("j%d", i), at: at, lots: between(1, 90), ev: Submit{Who: "w", From: "win-1", Runs: true, Project: fmt.Sprintf("p%d", i), What: "test",
+		j := timed{name: fmt.Sprintf("j%d", i), at: at, lots: between(1, 90), ev: Submit{Who: "w", From: "win-1", Runs: true, Project: fmt.Sprintf("p%d", i), Name: "test", Description: "a test",
 			Important: r.Intn(4) == 0, Reason: "a test", CPU: th(f(1, 14)), Mem: gb(f(1, 26))}}
 		if r.Intn(10) < 3 {
 			j.ev.Need = []string{"windows"}
