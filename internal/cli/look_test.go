@@ -317,3 +317,35 @@ func TestAnAddressThatAMachineNoLongerHas(t *testing.T) {
 		}
 	}
 }
+
+// Only a machine that lists its drives has rows for them. Everything else stays as it is without that table.
+func TestTheDrivesOfDmcMachines(t *testing.T) {
+	_, a := example(t, "job.json")
+	before := machinesText(a, 0)
+	if strings.Contains(before, "Drive") {
+		t.Errorf("no machine lists drives:\n%s", before)
+	}
+	free := func(n int64) *int64 { n <<= 30; return &n }
+	a.Machines[0].Drives = []view.Drive{{Name: "d", Kind: "nvme", Size: 930 << 30, Free: free(590)}, {Name: "e", Kind: "hdd", Gone: true}, {Name: "f", Size: 465 << 30, Free: free(0)}}
+	a.Machines[2].Drives = []view.Drive{{Name: "home", Kind: "ssd", Size: 320 << 30, Free: free(173)}}
+	const want = `Machine  Drive  Kind            Free (GiB)  Total (GiB)
+win-1    d      NVMe            590         930
+         e      HDD             not there
+         f      kind not known  0           465
+linux-1  home   SSD             173         320
+
+`
+	got := machinesText(a, 0)
+	if !strings.Contains(got, "\n\n"+want+"Runner ") || strings.Replace(got, want, "", 1) != before {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+	a.Machines[0].Drives[0].Name, a.Machines[0].Drives[0].Kind = "d\x1b[2J\u202e", "\x1b[31m" // from a controller that was taken over
+	for _, width := range []int{0, 80} {
+		if got := machinesText(a, width); strings.ContainsAny(got, "\x1b\u202e") {
+			t.Errorf("%q", got)
+		}
+	}
+	if got := overview(a, 0); strings.Contains(got, "Drive") {
+		t.Errorf("dmc queue has them too:\n%s", got)
+	}
+}

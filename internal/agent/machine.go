@@ -82,5 +82,16 @@ func (m *machine) reading(r read.Round) wire.Reading {
 	if m.Kind == view.KindWindows {
 		in.Docker = "" // it is that of WSL, and two machines with the same one are both closed
 	}
+	for _, d := range r.Drives {
+		in.Drives = append(in.Drives, Said(d))
+	}
 	return in
+}
+
+// Said is what a report says of a drive: not where it is on the computer.
+func Said(d read.Seen) view.Drive {
+	if d.Gone != "" {
+		return view.Drive{Name: d.Name, Kind: d.Kind, Gone: true}
+	}
+	return view.Drive{Name: d.Name, Kind: d.Kind, Size: d.Size, Free: &d.Free}
 }

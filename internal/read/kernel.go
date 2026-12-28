@@ -23,6 +23,7 @@ type kernel struct {
 	total      view.Level
 	used       view.Level // without CPU
 	disk       int64
+	drives     []Seen
 	temp       float64
 	containers map[string]group // by whole ID
 	units      map[string]group // by path: a user and the system may have one of the same name

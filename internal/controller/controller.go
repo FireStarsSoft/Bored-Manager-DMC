@@ -121,7 +121,7 @@ type Controller struct {
 func New(o Options) (*Controller, error) {
 	at := o.Now()
 	n := &board.Now{Made: at, Started: at, Conf: o.Conf, Version: o.Version, Side: &board.Side{Format: board.SideFormat},
-		Live: &board.Live{Agents: map[string]board.Heard{}, Parts: map[string][]view.Part{}}}
+		Live: &board.Live{Agents: map[string]board.Heard{}, Parts: map[string][]view.Part{}, Drives: map[string][]view.Drive{}}}
 	c := &Controller{
 		o: o, deciding: make(chan func()), reading: make(chan func()), over: make(chan struct{}),
 		open: map[*conn]wire.Gate{}, conns: map[*conn]bool{}, made: at, names: map[string]*conn{},

@@ -22,7 +22,7 @@ func Here(o Options) (Reader, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &win{disk: disk{path: o.Disk, free: free}, boot: boot}, nil
+	return &win{disk: disk{path: o.Disk, free: free}, drives: newDrives(o, lookAt, kindOf), boot: boot}, nil
 }
 
 // WSL returns the reader of the virtual machine that all distributions share. It does not have to run now. Disk is a path inside
@@ -46,9 +46,10 @@ func InWSL() bool { return false }
 
 // win reads Windows. The containers belong to the virtual machine of WSL, so it says nothing about Docker.
 type win struct {
-	disk  disk
-	boot  string
-	meter meter
+	disk   disk
+	drives *drives // nil: there is only disk
+	boot   string
+	meter  meter
 }
 
 func (w *win) Read(ctx context.Context, _ bool) (Round, error) {
@@ -58,7 +59,7 @@ func (w *win) Read(ctx context.Context, _ bool) (Round, error) {
 	k, err := winKernel()
 	if err == nil {
 		k.boot = w.boot
-		k.disk, err = w.disk.look(ctx)
+		err = k.room(ctx, &w.disk, w.drives)
 	}
 	if err != nil {
 		w.meter = meter{}

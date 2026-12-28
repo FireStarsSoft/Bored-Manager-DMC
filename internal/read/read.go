@@ -13,9 +13,16 @@ import (
 
 // Options say what to read. They come from the configuration on this computer.
 type Options struct {
-	Disk   string
+	Disk   string // with Drives it is not looked at
 	Temp   bool   // look for the temperature
 	Distro string // only for the virtual machine of WSL
+	// Drives gives those for jobs, and is asked in each round: a change needs no new Reader. An empty list: there are
+	// entries, and none can be used. nil: there is only Disk. Not for WSL.
+	Drives func() []Drive
+	// Saw hears what each look at them has found, also when that is the end of the round. nil: nobody wants to know.
+	Saw func([]Seen)
+	// Mounts is for all readers of this computer, one after the other or at once. nil: this one remembers for itself.
+	Mounts *Mounts
 }
 
 // Round is what was read at one time. CPU is the mean of the last 5 seconds, or since the round before when that is longer ago.
@@ -25,7 +32,8 @@ type Round struct {
 	NoDocker   error  // why Docker could not be asked; the rest is right all the same
 	Total      view.Level
 	Used       view.Level
-	Disk       int64 // free bytes
+	Disk       int64 // free bytes; with Drives: of the one with the most
+	Drives     []Seen
 	TempC      float64
 	Containers []Container
 	Units      []Unit // whose name begins with dmc-

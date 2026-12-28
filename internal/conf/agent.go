@@ -7,9 +7,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/BurntSushi/toml"
 
@@ -27,6 +30,11 @@ import (
 //	speed_gb_per_day = 10                # kept for a later version, as the next one
 //	ssh_port         = 7422
 //
+//	[[drive]]                 # a drive for jobs, the preferred one first; without any it is the one with the home folder
+//	name   = "d"
+//	folder = 'D:\dmc-jobs'
+//	kind   = "nvme"           # nvme, ssd or hdd; absent: the agent finds out
+//
 // Without the first three, or without the file, the agent has not joined yet.
 type OwnAgent struct {
 	Machine string            `toml:"machine"`
@@ -37,8 +45,41 @@ type OwnAgent struct {
 	Distro  string            `toml:"distro,omitempty"` // as it stands there; see Reads
 	Speed   *int64            `toml:"speed_gb_per_day,omitempty"`
 	SSHPort *int64            `toml:"ssh_port,omitempty"`
+	Drives  []Drive           `toml:"drive,omitempty"` // as they stand there; see Reads. nil: no entry. Empty: there are some, and none can be used
 
 	Skipped []string `toml:"-"` // what was not used, only from [WatchOwnAgent]: the names of keys, one with a wrong value with what is wrong
+}
+
+// Drive is one that this computer offers for jobs.
+type Drive struct {
+	Name   string `toml:"name"`
+	Folder string `toml:"folder"`         // where jobs work on it
+	Kind   string `toml:"kind,omitempty"` // empty: not known
+
+	// Home: its folder lies in the home folder, so it is right also on the drive of the system.
+	Home bool `toml:"-"`
+}
+
+// MostDrives is how many of them a computer can offer.
+const MostDrives = 16
+
+var (
+	driveName  = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,15}$`)
+	driveKinds = []string{"nvme", "ssd", "hdd"}
+)
+
+// WrongDrive says what is wrong with the name or the kind of a drive, or nothing. A job asks for a drive by one of the two, so no name can
+// be a kind.
+func WrongDrive(name, kind string) (key, why string) {
+	switch {
+	case !driveName.MatchString(name):
+		return "name", fmt.Sprintf("%q is no name for a drive: 1 to 16 small letters, digits, _ and -, with a letter or a digit first", name)
+	case slices.Contains(driveKinds, name):
+		return "name", fmt.Sprintf("%q is a kind of drive, so it cannot be the name of one", name)
+	case kind != "" && !slices.Contains(driveKinds, kind):
+		return "kind", fmt.Sprintf("%q is not known. Write nvme, ssd or hdd, or leave the line out", kind)
+	}
+	return "", ""
 }
 
 // usualDistro is where Docker Desktop has its data.
@@ -47,11 +88,25 @@ const usualDistro = "docker-desktop"
 // HasJoined tells whether it knows a door.
 func (a *OwnAgent) HasJoined() bool { return a.Machine != "" }
 
-// Reads is what the readers of this computer need. Free space counts on the drive of the home folder.
+// Reads is what the readers of this computer need. Without an entry there is one drive, with the home folder. With entries that
+// cannot be used there is none: nobody has offered that one.
 func (a *OwnAgent) Reads(home string) Agent {
-	c := Agent{Disk: home, Distro: a.Distro}
+	c := Agent{Distro: a.Distro, Drives: slices.Clone(a.Drives)}
 	if c.Distro == "" {
 		c.Distro = usualDistro
+	}
+	if c.Drives == nil {
+		name := "home"
+		if letter, ok := strings.CutSuffix(strings.ToLower(filepath.VolumeName(home)), ":"); ok {
+			if key, _ := WrongDrive(letter, ""); key == "" { // such as that of \\?\C:\home
+				name = letter
+			}
+		}
+		c.Drives = []Drive{{Name: name, Folder: home}}
+	}
+	for i := range c.Drives {
+		rel, err := filepath.Rel(home, c.Drives[i].Folder)
+		c.Drives[i].Home = err == nil && filepath.IsLocal(rel)
 	}
 	return c
 }
@@ -71,7 +126,7 @@ func loadOwnAgent(path string, strict bool) (*OwnAgent, error) {
 	if err != nil {
 		return nil, err
 	}
-	known := []string{"machine", "address", "door", "joined", "distro", "speed_gb_per_day", "ssh_port"}
+	known := []string{"machine", "address", "door", "joined", "distro", "speed_gb_per_day", "ssh_port", "drive"}
 	a := &OwnAgent{}
 	if strict {
 		t.only(known...)
@@ -116,10 +171,78 @@ func loadOwnAgent(path string, strict bool) (*OwnAgent, error) {
 			a.Skipped = append(a.Skipped, (*rest.file.err).Error())
 		}
 	}
+	var skipped []string
+	a.Drives, skipped = drives(t, strict)
+	a.Skipped = append(a.Skipped, skipped...)
 	if *t.file.err != nil {
 		return nil, *t.file.err
 	}
 	return a, nil
+}
+
+// drives reads the entries [[drive]]. An entry is told by its number, because its name can be what is wrong. Without strict, one that
+// cannot be used is left out and the others count. The list is nil only without any entry.
+func drives(t table, strict bool) (list []Drive, skipped []string) {
+	const key = "drive"
+	if !t.has(key) {
+		return nil, nil
+	}
+	wrong := func(format string, args ...any) {
+		if one := t; strict {
+			one.fail(key, format, args...)
+		} else {
+			one.file = &file{path: "agent.toml", err: new(error)}
+			one.fail(key, format, args...)
+			skipped = append(skipped, (*one.file.err).Error())
+		}
+	}
+	list = []Drive{}
+	entries, ok := t.values[key].([]map[string]any)
+	if !ok {
+		wrong("expected entries that begin with [[drive]], found %s", describe(t.values[key]))
+		return list, skipped
+	}
+	known := []string{"name", "folder", "kind"}
+	for i, values := range entries {
+		if i == MostDrives {
+			wrong("there are %d, and at most %d can be used", len(entries), MostDrives)
+			break
+		}
+		// The list of keys of the file does not tell the entries apart.
+		e := table{file: &file{path: t.file.path, err: new(error)}, values: values}
+		for name := range values {
+			e.file.keys = append(e.file.keys, toml.Key{name})
+		}
+		slices.SortFunc(e.file.keys, func(a, b toml.Key) int { return strings.Compare(a[0], b[0]) })
+		if strict {
+			e.only(known...)
+		} else {
+			for _, name := range e.names() {
+				if !slices.Contains(known, name) {
+					skipped = append(skipped, fmt.Sprintf("%s of number %d in drive", name, i+1))
+				}
+			}
+		}
+		d := Drive{Name: e.text("name"), Folder: e.text("folder"), Kind: e.text("kind")}
+		if key, why := WrongDrive(d.Name, d.Kind); key != "" {
+			e.fail(key, "%s", why)
+		}
+		switch {
+		case slices.ContainsFunc(list, func(o Drive) bool { return o.Name == d.Name }):
+			e.fail("name", "%q is the name of another one already", d.Name)
+		case strings.ContainsFunc(d.Folder, unicode.IsControl): // "D:\temp" has a tab
+			e.fail("folder", "%q has a character that no path has. "+singleQuotes, d.Folder)
+		case !filepath.IsAbs(d.Folder):
+			e.fail("folder", "%q is not a whole path, such as %s", d.Folder, map[bool]string{true: `'D:\dmc-jobs'`, false: `"/data/dmc-jobs"`}[runtime.GOOS == "windows"])
+		}
+		if err := *e.file.err; err != nil {
+			wrong("number %d: %s", i+1, strings.TrimPrefix(err.Error(), t.file.path+": "))
+			continue
+		}
+		d.Folder = filepath.Clean(d.Folder)
+		list = append(list, d)
+	}
+	return list, skipped
 }
 
 // whole returns a whole number, or nil when the key is not there.

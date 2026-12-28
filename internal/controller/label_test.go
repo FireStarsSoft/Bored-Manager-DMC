@@ -3,6 +3,7 @@ package controller
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -233,6 +234,108 @@ func TestHowLongAReportTook(t *testing.T) {
 		var got wire.Answer
 		if err := json.Unmarshal(o.expect(wire.KindAnswer).Body, &got); err != nil || got.Took != 0 {
 			t.Errorf("the answer to a pause: %+v, %v", got, err)
+		}
+	})
+}
+
+// What an agent says of its drives is shown. A list that makes no sense is left out whole, and refuses nothing.
+func TestTheDrivesOfAMachine(t *testing.T) {
+	work(t, nil, func(d *desk) {
+		a, o := d.agent("lab-1"), d.owner()
+		free := func(n int64) *int64 { return &n }
+		good := []view.Drive{{Name: "home", Kind: "nvme", Size: 9, Free: free(0)}, {Name: "data", Kind: "hdd", Gone: true}, {Name: "x-1", Size: 9, Free: free(7)}}
+		says := func(list []view.Drive) view.Machine {
+			t.Helper()
+			r := round("lab-1")
+			r.Readings[0].Drives = list
+			a.good(wire.KindReport, r)
+			m := o.queue().Machines[3]
+			if m.Refused != "" || m.Disk == nil || *m.Disk != 100<<30 {
+				t.Errorf("%+v: %+v", list, m)
+			}
+			return m
+		}
+		if m := says(nil); m.Drives != nil {
+			t.Errorf("without a list: %+v", m.Drives)
+		}
+		if m := says(good); !reflect.DeepEqual(m.Drives, good) {
+			t.Errorf("got %+v, want %+v", m.Drives, good)
+		}
+		many := func(n int) (list []view.Drive) {
+			for i := range n {
+				list = append(list, view.Drive{Name: fmt.Sprint("n", i), Size: 9, Free: free(1)})
+			}
+			return list
+		}
+		if m := says(many(16)); len(m.Drives) != 16 {
+			t.Errorf("%d of 16", len(m.Drives))
+		}
+		for what, list := range map[string][]view.Drive{
+			"too many": many(17), "no name": {{Size: 9, Free: free(1)}}, "a long name": {{Name: strings.Repeat("x", 17), Size: 9, Free: free(1)}},
+			"an order for the terminal": {{Name: "d\x1b[2J", Size: 9, Free: free(1)}}, "a name that is a kind": {{Name: "ssd", Size: 9, Free: free(1)}},
+			"a name twice": {good[2], good[2]}, "a kind that nobody knows": {{Name: "d", Kind: "\x1b[31m", Size: 9, Free: free(1)}},
+			"less than nothing is free": {{Name: "d", Size: 9, Free: free(-1)}}, "a negative size": {{Name: "d", Size: -9, Free: free(1)}},
+			"no size": {{Name: "d", Free: free(1)}}, "not how much is free": {{Name: "d", Size: 9}},
+		} {
+			says(good)
+			if m := says(append([]view.Drive{good[0]}, list...)); m.Drives != nil {
+				t.Errorf("%s: %+v", what, m.Drives)
+			}
+		}
+		if m := says([]view.Drive{{Name: "d", Gone: true, Size: -5, Free: free(-5)}}); len(m.Drives) != 1 || !m.Drives[0].Gone || m.Drives[0].Size != 0 || m.Drives[0].Free != nil {
+			t.Errorf("one that is gone has no numbers: %+v", m.Drives)
+		}
+
+		// While the machine cannot be read, nobody knows which are there: what was seen last would say that they are.
+		says(good)
+		r := round()
+		r.Troubles = []wire.Trouble{{Machine: "lab-1", Reason: "cannot be read: none of its drives for jobs is there: home, data"}}
+		a.good(wire.KindReport, r)
+		if m := o.queue().Machines[3]; m.Open || m.Closed == nil || !strings.Contains(m.Closed.Why, "home, data") || m.Drives != nil {
+			t.Errorf("%+v, %+v", m, m.Closed)
+		}
+		if m := says(good); m.Closed != nil && m.Closed.Kind == "trouble" {
+			t.Errorf("the trouble stays: %+v", m.Closed)
+		} else if len(m.Drives) != 3 {
+			t.Errorf("they are back: %+v", m.Drives)
+		}
+		r = round("lab-1") // read, and closed for something else
+		r.Readings[0].Drives, r.Troubles = good, r.Troubles[:0]
+		r.Troubles = append(r.Troubles, wire.Trouble{Machine: "lab-1", Reason: "something else"})
+		a.good(wire.KindReport, r)
+		if m := o.queue().Machines[3]; m.Open || len(m.Drives) != 3 {
+			t.Errorf("a machine that was read: %+v", m)
+		}
+	})
+}
+
+// A computer that has lost all its drives takes no further job, and the one that has a seat keeps it.
+func TestASeatOutlivesTheDrives(t *testing.T) {
+	work(t, nil, func(d *desk) {
+		w := d.staff()
+		c := d.command("c1", "win-1")
+		if a := c.good(wire.KindSubmit, request("a", 1)); a.Seat == nil {
+			t.Fatalf("no seat: %+v", a)
+		}
+		gone := round()
+		gone.Troubles = []wire.Trouble{{Machine: "linux-1", Reason: "cannot be read: none of its drives for jobs is there: d, e"}}
+		w.silent["linux-1"] = true // it says this in place of its round
+		w.beats = []func(){func() { c.good(wire.KindHold, wire.Hold{ID: "j1"}) }}
+		for range 24 {
+			w.pass(5 * time.Second)
+			w.agents["linux-1"].good(wire.KindReport, gone)
+		}
+		q := d.owner().queue()
+		if m := q.Machines[2]; m.Name != "linux-1" || m.Open || m.Closed == nil || !strings.Contains(m.Closed.Why, "d, e") || len(q.Running) != 1 || q.Running[0].ID != "j1" {
+			t.Errorf("%+v, %+v, %d run", m, m.Closed, len(q.Running))
+		}
+		if a := c.good(wire.KindSubmit, request("b", 1)); a.Seat != nil {
+			t.Errorf("another job has a seat: %+v", a.Seat)
+		}
+		w.silent["linux-1"] = false
+		w.pass(70 * time.Second)
+		if q := d.owner().queue(); !q.Machines[2].Open || len(q.Running) == 0 || q.Running[0].ID != "j1" {
+			t.Errorf("a drive is back: %+v, %d run", q.Machines[2].Closed, len(q.Running))
 		}
 	})
 }

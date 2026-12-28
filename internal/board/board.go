@@ -66,6 +66,7 @@ type Live struct {
 	Agents map[string]Heard       // by the outermost machine; only those that are connected
 	Parts  map[string][]view.Part // by the ID of the job
 	Strays []view.Stray
+	Drives map[string][]view.Drive // by machine: those of its last round; none when that was a trouble
 }
 
 // Heard is what is known of a connected agent.

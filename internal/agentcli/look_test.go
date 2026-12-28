@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/host"
+	"github.com/FireStarsSoft/DevMachinesController/internal/view"
 )
 
 // a runs a command with nothing on its stdin.
@@ -44,6 +45,13 @@ func TestStatus(t *testing.T) {
 			"win-2 is connected to 192.0.2.10:7443, 2 ms. Jobs here: j1 of demo, j2 of shop. It is only measured.\n"},
 		"a report that was not used": {with(func(s *host.Status) { s.Why = "too old" }),
 			"win-2 is connected to 192.0.2.10:7443, 2 ms. No job runs here. It is only measured.\nThe controller did not use the last report: too old\n"},
+		"drives": {with(func(s *host.Status) {
+			free := int64(590 << 30)
+			s.Drives = []host.Drive{{Drive: view.Drive{Name: "d", Kind: "nvme", Size: 930 << 30, Free: &free}, Folder: "/d/jobs"}, {Drive: view.Drive{Name: "e", Gone: true}, Folder: "/e/jobs", Why: "nothing is mounted at /e. Mount its drive"},
+				{Drive: view.Drive{Name: "f", Gone: true}, Folder: "/f/jobs"}}
+		}), "win-2 is connected to 192.0.2.10:7443, 2 ms. No job runs here. It is only measured.\nDrives for jobs, the preferred ones first:\n" +
+			"  d                NVMe             590 of 930 GiB free\n  e                kind not known   not there: nothing is mounted at /e. Mount its drive\n" +
+			"  f                kind not known   not there: /f/jobs\n"},
 		"lost": {with(func(s *host.Status) { s.State, s.Since, s.Why = host.Lost, now.Add(-3*time.Minute), "nobody answers." }),
 			"win-2 is not connected to 192.0.2.10:7443, for 3 min now: nobody answers. The agent goes on trying.\n"},
 		"new": {host.Status{Format: host.StatusFormat, At: now, State: host.New}, "This computer is not connected to a controller, and sends nothing. To connect it: dmc-agent connect\n"},

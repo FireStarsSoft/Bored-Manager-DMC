@@ -51,7 +51,7 @@ func machinesText(a *view.Answer, width int) string {
 		t = append(t, row)
 	}
 	return trouble(a) + table{{controllerLine(a)}}.fit(width) + "\n" + computerTable(a).fit(width) + "\n" + machineTable(a, true, narrow(width)).fit(width) + "\n" +
-		t.fit(width) + strayTable(a.Strays, width)
+		driveTable(a.Machines, width) + t.fit(width) + strayTable(a.Strays, width)
 }
 
 // controllerLine says where the controller runs and how many agents have a connection to it.
@@ -351,6 +351,27 @@ func machineTable(a *view.Answer, more, narrow bool) table {
 		}
 	}
 	return t
+}
+
+// driveTable lists the drives for jobs of the machines that say them, and is empty when none does.
+func driveTable(machines []view.Machine, width int) string {
+	t := table{{"Machine", "Drive", "Kind", "Free (GiB)", "Total (GiB)"}}
+	for _, m := range machines {
+		for i, d := range m.Drives {
+			row := []string{"", d.Name, view.DriveKind(d.Kind), "not there", ""}
+			if i == 0 {
+				row[0] = m.Name
+			}
+			if !d.Gone && d.Free != nil {
+				row[3], row[4] = fmt.Sprint(*d.Free>>30), fmt.Sprint(d.Size>>30)
+			}
+			t = append(t, row)
+		}
+	}
+	if len(t) == 1 {
+		return ""
+	}
+	return t.fit(width) + "\n"
 }
 
 // moved: the machine does not have the address of the configuration now. An agent says only its first IPv4 addresses, so for another

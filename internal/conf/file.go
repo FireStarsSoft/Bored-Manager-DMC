@@ -29,6 +29,9 @@ type table struct {
 	values map[string]any
 }
 
+// singleQuotes is for whoever has written "D:\dmc-jobs": in double quotes a \ begins another character.
+const singleQuotes = `Write a path of Windows in single quotes, such as 'D:\dmc-jobs'`
+
 func open(path string) (table, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -37,7 +40,11 @@ func open(path string) (table, error) {
 	t := table{file: &file{path: path, err: new(error)}}
 	meta, err := toml.Decode(string(data), &t.values)
 	if err != nil {
-		return table{}, fmt.Errorf("%s: %w", path, err) // it names the line
+		err = fmt.Errorf("%s: %w", path, err) // it names the line
+		if text := err.Error(); strings.Contains(text, "invalid escape") || strings.Contains(text, "hexadecimal digits after") {
+			err = fmt.Errorf("%w. "+singleQuotes, err)
+		}
+		return table{}, err
 	}
 	t.file.keys = meta.Keys()
 	return t, nil

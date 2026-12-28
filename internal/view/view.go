@@ -70,6 +70,22 @@ const (
 	KindWSL     = "wsl-vm" // the virtual machine that all distributions of WSL share
 )
 
+// The kinds of a drive. An NVMe drive is an SSD too, only faster.
+const (
+	DriveNVMe = "nvme"
+	DriveSSD  = "ssd"
+	DriveHDD  = "hdd"
+)
+
+// Drive is one that a machine offers for jobs.
+type Drive struct {
+	Name string `json:"name"`
+	Kind string `json:"kind,omitempty"` // see DriveNVMe; absent: not known
+	Size int64  `json:"size_bytes,omitempty"`
+	Free *int64 `json:"free_bytes,omitempty"`
+	Gone bool   `json:"gone,omitempty"` // it is not there now, and then it has no sizes
+}
+
 // Machine is one kernel with its resources.
 type Machine struct {
 	Name string `json:"name"`         // win-1/wsl
@@ -95,9 +111,10 @@ type Machine struct {
 	Reserve  Level     `json:"reserve"`
 	Outside  Level     `json:"outside"`
 	Held     Level     `json:"held"`
-	Free     Level     `json:"free"` // total - reserve - outside - held; below zero when overdrawn
-	Disk     *int64    `json:"disk_free_bytes,omitempty"`
+	Free     Level     `json:"free"`                      // total - reserve - outside - held; below zero when overdrawn
+	Disk     *int64    `json:"disk_free_bytes,omitempty"` // with Drives: of the one with the most free space
 	MinDisk  int64     `json:"min_disk_bytes,omitempty"`
+	Drives   []Drive   `json:"drives,omitempty"` // in the order in which jobs shall take them; absent: its agent does not list them, or could not read the machine in the last round
 	TempC    float64   `json:"temp_c,omitempty"`
 	MaxTempC float64   `json:"max_temp_c,omitempty"`
 	// Paused stands beside Closed, which gives only the first reason: of a paused machine that is silent, the silence.

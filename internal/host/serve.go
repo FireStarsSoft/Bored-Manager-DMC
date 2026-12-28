@@ -24,7 +24,7 @@ import (
 // Serving is what [Serve] works with.
 type Serving struct {
 	Files Files
-	Home  string                          // its drive is the one whose free space counts
+	Home  string                          // its drive is measured when agent.toml names none
 	Place func() (free func(), err error) // see [Place]
 	Times Times
 	Say   func(text string)
@@ -81,12 +81,15 @@ type server struct {
 	key    string
 	poke   chan struct{} // something is new
 	reader read.Reader   // of this computer, for the time without a controller that says what to read
+	drives []read.Seen   // by that reader
+	mounts read.Mounts   // of the drives, for that reader and those of every line
 
 	state string
 	since time.Time
 	conn  time.Time // when the connection with the state Up was made
 	why   string    // as it was logged last
 	last  Status
+	gones map[string]string // why a drive is not there, by its name, as it was logged last
 	wrote time.Time
 	fails int // so often in a row the status could not be written
 }
@@ -183,16 +186,19 @@ type line struct {
 	poke chan struct{}
 	key  pin.Fingerprint // that it shows
 
+	mounts *read.Mounts // that of the server
+
 	mu    sync.Mutex   // guards all below
 	conf  conf.Agent   // what is read here
 	link  *link.Client // nil: it rests
 	rests string       // why it does, or did before this link
 	shown agent.Shown
+	seen  []read.Seen // the drives, in the last round
 }
 
 func (s *server) begin(w far.Way, c conf.Agent) *line {
 	ctx, stop := context.WithCancel(context.Background())
-	l := &line{stop: stop, poke: s.poke, key: w.Key.Fingerprint(), conf: c}
+	l := &line{stop: stop, poke: s.poke, key: w.Key.Fingerprint(), mounts: &s.mounts, conf: c}
 	o, say := s.o, s.o.Say
 	l.all.Go(func() { l.report(ctx, w, o) })
 	l.all.Go(func() { w.Stand(ctx, say) })
@@ -207,7 +213,7 @@ func (l *line) report(ctx context.Context, w far.Way, o Serving) {
 		// As in Run, the link outlives the agent.
 		k := link.Start(context.Background(), w.Report(yield), wire.Hello{Proto: wire.Proto, Version: Version, Machine: w.Machine})
 		l.set(k, why)
-		err := agent.Run(ctx, agent.Options{Link: k, Open: opener(l.reads), Log: o.Say, Show: l.show})
+		err := agent.Run(ctx, agent.Options{Link: k, Open: l.opener(), Log: o.Say, Show: l.show})
 		k.Close()
 		if ctx.Err() != nil || err == nil {
 			return
@@ -232,6 +238,10 @@ func (l *line) stays(path string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.link != nil && l.link.State().Up
+}
+
+func (l *line) opener() func(wire.Watched) (read.Reader, error) {
+	return opener(l.reads, l.saw, l.mounts)
 }
 
 func (l *line) reads() conf.Agent {
@@ -260,6 +270,17 @@ func (l *line) show(a agent.Shown) {
 	l.new()
 }
 
+// saw takes what a round has found of the drives.
+func (l *line) saw(list []read.Seen) {
+	l.mu.Lock()
+	news := !reflect.DeepEqual(plain(stored(list)), plain(stored(l.seen)))
+	l.seen = list
+	l.mu.Unlock()
+	if news {
+		l.new()
+	}
+}
+
 func (l *line) new() {
 	select {
 	case l.poke <- struct{}{}:
@@ -285,6 +306,11 @@ func (s *server) tell(ctx context.Context) {
 	if s.line != nil {
 		rep, conn, used = s.line.into(&n)
 	}
+	seen := s.drives
+	if rep != nil {
+		seen = s.line.drives()
+	}
+	n.Drives = stored(seen)
 	n.Why = view.Clean(n.Why, mostText)
 
 	if n.State != s.state || conn != s.conn {
@@ -308,7 +334,10 @@ func (s *server) tell(ctx context.Context) {
 		s.level(&n, rep)
 	} else {
 		s.measure(ctx, &n)
+		seen = s.drives
+		n.Drives = stored(seen)
 	}
+	s.miss(seen)
 	n.At = time.Now()
 	if err := n.write(s.o.Files.Status); err == nil {
 		s.last, s.wrote, s.fails = n, now, 0
@@ -321,8 +350,41 @@ func (s *server) tell(ctx context.Context) {
 func sameNews(a, b Status) bool {
 	for _, s := range []*Status{&a, &b} {
 		s.At, s.Ping, s.Total, s.Used, s.Disk, s.Docker = time.Time{}, 0, nil, nil, nil, nil
+		s.Drives = plain(s.Drives)
 	}
 	return reflect.DeepEqual(a, b)
+}
+
+// stored is the form of the status.
+func stored(seen []read.Seen) (list []Drive) {
+	for _, d := range seen {
+		list = append(list, Drive{Drive: agent.Said(d), Folder: d.Folder, Why: view.Clean(d.Gone, mostText)})
+	}
+	return list
+}
+
+// plain is a copy without the numbers.
+func plain(list []Drive) []Drive {
+	list = slices.Clone(list)
+	for i := range list {
+		list[i].Size, list[i].Free = 0, nil
+	}
+	return list
+}
+
+// miss says in the log of this computer why a drive is not there. The controller only hears that it is not.
+func (s *server) miss(seen []read.Seen) {
+	now := map[string]string{}
+	for _, d := range seen {
+		now[d.Name] = d.Gone
+		switch before := s.gones[d.Name]; {
+		case d.Gone != "" && d.Gone != before:
+			s.o.Say(fmt.Sprintf("the drive %s is not there: %s", d.Name, d.Gone))
+		case d.Gone == "" && before != "":
+			s.o.Say(fmt.Sprintf("the drive %s is there again", d.Name))
+		}
+	}
+	s.gones = now
 }
 
 // first is the state of an agent whose connection is new. CPU needs two rounds, so its first report takes some seconds.
@@ -358,6 +420,12 @@ func (l *line) into(n *Status) (rep *wire.Report, conn, used time.Time) {
 	return a.Report, st.Since, a.Used
 }
 
+func (l *line) drives() []read.Seen {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.seen
+}
+
 // level takes the numbers of this computer itself from a report.
 func (s *server) level(n *Status, rep *wire.Report) {
 	for _, r := range rep.Readings {
@@ -377,12 +445,13 @@ func (n *Status) numbers(total, used view.Level, disk int64, docker bool) {
 // measure takes them itself, while no agent reads this computer for a controller. The first time says nothing: CPU needs two rounds.
 func (s *server) measure(ctx context.Context, n *Status) {
 	if s.reader == nil {
-		r, err := read.Here(read.Options{Disk: s.o.Home})
+		r, err := read.Here(options(func() conf.Agent { return s.conf.Reads(s.o.Home) }, func(list []read.Seen) { s.drives = list }, &s.mounts))
 		if err != nil {
 			return
 		}
 		s.reader = r
 	}
+	s.drives = nil
 	ctx, stop := context.WithTimeout(ctx, readMost)
 	defer stop()
 	if r, err := s.reader.Read(ctx, false); err == nil {

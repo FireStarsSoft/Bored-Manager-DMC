@@ -1,6 +1,7 @@
 package agentcli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -119,6 +120,7 @@ func status(p *program, args []string) int {
 		}
 		p.say("%s. The agent goes on trying.", text)
 	}
+	p.drives(s.Drives)
 	if len(s.Skipped) > 0 {
 		p.say("Not used in %s: %s", files.Config, strings.Join(s.Skipped, "; "))
 	}
@@ -126,6 +128,20 @@ func status(p *program, args []string) int {
 		p.say("The file is wrong, and the one before counts: %s", s.Wrong)
 	}
 	return codeOK
+}
+
+// drives prints those for jobs.
+func (p *program) drives(list []host.Drive) {
+	for i, d := range list {
+		text := "not there: " + cmp.Or(d.Why, d.Folder)
+		if !d.Gone && d.Free != nil {
+			text = fmt.Sprintf("%d of %d GiB free", *d.Free>>30, d.Size>>30)
+		}
+		if i == 0 {
+			p.say("Drives for jobs, the preferred ones first:")
+		}
+		p.say("  %-16s %-16s %s", d.Name, view.DriveKind(d.Kind), text)
+	}
 }
 
 func ping(us int64) string {

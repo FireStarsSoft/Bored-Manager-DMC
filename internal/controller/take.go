@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/board"
+	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
 	"github.com/FireStarsSoft/DevMachinesController/internal/sched"
 	"github.com/FireStarsSoft/DevMachinesController/internal/view"
 	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
@@ -254,9 +255,41 @@ func seen(n *board.Now, r wire.Report) {
 	}
 	// Whichever agent spoke last, the list looks the same.
 	slices.SortStableFunc(n.Live.Strays, func(a, b view.Stray) int { return cmp.Compare(at(a), at(b)) })
+	// The last list of a machine that cannot be read would say of drives that are gone that they are there. Its reason names them.
+	for _, t := range r.Troubles {
+		delete(n.Live.Drives, t.Machine)
+	}
+	for _, in := range r.Readings {
+		if list := knownDrives(in.Drives); list != nil {
+			n.Live.Drives[in.Machine] = list
+		} else {
+			delete(n.Live.Drives, in.Machine)
+		}
+	}
+}
+
+// knownDrives takes from an agent what it says of its drives. As its computer they are only shown, so a list that makes no sense refuses
+// nothing. But it is left out whole: without one of its drives it would say that this one does not exist.
+func knownDrives(said []view.Drive) (list []view.Drive) {
+	if len(said) > conf.MostDrives {
+		return nil
+	}
+	for _, d := range said {
+		if key, _ := conf.WrongDrive(d.Name, d.Kind); key != "" || slices.ContainsFunc(list, func(o view.Drive) bool { return o.Name == d.Name }) {
+			return nil
+		}
+		switch {
+		case d.Gone:
+			d.Size, d.Free = 0, nil
+		case d.Size <= 0 || d.Free == nil || *d.Free < 0:
+			return nil
+		}
+		list = append(list, d)
+	}
+	return list
 }
 
 // copied returns a Live whose lists can be changed.
 func copied(l *board.Live) *board.Live {
-	return &board.Live{Agents: maps.Clone(l.Agents), Parts: maps.Clone(l.Parts), Strays: slices.Clone(l.Strays)}
+	return &board.Live{Agents: maps.Clone(l.Agents), Parts: maps.Clone(l.Parts), Strays: slices.Clone(l.Strays), Drives: maps.Clone(l.Drives)}
 }

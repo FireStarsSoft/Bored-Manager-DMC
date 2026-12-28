@@ -321,8 +321,10 @@ type (
 		Docker  string     `json:"docker,omitempty"` // identity of its Docker; never for a machine of the kind windows: it is that of WSL
 		Total   view.Level `json:"total"`
 		Used    view.Level `json:"used"`
-		Disk    int64      `json:"disk_free_bytes"`
+		Disk    int64      `json:"disk_free_bytes"` // with Drives: of the one with the most free space
 		TempC   float64    `json:"temp_c,omitempty"`
+		// Drives are those for jobs, the preferred ones first. Where they are on the computer is not said. Absent: an agent that has only Disk.
+		Drives []view.Drive `json:"drives,omitempty"`
 	}
 
 	Trouble struct {

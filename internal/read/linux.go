@@ -18,6 +18,7 @@ type linux struct {
 	o      Options
 	root   string // before each path; "" for the real one
 	disk   disk
+	drives *drives // nil: there is only disk
 	now    func() time.Time
 	docker *docker
 	meter  meter
@@ -45,7 +46,7 @@ func (l *linux) round(ctx context.Context) (Round, error) {
 	if err != nil {
 		return Round{}, err
 	}
-	if k.disk, err = l.disk.look(ctx); err != nil {
+	if err = k.room(ctx, &l.disk, l.drives); err != nil {
 		return Round{}, err
 	}
 	if l.o.Temp {

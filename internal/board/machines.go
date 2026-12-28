@@ -24,7 +24,7 @@ func machines(n *Now) []view.Machine {
 			v.Closed = &b
 		}
 		if !m.Read.IsZero() { // then 0 is a disk without a free byte. The size alone also comes from before a restart
-			v.Disk = &m.FreeDisk
+			v.Disk, v.Drives = &m.FreeDisk, n.Live.Drives[m.Name]
 		}
 		a, connected := n.Live.Agents[outermost(n, m.Name)]
 		v.Lost = !connected || n.Made.Sub(a.At) > n.Conf.Sched.Times.Stale

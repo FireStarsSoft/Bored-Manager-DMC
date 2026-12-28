@@ -114,7 +114,8 @@ type Link struct {
 // Agent is what only dmc agent needs. It has a way of its own, because its key gives another role than that of the commands. What
 // becomes part of a command or a path on this computer stands here and never comes from the controller.
 type Agent struct {
-	Link   Link   // Program as for the commands when it is not given
-	Disk   string // path on the file system that is looked at; "/" or "C:\" when it is not given
-	Distro string // Windows: the distribution of WSL that is read; "docker-desktop" when it is not given
+	Link   Link    // Program as for the commands when it is not given
+	Disk   string  // path on the file system that is looked at; "/" or "C:\" when it is not given
+	Distro string  // Windows: the distribution of WSL that is read; "docker-desktop" when it is not given
+	Drives []Drive // only from [OwnAgent.Reads]; then they are measured in place of Disk
 }

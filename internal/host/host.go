@@ -38,14 +38,14 @@ func Run(ctx context.Context, machine string, c conf.Agent, d link.Dialer, say f
 	// The link outlives ctx, so that the agent ends first and nothing speaks into a closed connection.
 	l := link.Start(context.Background(), d, wire.Hello{Proto: wire.Proto, Version: Version, Machine: machine})
 	defer l.Close()
-	return agent.Run(ctx, agent.Options{Link: l, Open: opener(func() conf.Agent { return c }), Log: say})
+	return agent.Run(ctx, agent.Options{Link: l, Open: opener(func() conf.Agent { return c }, nil, nil), Log: say})
 }
 
-// opener starts the reader of a machine. Which distribution and which disk stands in the configuration of this computer. now gives that; only
-// the distribution may change while a reader works.
-func opener(now func() conf.Agent) func(wire.Watched) (read.Reader, error) {
+// opener starts the reader of a machine. Which distribution and which disk stands in the configuration of this computer. now gives that; the
+// distribution and the drives may change while a reader works. saw hears what is found of the drives,
+// and mounts outlives the reader.
+func opener(now func() conf.Agent, saw func([]read.Seen), mounts *read.Mounts) func(wire.Watched) (read.Reader, error) {
 	return func(w wire.Watched) (read.Reader, error) {
-		c := now()
 		switch {
 		case w.Kind == view.KindWSL && runtime.GOOS == "windows":
 			// The disk of the configuration is a path of Windows. Without one the reader looks where Docker keeps its data.
@@ -53,10 +53,26 @@ func opener(now func() conf.Agent) func(wire.Watched) (read.Reader, error) {
 				return read.WSL(read.Options{Distro: distro})
 			})
 		case w.Kind == runtime.GOOS: // the words are those of Go
-			return read.Here(read.Options{Disk: c.Disk, Temp: w.Temp})
+			o := options(now, saw, mounts)
+			o.Temp = w.Temp
+			return read.Here(o)
 		}
 		return nil, fmt.Errorf("%s is configured as %s, but its agent runs on %s", w.Name, w.Kind, runtime.GOOS)
 	}
+}
+
+// options say what is read of this computer itself: its drives when the configuration has them, else its one disk.
+func options(now func() conf.Agent, saw func([]read.Seen), mounts *read.Mounts) read.Options {
+	c := now()
+	if c.Drives == nil { // an empty list is one of which nothing can be used
+		return read.Options{Disk: c.Disk}
+	}
+	return read.Options{Saw: saw, Mounts: mounts, Drives: func() (list []read.Drive) {
+		for _, d := range now().Drives {
+			list = append(list, read.Drive(d))
+		}
+		return list
+	}}
 }
 
 // follower is a reader of the distribution that now names, also when that becomes another one.

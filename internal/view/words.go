@@ -17,6 +17,19 @@ func Result(cause string, started bool, exit *int64) string {
 	return ResultFailed
 }
 
+// DriveKind writes the kind of a drive for people.
+func DriveKind(kind string) string {
+	switch kind {
+	case DriveNVMe:
+		return "NVMe"
+	case DriveSSD:
+		return "SSD"
+	case DriveHDD:
+		return "HDD"
+	}
+	return "kind not known"
+}
+
 // Ago writes how long something lasts or how long ago it was, never more than it was: 8 s, 14 min, 2 h 05.
 func Ago(d time.Duration) string {
 	d = max(d, 0)

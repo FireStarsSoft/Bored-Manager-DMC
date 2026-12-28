@@ -1,6 +1,9 @@
 package wire
 
 import (
+	"bytes"
+	"encoding/json"
+	"reflect"
 	"testing"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/golden"
@@ -46,4 +49,63 @@ func TestTheLanguageStays(t *testing.T) {
 		}
 	}
 	golden.Full(t, all...)
+}
+
+// A controller of 0.2.0 reads a report with these types: they are those of that version, and stay as they are. It uses all that it knows and
+// skips the drives. This shows that the field is no other one's and that a line with it is read as before; it does not run the old program.
+func TestAReportForAnOldController(t *testing.T) {
+	type level struct {
+		CPU    int64 `json:"cpu_milli"`
+		Mem    int64 `json:"mem_bytes"`
+		Commit int64 `json:"commit_bytes,omitempty"`
+	}
+	type reading struct {
+		Machine string  `json:"machine"`
+		Boot    string  `json:"boot"`
+		Docker  string  `json:"docker,omitempty"`
+		Total   level   `json:"total"`
+		Used    level   `json:"used"`
+		Disk    int64   `json:"disk_free_bytes"`
+		TempC   float64 `json:"temp_c,omitempty"`
+	}
+	type report struct {
+		Computer *struct {
+			Host      string   `json:"host,omitempty"`
+			Addresses []string `json:"addresses"`
+		} `json:"computer,omitempty"`
+		Ping     int64     `json:"ping_us,omitempty"`
+		Readings []reading `json:"readings"`
+		Troubles []struct {
+			Machine string `json:"machine"`
+			Reason  string `json:"reason"`
+		} `json:"troubles,omitempty"`
+		NotRunning []string          `json:"not_running,omitempty"`
+		Works      []json.RawMessage `json:"works"`
+		Strays     []json.RawMessage `json:"strays"`
+	}
+	free := int64(590 << 30)
+	r := Report{Ping: 630, Works: []Work{}, Strays: []view.Stray{}, Computer: &Computer{Host: "win-2", Addresses: []string{"192.0.2.12"}},
+		Readings: []Reading{{Machine: "win-2", Boot: "b", Total: view.Level{CPU: 16000, Mem: 64 << 30, Commit: 1}, Used: view.Level{CPU: 5, Mem: 7}, Disk: free, TempC: 50}}}
+	old := func() (got report) {
+		t.Helper()
+		var line bytes.Buffer
+		if err := Write(&line, KindReport, 14, r); err != nil {
+			t.Fatal(err)
+		}
+		l, err := NewReader(&line, MostReport).Next()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(l.Body, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	without := old()
+	for range 8 { // two each: as many as an agent says
+		r.Readings[0].Drives = append(r.Readings[0].Drives, view.Drive{Name: "d", Kind: view.DriveNVMe, Size: 930 << 30, Free: &free}, view.Drive{Name: "e", Gone: true})
+	}
+	if with := old(); !reflect.DeepEqual(with, without) || with.Readings[0].Disk != free || with.Readings[0].Total.CPU != 16000 {
+		t.Errorf("with drives %+v\nwithout %+v", with, without)
+	}
 }

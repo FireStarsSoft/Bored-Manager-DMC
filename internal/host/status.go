@@ -44,13 +44,21 @@ type Status struct {
 
 	Total  *view.Level `json:"total,omitempty"` // of this computer itself, without the machines inside it; absent: not measured yet
 	Used   *view.Level `json:"used,omitempty"`
-	Disk   *int64      `json:"disk_free_bytes,omitempty"`
-	Docker *bool       `json:"docker,omitempty"` // it answers; only on Linux
+	Disk   *int64      `json:"disk_free_bytes,omitempty"` // of the drive with the most
+	Drives []Drive     `json:"drives,omitempty"`          // for jobs, the preferred ones first; absent: not looked at yet
+	Docker *bool       `json:"docker,omitempty"`          // it answers; only on Linux
 
 	Jobs []Job `json:"jobs"` // that have a seat here, as the controller has said last
 
 	Skipped []string `json:"skipped,omitempty"`    // in agent.toml, see conf.OwnAgent
 	Wrong   string   `json:"wrong_file,omitempty"` // agent.toml cannot be used as it is: the one before counts, if there was one
+}
+
+// Drive is one for jobs. The file is for this computer only, so it says where the drive is.
+type Drive struct {
+	view.Drive
+	Folder string `json:"folder"`
+	Why    string `json:"why,omitempty"` // it is gone, and what to do
 }
 
 // Job is one that has a seat on this computer or on a machine inside it.

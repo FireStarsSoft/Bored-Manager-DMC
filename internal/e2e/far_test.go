@@ -330,15 +330,15 @@ func testOwnAgent(t *testing.T, on func(*desk) *computer) {
 			t.Fatal(err)
 		}
 	}
-	newer := string(file) + "job_suspend_after = \"30m\"\n\n[[drive]]\nname = \"d\"\n"
+	newer := string(file) + "job_suspend_after = \"30m\"\n\n[[later]]\nname = \"d\"\n"
 	write(newer)
 	d.until("the agent names the keys", func() string {
-		if s := c.status(); !slices.Equal(s.Skipped, []string{"job_suspend_after", "drive"}) {
+		if s := c.status(); !slices.Equal(s.Skipped, []string{"job_suspend_after", "later"}) {
 			return fmt.Sprintf("%+v", s)
 		}
 		return ""
 	})
-	if out, _, _ := c.types("", "status"); !strings.Contains(out, "Not used in "+c.file("agent.toml")+": job_suspend_after; drive") {
+	if out, _, _ := c.types("", "status"); !strings.Contains(out, "Not used in "+c.file("agent.toml")+": job_suspend_after; later") {
 		t.Errorf("status: %s", out)
 	}
 	if out, errs, code := c.types(line+"y\n", "connect"); code != 2 || !strings.Contains(errs, "unknown key") || strings.Contains(out, "code") {
@@ -836,4 +836,117 @@ func TestConnectWithANewKeyWhileTheAgentRuns(t *testing.T) {
 		return ""
 	})
 	d.again()
+}
+
+// Two folders stand for two drives. The machine is open while one of them is there, and whatever happens to them, the connection stays.
+func TestTheDrivesOfAComputer(t *testing.T) {
+	t.Parallel()
+	d := newDesk(t)
+	d.patient()
+	c := d.computer("new")
+	w := d.knows(c.key())
+	d.controller()
+	d.standDoor(w)
+	folder := func(name string) string { return filepath.Join(c.dir, "home", "drive-"+name) }
+	there := func(name string, yes bool) {
+		t.Helper()
+		var err error
+		if yes {
+			err = os.Mkdir(folder(name), 0o700)
+		} else {
+			err = os.Remove(folder(name))
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	own := conf.OwnAgent{Machine: "linux-1", Address: w.address, Door: []pin.Fingerprint{w.door}, Drives: []conf.Drive{{Name: "one", Folder: folder("one"), Kind: "nvme"}, {Name: "two", Folder: folder("two")}}}
+	save := func() {
+		t.Helper()
+		if err := own.Save(c.file("agent.toml")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	there("one", true)
+	there("two", true)
+	save()
+	c.begin("run")
+	since := c.is(host.Up).Since
+
+	// shows waits until dmc and the agent itself both say so. closed: a part of why the machine is.
+	// Then dmc lists no drives: the reason names them.
+	shows := func(what, want, closed string) {
+		t.Helper()
+		d.until(what, func() string {
+			m, s := d.queue().Machines[0], c.status()
+			seen, own := "", ""
+			for _, e := range m.Drives {
+				if seen += e.Name; e.Gone {
+					seen += "-"
+				}
+				seen += " "
+			}
+			for _, e := range s.Drives {
+				if own += e.Name; e.Gone {
+					own += "-"
+				}
+				own += " "
+			}
+			switch {
+			case closed == "" && (!m.Open || seen != want), closed != "" && (m.Open || seen != "" || !strings.Contains(m.Closed.Why, closed)), own != want:
+				return fmt.Sprintf("want %s; dmc says %+v, %+v; the agent %+v", want, m, m.Closed, s)
+			}
+			return ""
+		})
+		if s := c.status(); s.State != host.Up || !s.Since.Equal(since) {
+			t.Errorf("%s: the connection was cut: %+v", what, s)
+		}
+	}
+	shows("both are there", "one two ", "")
+	m := d.queue().Machines[0]
+	for i, e := range m.Drives {
+		if e.Size <= 0 || e.Free == nil || *e.Free > *m.Disk || i == 0 && e.Kind != "nvme" {
+			t.Errorf("%+v, and %d on the machine", e, *m.Disk)
+		}
+	}
+	out, _, code := d.run("machines", "--json")
+	if code != 0 || !strings.Contains(out, `"drives":[{"name":"one","kind":"nvme","size_bytes":`) || strings.Contains(out, "drive-one") {
+		t.Errorf("dmc machines --json: code %d, %s", code, out)
+	}
+
+	there("two", false)
+	shows("one is gone", "one two- ", "")
+	d.do("machines", 0, "Total (GiB)", "one    NVMe", "not there")
+	if out, _, code := c.types("", "status"); code != 0 || !strings.Contains(out, "\nDrives for jobs, the preferred ones first:\n  one ") || !strings.Contains(out, "not there: the folder "+folder("two")+" cannot be opened: ") || !strings.Contains(out, "make the folder again\n") {
+		t.Errorf("status: code %d, %s", code, out)
+	}
+	there("one", false)
+	shows("both are gone", "one- two- ", "none of its drives for jobs is there: one, two")
+	if out, _, _ := d.run("machines", "--json"); strings.Contains(out, "drive-one") || strings.Contains(out, `"drives"`) {
+		t.Errorf("the controller knows the folder: %s", out)
+	}
+	there("two", true)
+	shows("one is back", "one- two ", "")
+	if _, err := os.Stat(folder("one")); err == nil {
+		t.Error("the agent has made a folder")
+	}
+
+	there("three", true)
+	own.Drives = append(own.Drives, conf.Drive{Name: "three", Folder: folder("three")})
+	save()
+	shows("one more", "one- two three ", "")
+	own.Drives = own.Drives[1:]
+	save()
+	shows("one less", "two three ", "")
+
+	good := own.Drives
+	own.Drives = []conf.Drive{{Name: "two", Folder: folder("two"), Kind: "tape"}}
+	save()
+	shows("no entry can be used", "", "none of the drives in agent.toml can be used")
+	if out, _, code := c.types("", "status"); code != 0 || !strings.Contains(out, `number 1: kind: "tape" is not known`) {
+		t.Errorf("status: code %d, %s", code, out)
+	}
+	own.Drives = good
+	save()
+	shows("the entries are right again", "two three ", "")
 }

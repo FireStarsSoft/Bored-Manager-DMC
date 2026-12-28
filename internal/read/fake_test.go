@@ -190,3 +190,10 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func container(id, state, names, labels string) string {
 	return fmt.Sprintf(`{"Id":%q,"State":%q,"Names":[%s],"Labels":{%s}}`, id, state, names, labels)
 }
+
+func mkdir(t *testing.T, path string) {
+	t.Helper()
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+}

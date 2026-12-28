@@ -18,6 +18,27 @@ type disk struct {
 	out  chan space // nil: no question is open
 }
 
+// newDrives returns nil when there is only one disk to look at.
+func newDrives(o Options, look func(Drive) (spot, error), kind func(spot) string) *drives {
+	if o.Drives == nil {
+		return nil
+	}
+	if o.Mounts == nil {
+		o.Mounts = &Mounts{}
+	}
+	return &drives{list: o.Drives, saw: o.Saw, look: look, kind: kind, now: time.Now, mounts: o.Mounts}
+}
+
+// room fills in the free space: that of the drives, when there is a list of them.
+func (k *kernel) room(ctx context.Context, one *disk, list *drives) (err error) {
+	if list != nil {
+		k.disk, k.drives, err = list.measure(ctx)
+	} else {
+		k.disk, err = one.look(ctx)
+	}
+	return err
+}
+
 type space struct {
 	free int64
 	err  error

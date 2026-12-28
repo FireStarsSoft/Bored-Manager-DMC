@@ -17,7 +17,7 @@ import (
 )
 
 func TestTheReaderHasToFitTheSystem(t *testing.T) {
-	open := opener(func() conf.Agent { return conf.Agent{Distro: "docker-desktop"} })
+	open := opener(func() conf.Agent { return conf.Agent{Distro: "docker-desktop"} }, nil, nil)
 	r, err := open(wire.Watched{Name: "here", Kind: runtime.GOOS})
 	if err != nil {
 		t.Fatal(err)
@@ -34,6 +34,23 @@ func TestTheReaderHasToFitTheSystem(t *testing.T) {
 		if _, err := open(wire.Watched{Name: "wsl", Kind: view.KindWSL}); err == nil {
 			t.Error("WSL is measured from Windows only")
 		}
+	}
+}
+
+// An agent through SSH has one disk and says no list. An empty list is not the same as none.
+func TestWhatIsReadOfThisComputer(t *testing.T) {
+	c := conf.Agent{Disk: "/data"}
+	if o := options(func() conf.Agent { return c }, func([]read.Seen) {}, &read.Mounts{}); o.Drives != nil || o.Saw != nil || o.Disk != "/data" {
+		t.Errorf("one disk: %+v", o)
+	}
+	c = conf.Agent{Drives: []conf.Drive{}}
+	o := options(func() conf.Agent { return c }, nil, nil)
+	if o.Drives == nil || len(o.Drives()) != 0 {
+		t.Fatalf("entries that cannot be used: %+v", o)
+	}
+	c.Drives = append(c.Drives, conf.Drive{Name: "d", Folder: "/d", Kind: "ssd", Home: true})
+	if list := o.Drives(); len(list) != 1 || list[0] != (read.Drive{Name: "d", Folder: "/d", Kind: "ssd", Home: true}) {
+		t.Errorf("one more: %+v", list)
 	}
 }
 

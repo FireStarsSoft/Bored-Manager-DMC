@@ -195,8 +195,9 @@ func TestWhatAMachineSays(t *testing.T) {
 func TestNoDiskBeforeAReading(t *testing.T) {
 	d := opened(t)
 	d.restart(morning.Add(time.Minute))
+	d.Live.Drives = map[string][]view.Drive{"linux-1": {{Name: "home", Gone: true}}}
 	m := d.build(past{}, wire.Read{What: "machines"}).Machines[2]
-	if m.Total.CPU == 0 || !m.Read.IsZero() || m.Disk != nil {
+	if m.Total.CPU == 0 || !m.Read.IsZero() || m.Disk != nil || m.Drives != nil {
 		t.Errorf("nothing was read: %+v", m)
 	}
 	d.rounds(d.Made)
