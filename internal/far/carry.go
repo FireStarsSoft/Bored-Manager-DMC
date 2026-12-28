@@ -25,6 +25,9 @@ const (
 // Carrier brings connections of the owner to the ssh server for jobs on this computer. The door calls, and says neither where to nor whose
 // connection it is.
 type Carrier struct {
+	// Meter is for the other thing that the door calls for, see [Meter]. nil: this agent does not know that.
+	Meter *Meter
+
 	port func() int
 	news func()
 

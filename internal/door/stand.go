@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/pin"
@@ -83,6 +84,13 @@ func (d *Door) listenTo(t *tls.Conn, who pin.Fingerprint, machine string, rest [
 				no.lacks = LacksSSH
 			case wire.NoPlace:
 				no.lacks = LacksPlace
+			case wire.NoSpeed:
+				no.lacks = LacksSpeed
+			case wire.NoMore:
+				no.lacks = LacksTime
+			}
+			if strings.HasPrefix(line.No, wire.NoIdea) {
+				no = arrival{why: "the agent there is too old. " + no.why, lacks: LacksAgent}
 			}
 			d.decline(who, line.Token, no)
 		}

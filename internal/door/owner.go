@@ -9,17 +9,20 @@ import (
 	"time"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/pin"
+	"github.com/FireStarsSoft/DevMachinesController/internal/speed"
 )
 
 // SocketName is the socket for the owner, in the folder of the socket of the controller. Only the user of the door can open it, so whoever
 // comes in there is the owner.
 //
 // He sends one line, an [Ask], and gets one, an [Answer]. Each is a JSON object; a field that is not known is skipped. Then the door ends
-// the connection, except after a carry that is OK: from there on it only copies.
+// the connection, except after a carry that is OK: from there on it only copies. To speed there are two answers: OK when it begins, and the
+// last one some 20 seconds later. When the owner ends the connection before that, the measurement ends too.
 //
 //	{"want":"code","machine":"win-2"}    {"ok":true,"code":"dmc-join-1...","left_s":900}
 //	{"want":"who"}                       {"ok":true,"machines":[{"machine":"win-2","since":"...","reports":1,"stands":true,"carries":0}]}
 //	{"want":"carry","machine":"win-2"}   {"ok":true}, or {"ok":false,"why":"...","lacks":"agent"}
+//	{"want":"speed","machine":"win-2"}   {"ok":true}, then {"ok":true,"speed":{...}}; in place of each a no, as to carry
 //	{"want":"remove","machine":"win-2"}  {"ok":true}
 const SocketName = "door.sock"
 
@@ -27,6 +30,7 @@ const SocketName = "door.sock"
 type Ask struct {
 	Want    string `json:"want"`
 	Machine string `json:"machine,omitempty"`
+	Busy    bool   `json:"busy,omitempty"` // to speed: a job has a seat there, so the answer is no. The door says why, unless there is a better reason
 }
 
 // What the owner may want.
@@ -34,6 +38,7 @@ const (
 	AskCode   = "code"   // a new join code for this machine. It ends the one before, whatever machine that was for
 	AskWho    = "who"    // all machines that have joined
 	AskCarry  = "carry"  // a connection through the agent of this machine to the ssh server beside it
+	AskSpeed  = "speed"  // measure the way between the door and the agent of this machine
 	AskRemove = "remove" // forget the key of this machine and its code, and cut all that it has open. It may have none
 )
 
@@ -41,10 +46,12 @@ const (
 type Answer struct {
 	OK       bool      `json:"ok"`
 	Why      string    `json:"why,omitempty"`   // may have words of an agent in it: not fit for a terminal, see view.Clean
-	Lacks    string    `json:"lacks,omitempty"` // to carry: which part is missing, when that is known
+	Lacks    string    `json:"lacks,omitempty"` // to carry and speed: which part is missing, when that is known
 	Code     string    `json:"code,omitempty"`
 	LeftS    int64     `json:"left_s,omitempty"` // seconds for which the code is good
 	Machines []Machine `json:"machines,omitempty"`
+
+	Speed *speed.Result `json:"speed,omitempty"`
 }
 
 // What can be missing on the way to a machine.
@@ -54,6 +61,8 @@ const (
 	LacksAgent   = "agent"   // it does not wait at the door, or does not come
 	LacksSSH     = "ssh"     // its agent has no port for it
 	LacksPlace   = "place"   // there are as many connections as may be. When one ends, there is room
+	LacksSpeed   = "speed"   // its agent.toml does not let the speed be measured
+	LacksTime    = "time"    // the speed cannot be measured now, but later
 )
 
 // Machine is one that has joined, and what it does here now.
@@ -88,7 +97,7 @@ func (d *Door) hear(g *guest) {
 		g.refuse(g.conn, "the line is not what the door expects")
 		return
 	}
-	needs := ask.Want == AskCode || ask.Want == AskCarry || ask.Want == AskRemove
+	needs := ask.Want == AskCode || ask.Want == AskCarry || ask.Want == AskSpeed || ask.Want == AskRemove
 	switch {
 	case needs && ask.Machine == "":
 		g.refuse(g.conn, ask.Want+" needs the name of a machine")
@@ -102,6 +111,8 @@ func (d *Door) hear(g *guest) {
 		g.finish(g.conn, Answer{OK: true, Machines: d.who()})
 	case ask.Want == AskCarry:
 		d.call(g, ask.Machine, rest)
+	case ask.Want == AskSpeed:
+		d.speed(g, ask)
 	case ask.Want == AskRemove:
 		if err := d.remove(ask.Machine); err != nil {
 			g.refuse(g.conn, "the door could not write that down, so "+ask.Machine+" keeps its key: "+err.Error())
@@ -109,7 +120,7 @@ func (d *Door) hear(g *guest) {
 			g.finish(g.conn, Answer{OK: true})
 		}
 	default:
-		g.refuse(g.conn, fmt.Sprintf("this door does not know what %.20q is. It knows %q, %q, %q and %q", ask.Want, AskCode, AskWho, AskCarry, AskRemove))
+		g.refuse(g.conn, fmt.Sprintf("this door does not know what %.20q is. It knows %q, %q, %q, %q and %q", ask.Want, AskCode, AskWho, AskCarry, AskSpeed, AskRemove))
 	}
 }
 
@@ -131,7 +142,7 @@ func (d *Door) who() (out []Machine) {
 	for _, p := range d.pins.all() {
 		one := Machine{Machine: p.Machine, Since: p.Since, User: p.User}
 		if m := d.machines[p.Machine]; m != nil {
-			one.Reports, one.Stands, one.Carries = len(m.reports.in), len(m.stands.in) > 0, len(m.calls)
+			one.Reports, one.Stands, one.Carries = len(m.reports.in), len(m.stands.in) > 0, m.carries()
 		}
 		out = append(out, one)
 	}

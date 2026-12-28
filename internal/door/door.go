@@ -52,6 +52,7 @@ type Limits struct {
 	Pair       time.Duration // an agent that was called has to come
 	Carries    int           // connections of the owner to one machine
 	AllCarries int           // likewise, to all of them
+	Rest       time.Duration // after a measurement of the speed, until the next one of any machine
 
 	Again time.Duration // between two tries to listen
 	Log   time.Duration // at most one line about connections in this time
@@ -64,7 +65,7 @@ func DefaultLimits() Limits {
 		Reports: 2, SignIns: 6, Bytes: 512 << 10, Lines: 30,
 		Stuck: 20 * time.Second,
 		Code:  15 * time.Minute, Ping: 30 * time.Second, Silent: 90 * time.Second,
-		Pair: 10 * time.Second, Carries: 8, AllCarries: 32,
+		Pair: 10 * time.Second, Carries: 8, AllCarries: 32, Rest: time.Minute,
 		Again: 5 * time.Second, Log: time.Minute,
 	}
 }
@@ -86,6 +87,8 @@ type Door struct {
 	machines map[string]*traffic
 	code     *code // or nil
 	seen     tally
+	measures string    // the machine whose speed is measured now, or empty
+	measured time.Time // when the last measurement has ended
 }
 
 // guest is one connection from outside.

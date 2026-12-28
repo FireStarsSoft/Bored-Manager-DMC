@@ -158,7 +158,7 @@ func TestItSaysNoToACall(t *testing.T) {
 			t.Errorf("it came to the door %d times", got-1)
 		}
 	})
-	for do, want := range map[string]string{"speed": "cannot measure the speed yet", "dance": `does not know what "dance" is`} {
+	for do, want := range map[string]string{"speed": `does not know what "speed" is`, "dance": `does not know what "dance" is`} {
 		if got := declines(do); !strings.Contains(got, want) {
 			t.Errorf("%s: %s", do, got)
 		}

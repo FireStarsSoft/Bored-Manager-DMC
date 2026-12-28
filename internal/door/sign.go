@@ -68,13 +68,11 @@ func (d *Door) serve(ctx context.Context, g *guest) outcome {
 		return d.report(ctx, g, t, who, ask, rest)
 	case wire.WantStand:
 		return d.stand(g, t, who, ask, rest)
-	case wire.WantCarry:
+	case wire.WantCarry, wire.WantSpeed:
 		return d.carry(g, t, who, ask, rest)
-	case wire.WantSpeed:
-		return g.refuse(t, "this door cannot measure the speed yet")
 	}
-	return g.refuse(t, fmt.Sprintf("this door does not know what %.20q is. It knows %q, %q, %q, %q and %q",
-		ask.Want, wire.WantReport, wire.WantStand, wire.WantCarry, wire.WantCheck, wire.WantJoin))
+	return g.refuse(t, fmt.Sprintf("this door does not know what %.20q is. It knows %q, %q, %q, %q, %q and %q",
+		ask.Want, wire.WantReport, wire.WantStand, wire.WantCarry, wire.WantSpeed, wire.WantCheck, wire.WantJoin))
 }
 
 const unknownKey = "the door does not know this key. A new agent, and one whose key was taken away, needs a join code"

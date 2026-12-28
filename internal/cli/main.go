@@ -96,6 +96,7 @@ var commands = []command{
 	{"resume", "<machine>", "for the owner: end a pause", moreMachine, resume},
 	{"allow", "<machine>", "for the owner: let a project use the exclusive runners of a machine", moreMachine, allow},
 	{"drop", "<id>", "for the owner: remove a job that is stuck, whatever still runs", "", drop},
+	{"speedtest", "<machine>", "for the owner: measure the way between the door and a machine behind it", moreSpeed, speedtest},
 
 	{"connect", "<machine>", "be the way of ssh to a machine behind the door: its ProxyCommand", moreConnect, connect},
 

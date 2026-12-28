@@ -210,7 +210,7 @@ func TestWhatAStrangerMayAsk(t *testing.T) {
 		}
 		d.signIn(k, wantJoin(secret, "anna"))
 		d.signIn(k, `{"want":"test"}`+"\n").refused("does not know what")
-		d.signIn(k, `{"want":"speed","token":"x"}`+"\n").refused("speed")
+		d.signIn(k, `{"want":"speed","token":"x"}`+"\n").refused("nobody waits for this token")
 	})
 }
 
@@ -342,7 +342,8 @@ func TestWhatTheOwnerAsks(t *testing.T) {
 		for line, why := range map[string]string{
 			"nonsense\n":                     "not what the door expects",
 			"{}\n":                           `"code"`,
-			`{"want":"speed"}` + "\n":        `"speed"`,
+			`{"want":"speed"}` + "\n":        "machine",
+			`{"want":"test"}` + "\n":         `"speed"`,
 			`{"want":"code"}` + "\n":         "machine",
 			`{"want":"carry"}` + "\n":        "machine",
 			`{"want":"remove"}` + "\n":       "machine",

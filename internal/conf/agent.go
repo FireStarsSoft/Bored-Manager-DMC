@@ -28,7 +28,7 @@ import (
 //	joined  = "sha256:..."       # the hash of the join code that was used
 //
 //	distro           = "docker-desktop"  # Windows: the distribution of WSL that is read
-//	speed_gb_per_day = 10                # kept for a later version
+//	speed_gb_per_day = 10                # so much may be measured in a day, both ways together; 0: nothing. Absent: 10
 //	ssh_port         = 7422              # of the ssh server for jobs, on this computer only. Without it, it is only measured
 //
 //	job_suspend_after = "30m"    # a job that nobody is connected to is suspended after this; "never"

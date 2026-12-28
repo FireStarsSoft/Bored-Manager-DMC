@@ -37,6 +37,7 @@ func connect(cmd command, args []string, s streams) int {
 	if !ok {
 		return code
 	}
+	ask := door.Ask{Want: door.AskCarry, Machine: machine}
 	within := doorWithin
 	if *pass {
 		within = passWithin()
@@ -44,9 +45,9 @@ func connect(cmd command, args []string, s streams) int {
 	ctx, stop := context.WithTimeout(context.Background(), within)
 	defer stop()
 	if *pass {
-		return passOn(ctx, machine, *socket, s)
+		return passOn(ctx, ask, *socket, s)
 	}
-	conn, err := toDoor(ctx, machine, *socket)
+	conn, err := toDoor(ctx, cmd.name, ask, *socket)
 	if err != nil {
 		return s.fail(err)
 	}
@@ -57,28 +58,29 @@ func connect(cmd command, args []string, s streams) int {
 	return s.couple(conn, r)
 }
 
-// toDoor connects with the door, which is asked for the machine already.
-func toDoor(ctx context.Context, machine, socket string) (link.Half, error) {
+// toDoor connects with the door, which is asked already. name is the command that asks: with --pass it is the other side of itself, and
+// flags are what else it needs there.
+func toDoor(ctx context.Context, name string, ask door.Ask, socket string, flags ...string) (link.Half, error) {
 	if socket == "" {
 		c, err := conf.LoadClient()
 		switch {
 		case err != nil:
 			return nil, err
 		case len(c.Command.Connect) > 0:
-			return nil, errors.New("client.toml reaches the controller with a program of its own (connect), and that way does not lead to the door. Name the controller there with controller and program; or, on its own machine, use dmc connect --socket")
+			return nil, errors.New("client.toml reaches the controller with a program of its own (connect), and that way does not lead to the door. Name the controller there with controller and program; or, on its own machine, use dmc " + name + " --socket")
 		case c.Command.Controller != "local":
-			conn, err := beside(c.Command, machine, "connect", "--pass")
+			conn, err := beside(c.Command, ask.Machine, append([]string{name, "--pass"}, flags...)...)
 			if err != nil {
 				err = &failure{codeAway, err}
 			}
 			return conn, err
 		}
 	}
-	return askDoor(ctx, machine, socket)
+	return askDoor(ctx, ask, socket)
 }
 
 // askDoor asks the door on this machine.
-func askDoor(ctx context.Context, machine, socket string) (link.Half, error) {
+func askDoor(ctx context.Context, ask door.Ask, socket string) (link.Half, error) {
 	path, err := socketPath(socket)
 	if err != nil {
 		return nil, err
@@ -87,7 +89,7 @@ func askDoor(ctx context.Context, machine, socket string) (link.Half, error) {
 	if err != nil {
 		return nil, &failure{codeAway, err}
 	}
-	b, err := json.Marshal(door.Ask{Want: door.AskCarry, Machine: machine})
+	b, err := json.Marshal(ask)
 	if err == nil {
 		_, err = conn.Write(append(b, '\n'))
 	}
@@ -99,8 +101,8 @@ func askDoor(ctx context.Context, machine, socket string) (link.Half, error) {
 }
 
 // passOn is the part on the machine of the controller. The answer of the door goes to the other dmc, and so does the lack of a door.
-func passOn(ctx context.Context, machine, socket string, s streams) int {
-	conn, err := askDoor(ctx, machine, socket)
+func passOn(ctx context.Context, ask door.Ask, socket string, s streams) int {
+	conn, err := askDoor(ctx, ask, socket)
 	var r *bufio.Reader
 	var line []byte
 	if err == nil {
@@ -167,9 +169,9 @@ func throughDoor(ctx context.Context, conn link.Half) (r *bufio.Reader, err erro
 // lacks is the exit code for what is missing.
 func lacks(part string) int {
 	switch part {
-	case door.LacksMachine, door.LacksSSH:
+	case door.LacksMachine, door.LacksSSH, door.LacksSpeed:
 		return codeNever
-	case door.LacksPlace:
+	case door.LacksPlace, door.LacksTime:
 		return codeFull
 	}
 	return codeAway

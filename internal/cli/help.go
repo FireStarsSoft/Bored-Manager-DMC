@@ -32,7 +32,7 @@ After a restart, or in a new session: dmc mine --project shop
 Commands:
   jobs      run, lease, wait, release, cancel
   look      queue, machines, job, mine, history, screen, probe
-  owner     pause, resume, allow, drop
+  owner     pause, resume, allow, drop, speedtest
   services  controller, door, agent, gateway
   other     connect, help, version
 
@@ -108,6 +108,17 @@ do this. Exit code 0: the connection has ended; 3: no such machine, or no SSH
 for jobs there; 69: no door, no agent of that machine, or an SSH server that
 does not answer; 75: too many connections, try again later; 255 and 127: ssh
 did not get to the controller.
+`
+
+const moreSpeed = `It takes some 20 seconds, and at most 1 GB each way: first to the agent, then
+from it, over one encrypted TCP connection through the door. The first 2 seconds
+of each way are left out and the next 6 are counted, where the bytes arrive. A
+job over there would lose speed by it, and disturb it.
+speed_gb_per_day in agent.toml there says how much may be measured in a day.
+Exit code 3: no such machine at the door, such as one that comes over SSH, or it
+does not allow it; 69: no door, no agent of that machine, or it is too old; 75:
+not now: a job has a seat there (see --force), the door has measured within the
+last minute, or the machine has done enough for today.
 `
 
 const moreDoor = `It listens on one port, for agents that do not come over ssh. Each has a key of

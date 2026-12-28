@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/agent"
@@ -144,6 +145,7 @@ func (s *server) look() error {
 	}
 	if s.line != nil {
 		s.line.setConf(c.Reads(s.o.Home), sshPort(c))
+		s.line.perDay.Store(speedPerDay(c))
 		return nil
 	}
 	if s.free == nil {
@@ -211,6 +213,7 @@ type line struct {
 	pauses  *pauses       // that of the server
 	carrier *far.Carrier  // of connections to the ssh server for jobs
 	ask     chan struct{} // for it at once
+	perDay  atomic.Int64  // bytes that may be measured
 
 	mu    sync.Mutex   // guards all below
 	conf  conf.Agent   // what is read here
@@ -228,6 +231,8 @@ func (s *server) begin(w far.Way, c conf.Agent, ssh int) *line {
 	ctx, stop := context.WithCancel(context.Background())
 	l := &line{stop: stop, poke: s.poke, key: w.Key.Fingerprint(), mounts: &s.mounts, pauses: &s.pauses, ask: make(chan struct{}, 1), conf: c, ssh: ssh}
 	l.carrier = far.NewCarrier(l.port, l.new)
+	l.perDay.Store(speedPerDay(s.conf))
+	l.carrier.Meter = newMeter(s.o.Files, l.perDay.Load)
 	o := s.o
 	l.all.Go(func() { l.report(ctx, w, o) })
 	l.all.Go(func() { w.Stand(ctx, l.carrier, o.Say) })

@@ -2,7 +2,8 @@
 // until the door calls it. It opens every connection itself, so nothing on this computer has to listen.
 //
 // The door proves first who it is, and only then this side says anything. What the door says is read as that of somebody who may have been
-// captured: one short line, and a call has nothing in it that says where to go. It leads to the ssh server of this computer or nowhere.
+// captured: one short line, and a call has nothing in it that says where to go. It leads to the ssh server of this computer, to a measurement
+// of the way to the same door, or nowhere.
 package far
 
 import (

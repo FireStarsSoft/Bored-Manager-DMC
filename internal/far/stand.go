@@ -97,9 +97,12 @@ func (w Way) wait(ctx context.Context, c *conn, k *Carrier) error {
 				default: // it calls and does not take the answers
 				}
 			}
-			if line.Do == wire.DoCarry {
+			switch {
+			case line.Do == wire.DoCarry:
 				k.take(ctx, w, line.Token, no)
-			} else {
+			case line.Do == wire.DoSpeed && k.Meter != nil:
+				k.Meter.take(ctx, w, line, &k.all, no)
+			default:
 				no(declines(line.Do))
 			}
 		}
@@ -107,12 +110,7 @@ func (w Way) wait(ctx context.Context, c *conn, k *Carrier) error {
 }
 
 // declines is why this agent does not come. The owner reads it behind the name of the machine.
-func declines(do string) string {
-	if do == wire.WantSpeed {
-		return "this version of dmc-agent cannot measure the speed yet"
-	}
-	return fmt.Sprintf("this version of dmc-agent does not know what %.20q is", do)
-}
+func declines(do string) string { return fmt.Sprintf(wire.NoIdea+"does not know what %.20q is", do) }
 
 // speak sends the answers, and a ping now and then.
 func (w Way) speak(c *conn, answers <-chan wire.DoorLine, gone <-chan struct{}) {

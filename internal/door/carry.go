@@ -18,6 +18,7 @@ import (
 // a connection of its own.
 type call struct {
 	who   pin.Fingerprint // the agent that was called. The token is good only for it
+	do    string          // and for this, which is also what the agent then wants
 	token string
 	came  chan arrival // gets one, and has room for it
 
@@ -46,19 +47,13 @@ func (c *call) settle(a arrival) {
 
 // call connects the owner with a machine, through the agent there. rest came with his line.
 func (d *Door) call(owner *guest, machine string, rest []byte) {
-	c, no := d.ring(machine)
+	c, no := d.ring(machine, wire.DoorLine{Do: wire.DoCarry, Machine: machine})
 	if no.why != "" {
 		owner.finish(owner.conn, Answer{Why: no.why, Lacks: no.lacks})
 		return
 	}
 	defer d.forget(c)
-	late := time.AfterFunc(d.o.Limits.Pair, func() {
-		d.mu.Lock()
-		defer d.mu.Unlock()
-		c.settle(arrival{why: fmt.Sprintf("%s was called, and has not come within %s", machine, d.o.Limits.Pair), lacks: LacksAgent})
-	})
-	defer late.Stop()
-	a := <-c.came
+	a := d.await(c, machine)
 	if a.why != "" {
 		owner.finish(owner.conn, Answer{Why: a.why, Lacks: a.lacks})
 		return
@@ -76,36 +71,61 @@ func (d *Door) call(owner *guest, machine string, rest []byte) {
 	}
 }
 
-// ring asks the agent of a machine to come. When no says nothing, the caller waits for it.
-func (d *Door) ring(machine string) (c *call, no arrival) {
+// await returns the agent that was called, or why it is not here.
+func (d *Door) await(c *call, machine string) arrival {
+	defer time.AfterFunc(d.o.Limits.Pair, func() {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		c.settle(arrival{why: fmt.Sprintf("%s was called, and has not come within %s", machine, d.o.Limits.Pair), lacks: LacksAgent})
+	}).Stop()
+	return <-c.came
+}
+
+// carries is how many connections of the owner there are, with those that are only called. The caller has mu.
+func (m *traffic) carries() (n int) {
+	for _, c := range m.calls {
+		if c.do == wire.DoCarry {
+			n++
+		}
+	}
+	return n
+}
+
+// ring asks the agent of a machine to come, with this line and a token in it. When no says nothing, the caller waits for it.
+func (d *Door) ring(machine string, line wire.DoorLine) (c *call, no arrival) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	all := 0
+	all, carries := 0, line.Do == wire.DoCarry
 	for _, m := range d.machines {
-		all += len(m.calls)
+		all += m.carries()
 	}
 	m, most := d.machines[machine], d.o.Limits
 	switch {
 	case d.over:
 		return nil, arrival{why: "the door stops", lacks: LacksDoor}
 	case !d.pins.has(machine):
-		return nil, arrival{why: fmt.Sprintf("no machine with the name %s has joined at the door", machine), lacks: LacksMachine}
+		return nil, unknown(machine)
 	case m == nil || len(m.stands.in) == 0:
 		return nil, arrival{why: fmt.Sprintf("no agent of %s waits at the door. It is off, asleep or cut off, or its agent does not run", machine), lacks: LacksAgent}
-	case len(m.calls) >= most.Carries:
-		return nil, arrival{why: fmt.Sprintf("%s has %d connections through the door already, and more are not possible", machine, len(m.calls)), lacks: LacksPlace}
-	case all >= most.AllCarries:
+	case carries && m.carries() >= most.Carries:
+		return nil, arrival{why: fmt.Sprintf("%s has %d connections through the door already, and more are not possible", machine, m.carries()), lacks: LacksPlace}
+	case carries && all >= most.AllCarries:
 		return nil, arrival{why: fmt.Sprintf("the door carries %d connections already, and more are not possible", all), lacks: LacksPlace}
 	}
 	agent := m.stands.in[0]
-	c = &call{who: agent.who, token: rand.Text(), came: make(chan arrival, 1)}
+	c = &call{who: agent.who, do: line.Do, token: rand.Text(), came: make(chan arrival, 1)}
+	line.Token = c.token
 	select {
-	case agent.calls <- wire.DoorLine{Do: wire.DoCarry, Machine: machine, Token: c.token}:
+	case agent.calls <- line:
 	default: // the ones before are still on their way
 		return nil, arrival{why: "the agent of " + machine + " does not take the call", lacks: LacksAgent}
 	}
 	m.calls = append(m.calls, c)
 	return c, arrival{}
+}
+
+func unknown(machine string) arrival {
+	return arrival{why: fmt.Sprintf("no machine with the name %s has joined at the door", machine), lacks: LacksMachine}
 }
 
 // forget is for a call that has ended.
@@ -143,6 +163,9 @@ func (d *Door) carry(g *guest, t *tls.Conn, who pin.Fingerprint, ask wire.DoorAs
 	a := arrival{g: g, t: t, rest: rest, over: make(chan struct{})}
 	d.mu.Lock()
 	c := d.waits(who, ask.Token)
+	if c != nil && c.do != ask.Want {
+		c = nil
+	}
 	if c != nil {
 		c.settle(a)
 		d.stopWaiting(g)
