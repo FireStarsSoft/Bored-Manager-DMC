@@ -324,6 +324,27 @@ func TestAllow(t *testing.T) {
 	})
 }
 
+// The answer names the files that have the runners of the machine.
+func TestAllowNamesTheFile(t *testing.T) {
+	for want, files := range map[string]map[string]string{
+		"maps is allowed in machines.toml: ":                         nil,
+		"maps is allowed in machines.d/lab-1.toml: ":                 {"lab-1": "machines.d/lab-1.toml", "second": "machines.d/lab-1.toml", "wsl": "machines.d/a.toml"},
+		"maps is allowed in machines.toml and machines.d/gpu.toml: ": {"second": "machines.d/gpu.toml"},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			d := start(t, &folder{}, func(o *Options) {
+				exclusive(o)
+				second := o.Conf.Sched.Runners[3]
+				second.Name = "second"
+				o.Conf.Sched.Runners = append(o.Conf.Sched.Runners, second)
+				o.Conf.Files = files
+			})
+			defer d.close()
+			d.owner().refused(wire.KindAllow, wire.Allow{Machine: "lab-1", Project: "maps", Until: time.Now().Add(time.Hour)}, 2, want)
+		})
+	}
+}
+
 func TestPause(t *testing.T) {
 	work(t, nil, func(d *desk) {
 		w, o, c := d.staff(), d.owner(), d.command("c1", "win-1")

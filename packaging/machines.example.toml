@@ -9,6 +9,8 @@ refresh_ms = 1000         # how often agents report and screens are refreshed, i
 
 # A change of this file counts after a restart of the controller. That keeps running jobs.
 
+# More machines can stand in the folder machines.d beside this file: see README.md.
+
 # ---- What there is. reserve is never given to jobs: cpu in threads, the rest in GiB ----
 
 [node.win-1]

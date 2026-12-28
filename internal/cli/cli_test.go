@@ -91,6 +91,21 @@ func TestAControllerThatCannotStart(t *testing.T) {
 	if out, errs, code := main(args...); code != 2 || out != "" || !strings.Contains(errs, "node.linux-1.reserve.cpu: missing") {
 		t.Errorf("a wrong configuration: code %d, %q, %q", code, out, errs)
 	}
+
+	// The same for a file of the folder beside it.
+	if err := os.WriteFile(config, []byte("[node.linux-1]\nkind = \"linux\"\nreserve = { cpu = 1, ram = 1 }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	more := filepath.Join(dir, "machines.d", "linux-2.toml")
+	if err := os.Mkdir(filepath.Dir(more), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(more, []byte("[node.linux-2]\nkind = \"linux\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, errs, code := main(args...); code != 2 || out != "" || errs != "dmc: "+more+": node.linux-2.reserve.cpu: missing: the threads that are never given to jobs\n" {
+		t.Errorf("a wrong file in the folder: code %d, %q, %q", code, out, errs)
+	}
 }
 
 func TestThePlaces(t *testing.T) {

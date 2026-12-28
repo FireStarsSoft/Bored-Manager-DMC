@@ -53,8 +53,8 @@ program    = "~/.local/bin/dmc"`, err)
 	if c.Agent.Distro == "" {
 		c.Agent.Distro = "docker-desktop"
 	}
-	if t.file.err != nil {
-		return nil, t.file.err
+	if *t.file.err != nil {
+		return nil, *t.file.err
 	}
 	return c, nil
 }

@@ -3,5 +3,6 @@
 *.test
 *.out
 /machines.toml
+/machines.d/
 .env*
 !.env.example

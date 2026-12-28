@@ -11,14 +11,15 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-// file is one file while it is read. It keeps the first error; what is read after that is not used.
+// file is one file while it is read. It keeps the first error; what is read after that is not used. Files that are read together share
+// it, so that a mistake in one is told and not what follows from it in another.
 //
 // The values are taken from it one by one and not decoded into a struct: that would lose the order of the tables, take Kind for kind,
 // read beat = 30 as 30 nanoseconds, and name types of Go in its errors.
 type file struct {
 	path string
 	keys []toml.Key // as they come in the file
-	err  error
+	err  *error
 }
 
 // table is one table of the file.
@@ -33,7 +34,7 @@ func open(path string) (table, error) {
 	if err != nil {
 		return table{}, err // it names the path
 	}
-	t := table{file: &file{path: path}}
+	t := table{file: &file{path: path, err: new(error)}}
 	meta, err := toml.Decode(string(data), &t.values)
 	if err != nil {
 		return table{}, fmt.Errorf("%s: %w", path, err) // it names the line
@@ -46,8 +47,8 @@ func open(path string) (table, error) {
 func (t table) at(name string) toml.Key { return append(slices.Clone(t.key), name) }
 
 func (t table) fail(name, format string, args ...any) {
-	if t.file.err == nil {
-		t.file.err = fmt.Errorf("%s: %s: %s", t.file.path, t.at(name), fmt.Sprintf(format, args...))
+	if *t.file.err == nil {
+		*t.file.err = fmt.Errorf("%s: %s: %s", t.file.path, t.at(name), fmt.Sprintf(format, args...))
 	}
 }
 

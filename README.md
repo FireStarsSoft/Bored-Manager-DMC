@@ -137,6 +137,31 @@ address = "192.0.2.13"     # shown to people; without it the first one that the 
                            # IPv6 address is cut on the screen; dmc machines shows it whole where the terminal has room
 ```
 
+A machine can also have a file of its own, in the folder `machines.d` beside `machines.toml`:
+
+```toml
+# machines.d/linux-2.toml
+[node.linux-2]
+kind    = "linux"
+reserve = { cpu = 2, ram = 2 }
+
+[runner.linux-2]
+node   = "linux-2"
+labels = ["linux", "x64"]
+ssh    = "linux-2"
+```
+
+- The controller reads `machines.toml` and then every file there whose name ends in `.toml`, in the order of their names,
+  except those whose name begins with a dot.
+  When two runners are equally good for a job, the one that was read first gets it.
+- Such a file has one or more parts `[node.x]` and `[runner.x]`, and nothing else. They may name machines of the other files.
+- A name or an ID that is there twice, or a file with a mistake, is an error that names the file, and the controller does
+  not start.
+- To take a machine away, delete its file and restart the controller. While a job has a seat there, the controller does not
+  start without that machine: it names the job. Put the file back until the job has ended.
+- When a machine of that name comes back later, a pause is forgotten, and what `dmc allow` gave is not. To take that back, run
+  `dmc allow <machine> --project <project> --until 2000-01-01` before you delete the file.
+
 `dmc screen --refresh 250` refreshes one screen at another rate, and `+` and `-` change it while it runs. That changes
 nothing for the queue. `refresh_ms` can: when one round of an agent takes longer than `refresh_ms`, its reports come
 slower than that, and a seat whose work has ended is given back later, never earlier. The same holds for an agent of

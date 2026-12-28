@@ -1,4 +1,4 @@
-// Package conf reads the two files of configuration. A key that it does not know is an error with its name.
+// Package conf reads the files of configuration. A key that it does not know is an error with its name.
 package conf
 
 import (
@@ -8,7 +8,8 @@ import (
 	"github.com/FireStarsSoft/DevMachinesController/internal/sched"
 )
 
-// Machines is machines.toml, on the controller only.
+// Machines is machines.toml, on the controller only, with the files of the folder machines.d beside it. Each of those has one or more
+// parts [node.x] and [runner.x], as here. What is for all machines stands only in machines.toml.
 //
 //	here       = "lab-1"      # the machine of the controller, when it is one of the nodes: it is then read without another agent
 //	utc_offset = "+07:00"
@@ -39,12 +40,14 @@ import (
 //	warm_agent = "1m"
 //	beat       = "30s"
 type Machines struct {
-	Sched  sched.Config // in the order of the file
+	Sched  sched.Config // in the order of the file, then those of the folder in the order of their files
 	Kinds  []string     // likewise, one for each machine: see view.KindLinux
 	Labels []Label      // likewise
 	Here   string       // empty: the controller reads no machine itself
 	Offset int          // in seconds: only for showing times of day
 	Timing Timing
+	// Files has the runners that come from the folder machines.d, each with its file, such as machines.d/win-2.toml. nil: there are none.
+	Files map[string]string
 }
 
 // Label is what people know a machine by, beside its name. Both parts can be empty.

@@ -1,8 +1,13 @@
 package conf
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
+	"iter"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -18,34 +23,138 @@ const (
 	kindWSL     = "wsl-vm"
 )
 
-// LoadMachines reads machines.toml. What it returns has been accepted by sched.New.
+// folder is the one beside machines.toml with more machines.
+const folder = "machines.d"
+
+// set is machines.toml and the files of the folder while they are read.
+type set struct {
+	*Machines
+	files   []table // machines.toml first
+	nodes   []table // of each machine
+	runners []table // of each runner
+}
+
+// LoadMachines reads machines.toml, then the files *.toml of the folder machines.d beside it, by their names. What it returns has been
+// accepted by sched.New.
 func LoadMachines(path string) (*Machines, error) {
 	t, err := open(path)
 	if err != nil {
 		return nil, err
 	}
-	m := &Machines{Timing: DefaultTiming()}
+	more, err := others(path)
+	if err != nil {
+		return nil, err
+	}
+	m := &set{Machines: &Machines{Timing: DefaultTiming()}, files: []table{t}}
 	m.Sched.Times = sched.DefaultTimes()
 	t.only("here", "utc_offset", "refresh_ms", "node", "runner", "times")
-	m.nodes(t.table("node"))
-	m.runners(t.table("runner"))
+	for _, o := range more {
+		o.file.err = t.file.err
+		o.onlyMachines(path)
+		m.files = append(m.files, o)
+	}
+	m.readNodes()
+	m.readRunners()
 	m.refresh(t)
 	m.times(t.table("times"))
 	m.refreshFits(t)
 	m.here(t)
 	m.offset(t)
-	if t.file.err != nil {
-		return nil, t.file.err
+	if *t.file.err != nil {
+		return nil, *t.file.err
 	}
 	if _, err := sched.New(m.Sched); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", m.refused(), err)
 	}
-	return m, nil
+	return m.Machines, nil
 }
 
-func (m *Machines) nodes(all table) {
-	for _, name := range all.names() {
-		t := all.table(name)
+// others opens the files of the folder. Without a folder there are none. A name with a dot in front is not one of a machine: editors keep
+// such files beside the one that is open, and macOS beside each that it copies.
+func others(path string) (files []table, err error) {
+	dir := filepath.Join(filepath.Dir(path), folder)
+	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	list, err := os.ReadDir(dir) // by their names
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range list {
+		if e.IsDir() || strings.HasPrefix(e.Name(), ".") || !strings.EqualFold(filepath.Ext(e.Name()), ".toml") {
+			continue
+		}
+		t, err := open(filepath.Join(dir, e.Name()))
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, t)
+	}
+	return files, nil
+}
+
+// onlyMachines refuses in a file of the folder what is for all machines, and a file with nothing in it: one that was not written to its
+// end would else take its machine away without a word.
+func (t table) onlyMachines(main string) {
+	for _, name := range []string{"here", "utc_offset", "refresh_ms", "times"} {
+		if t.has(name) {
+			t.fail(name, "this belongs in %s: here are only node and runner", main)
+		}
+	}
+	t.only("node", "runner")
+	if *t.file.err == nil && len(t.table("node").names())+len(t.table("runner").names()) == 0 {
+		*t.file.err = fmt.Errorf("%s: the file has no node and no runner", t.file.path)
+	}
+}
+
+// refused returns the path of the file with what package sched does not accept. It says only what is wrong, and not where.
+func (m *set) refused() string {
+	some := m.Sched // of the machines everything has been looked at here
+	for i, t := range m.runners {
+		some.Runners = m.Sched.Runners[:i+1]
+		if _, err := sched.New(some); err != nil {
+			return t.file.path
+		}
+	}
+	return m.files[0].file.path
+}
+
+// in names the file of the other table when it is not the one of t.
+func (t table) in(other table) string {
+	if other.file == t.file {
+		return ""
+	}
+	return " in " + other.file.path
+}
+
+// each goes through the tables under this name in all files: all of [node], or all of [runner].
+func (m *set) each(name string) iter.Seq[table] {
+	return func(yield func(table) bool) {
+		for _, f := range m.files {
+			up := f.table(name)
+			for _, n := range up.names() {
+				if !yield(up.table(n)) {
+					return
+				}
+			}
+		}
+	}
+}
+
+// name is the last part of the key: win-1 of [node.win-1].
+func (t table) name() string { return t.key[len(t.key)-1] }
+
+// twice refuses a table that another file has too. In one file the reader of TOML does that.
+func (t table) twice(what string, before []table) {
+	if i := slices.IndexFunc(before, func(b table) bool { return b.name() == t.name() }); i >= 0 && *t.file.err == nil {
+		*t.file.err = fmt.Errorf("%s: %s: a %s of this name is%s already", t.file.path, t.key, what, t.in(before[i]))
+	}
+}
+
+func (m *set) readNodes() {
+	for t := range m.each("node") {
+		t.twice("node", m.nodes)
+		m.nodes = append(m.nodes, t)
 		t.only("id", "address", "kind", "parent", "reserve", "min_disk_gib", "max_temp_c")
 		kind := t.text("kind")
 		switch kind {
@@ -59,7 +168,7 @@ func (m *Machines) nodes(all table) {
 		m.Kinds = append(m.Kinds, kind)
 		m.Labels = append(m.Labels, label(t, kind))
 		m.Sched.Machines = append(m.Sched.Machines, sched.MachineConfig{
-			Name:        name,
+			Name:        t.name(),
 			Parent:      t.text("parent"),
 			Reserve:     reserve(t.table("reserve"), windows),
 			CountCommit: windows,
@@ -68,7 +177,7 @@ func (m *Machines) nodes(all table) {
 		})
 	}
 	for i, c := range m.Sched.Machines {
-		t := all.table(c.Name)
+		t := m.nodes[i]
 		up := m.node(c.Parent)
 		switch {
 		case c.Parent != "" && up < 0:
@@ -79,20 +188,20 @@ func (m *Machines) nodes(all table) {
 		}
 		if id := m.Labels[i].ID; id == "" {
 			continue
-		} else if m.node(id) >= 0 {
-			t.fail("id", "%q is the name of a node: a command could mean either", id)
+		} else if n := m.node(id); n >= 0 {
+			t.fail("id", "%q is the name of a node%s: a command could mean either", id, t.in(m.nodes[n]))
 		} else if first := slices.IndexFunc(m.Labels, func(l Label) bool { return l.ID == id }); first < i {
-			t.fail("id", "%q is the ID of %s already", id, m.Sched.Machines[first].Name)
+			t.fail("id", "%q is the ID of %s%s already", id, m.Sched.Machines[first].Name, t.in(m.nodes[first]))
 		}
 	}
-	for _, c := range m.Sched.Machines {
+	for i, c := range m.Sched.Machines {
 		up := m.node(c.Parent)
 		for range m.Sched.Machines { // as many steps as there are machines: enough to come back to this one
 			if up < 0 {
 				break
 			}
 			if m.Sched.Machines[up].Name == c.Name {
-				all.table(c.Name).fail("parent", "the node lies inside itself")
+				m.nodes[i].fail("parent", "the node lies inside itself")
 			}
 			up = m.node(m.Sched.Machines[up].Parent)
 		}
@@ -135,12 +244,13 @@ func reserve(t table, windows bool) sched.Level {
 	return sched.Level{CPU: t.amount("cpu", sched.Thread), Mem: t.amount("ram", sched.GiB), Commit: t.amount("commit", sched.GiB)}
 }
 
-func (m *Machines) runners(all table) {
-	for _, name := range all.names() {
-		t := all.table(name)
+func (m *set) readRunners() {
+	for t := range m.each("runner") {
+		t.twice("runner", m.runners)
+		m.runners = append(m.runners, t)
 		t.only("node", "labels", "ssh", "exclusive", "allow")
 		r := sched.RunnerConfig{
-			Name:      name,
+			Name:      t.name(),
 			Machine:   t.text("node"),
 			Labels:    t.texts("labels"),
 			SSH:       t.text("ssh"),
@@ -156,6 +266,12 @@ func (m *Machines) runners(all table) {
 			t.fail("allow", "without exclusive the runner is open to every project")
 		}
 		m.Sched.Runners = append(m.Sched.Runners, r)
+		if t.file != m.files[0].file {
+			if m.Files == nil {
+				m.Files = map[string]string{}
+			}
+			m.Files[r.Name] = folder + "/" + filepath.Base(t.file.path)
+		}
 	}
 }
 
@@ -252,7 +368,7 @@ func (m *Machines) times(t table) {
 	}
 }
 
-func (m *Machines) here(t table) {
+func (m *set) here(t table) {
 	m.Here = t.text("here")
 	if m.Here == "" {
 		return
@@ -283,13 +399,17 @@ func (m *Machines) node(name string) int {
 	return slices.IndexFunc(m.Sched.Machines, func(c sched.MachineConfig) bool { return c.Name == name })
 }
 
-func (m *Machines) known() string {
+func (m *set) known() string {
+	files := "the file has "
+	if len(m.files) > 1 {
+		files = "the files have "
+	}
 	var names []string
 	for _, c := range m.Sched.Machines {
 		names = append(names, c.Name)
 	}
 	if len(names) == 0 {
-		return "the file has no nodes"
+		return files + "no nodes"
 	}
-	return "the file has " + strings.Join(names, ", ")
+	return files + strings.Join(names, ", ")
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/board"
+	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
 	"github.com/FireStarsSoft/DevMachinesController/internal/sched"
 	"github.com/FireStarsSoft/DevMachinesController/internal/store"
 	"github.com/FireStarsSoft/DevMachinesController/internal/view"
@@ -327,4 +328,76 @@ func TestGoingOnFromAStoredState(t *testing.T) {
 	if _, err := New(Options{Conf: office(), Store: &folder{fail: store.ErrDamaged}, Now: time.Now}); !errors.Is(err, store.ErrDamaged) {
 		t.Errorf("a damaged state: %v", err)
 	}
+}
+
+// without is the office after the file of one machine was removed.
+func without(name string) *conf.Machines {
+	m := office()
+	i := slices.IndexFunc(m.Sched.Machines, func(c sched.MachineConfig) bool { return c.Name == name })
+	m.Sched.Machines, m.Kinds, m.Labels = slices.Delete(m.Sched.Machines, i, i+1), slices.Delete(m.Kinds, i, i+1), slices.Delete(m.Labels, i, i+1)
+	m.Sched.Runners = slices.DeleteFunc(m.Sched.Runners, func(r sched.RunnerConfig) bool { return r.Machine == name })
+	return m
+}
+
+// The files of the machines can be others after a restart. A new machine changes nothing for the rest, wherever it stands among them,
+// and one without a seat can go. One with a seat cannot: its job would be running where nobody looks.
+func TestOtherMachinesAfterARestart(t *testing.T) {
+	more := office()
+	more.Sched.Machines = slices.Insert(more.Sched.Machines, 2, sched.MachineConfig{Name: "linux-2", Reserve: sched.Level{CPU: 2000, Mem: 2 * sched.GiB}})
+	more.Kinds, more.Labels = slices.Insert(more.Kinds, 2, view.KindLinux), slices.Insert(more.Labels, 2, conf.Label{ID: "m5"})
+	more.Sched.Runners = slices.Insert(more.Sched.Runners, 0, sched.RunnerConfig{Name: "linux-2", Machine: "linux-2", Labels: []string{"linux"}, SSH: "linux-2"})
+	for name, c := range map[string]*conf.Machines{"one more": more, "without lab-1": without("lab-1")} {
+		synctest.Test(t, func(t *testing.T) {
+			d := start(t, &folder{last: yesterday(t)}, func(o *Options) { o.Conf = c })
+			defer d.close()
+			for id, machine := range map[string]string{"j2": "linux-1", "j3": "win-1/wsl"} {
+				if j := d.job(id); j.Phase != "granted" || j.Machine != machine {
+					t.Errorf("%s: %s is %s on %q", name, id, j.Phase, j.Machine)
+				}
+			}
+			d.phase("j1", "queued") // for lab-1 only: it waits until somebody cancels it, or the machine is back
+			for _, m := range d.owner().queue().Machines {
+				if known := m.Total.CPU > 0; known != (m.Name != "lab-1" && m.Name != "linux-2") {
+					t.Errorf("%s: %s has the size %+v", name, m.Name, m.Total)
+				}
+			}
+		})
+	}
+	for _, fresh := range []bool{false, true} { // --new-state is for a damaged state, and this one is whole
+		_, err := New(Options{Conf: without("linux-1"), Store: &folder{last: yesterday(t)}, Now: time.Now, NewState: fresh})
+		if err == nil || err.Error() != "j2 has a seat on linux-1, which is not configured any more" {
+			t.Errorf("a machine with a seat is gone: %v", err)
+		}
+	}
+}
+
+// The README tells people what is left of a machine that was away, so that they take back first what must not count again.
+func TestAMachineThatComesBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		files := &folder{}
+		with := func(change func(o *Options), do func(d *desk)) {
+			d := start(t, files, change)
+			defer d.close()
+			do(d)
+		}
+		lab := func(d *desk) (paused bool, allowed int) {
+			return d.owner().queue().Machines[3].Paused, len(d.side().Allow)
+		}
+		with(exclusive, func(d *desk) {
+			o := d.owner()
+			o.good(wire.KindPause, wire.Pause{Machine: "lab-1", Paused: true})
+			o.good(wire.KindAllow, wire.Allow{Machine: "lab-1", Project: "shop"})
+			if paused, allowed := lab(d); !paused || allowed != 1 {
+				t.Fatalf("paused %v, %d allowed", paused, allowed)
+			}
+		})
+		with(func(o *Options) { o.Conf = without("lab-1") }, func(d *desk) {
+			d.owner().good(wire.KindPause, wire.Pause{Machine: "win-1", Paused: true}) // something is stored without it
+		})
+		with(exclusive, func(d *desk) {
+			if paused, allowed := lab(d); paused || allowed != 1 {
+				t.Errorf("it is back: paused %v, %d allowed", paused, allowed)
+			}
+		})
+	})
 }

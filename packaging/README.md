@@ -7,6 +7,7 @@ Nothing here installs anything. Copy what you need, and read it before you do: t
 | `dmc-controller.service` | `~/.config/systemd/user/` on the Linux machine of the controller |
 | `dmc-agent.service` | `~/.config/systemd/user/` on each other Linux machine that is measured |
 | `machines.example.toml` | `~/.config/dmc/machines.toml` on the controller |
+| parts `[node.x]` and `[runner.x]` like those in it | optional: `~/.config/dmc/machines.d/x.toml` on the controller, a file for each machine |
 | `client.linux.example.toml` | `~/.config/dmc/client.toml` on a Linux machine |
 | `client.windows.example.toml` | `%AppData%\dmc\client.toml` on Windows |
 | `authorized_keys.example` | lines for `~/.ssh/authorized_keys` on the controller |
@@ -16,6 +17,8 @@ The names in them (`lab-1`, `linux-1`, `win-1`) are examples. All files expect t
 the controller and on each Linux machine with an agent. In `authorized_keys` and in `program` of `client.toml`, `~`
 works too: the login shell of the user on the controller reads it.
 
+- **`machines.d`** is for machines that come and go: each has a file of its own, and `machines.toml` stays as it is.
+  [Several machines](../README.md#several-machines) has the rules.
 - **A user service stops when its user logs out**, unless `loginctl enable-linger` was run for that user.
 - **Each agent needs a key of its own.** The line in `authorized_keys` ties it to one machine and lets it do nothing
   but report. A second agent that comes with the same key takes the place of the first, and the first one ends.

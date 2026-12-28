@@ -1,8 +1,10 @@
 package controller
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/board"
@@ -249,9 +251,13 @@ func (c *Controller) allow(k *conn, l wire.Line) wire.Answer {
 	}
 	w.Machine = c.o.Conf.Named(w.Machine)
 	some, always := false, true
+	var files []string // that have these runners
 	for _, r := range c.o.Conf.Sched.Runners {
 		if r.Machine == w.Machine && r.Exclusive != "" {
 			some, always = true, always && slices.Contains(r.Allow, w.Project)
+			if file := cmp.Or(c.o.Conf.Files[r.Name], "machines.toml"); !slices.Contains(files, file) {
+				files = append(files, file)
+			}
 		}
 	}
 	always = some && always
@@ -269,7 +275,7 @@ func (c *Controller) allow(k *conn, l wire.Line) wire.Answer {
 		case w.Project == "" || len(w.Project) > 16:
 			return invalid("say which project: its name, of at most 16 characters")
 		case always && !w.Until.IsZero():
-			return invalid(w.Project + " is allowed in machines.toml: change it there, and start the controller again")
+			return invalid(w.Project + " is allowed in " + strings.Join(files, " and ") + ": change it there, and start the controller again")
 		case always:
 			return sched.Result{}
 		}
