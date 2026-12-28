@@ -100,6 +100,7 @@ type agent struct {
 	sending bool
 	sent    chan batch
 	refused string // why the last report was not used
+	shown   Shown
 	end     error
 }
 
@@ -237,6 +238,8 @@ func (a *agent) take(list []wire.Watch) {
 	}
 	a.seats, a.known, a.ever = next, true, true
 	a.changes++
+	a.shown.Seats = list
+	a.show()
 }
 
 // same tells whether two seats are one, with the same names to look for.
@@ -525,6 +528,16 @@ func (a *agent) answered(b batch) {
 	}
 	if b.err == nil && b.report != nil {
 		a.refused = b.refused
+		if a.shown.Refused = b.refused; b.used {
+			a.shown.Report, a.shown.Used, a.shown.Ping = b.report, time.Now(), b.ping
+		}
+		a.show()
+	}
+}
+
+func (a *agent) show() {
+	if a.o.Show != nil {
+		a.o.Show(a.shown)
 	}
 }
 

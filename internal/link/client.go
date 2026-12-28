@@ -16,11 +16,14 @@ import (
 // list again. One that ends sooner does not: a controller that breaks at every greeting must not get one each second.
 var waits = []time.Duration{time.Second, 2 * time.Second, 5 * time.Second, 10 * time.Second, 20 * time.Second, 30 * time.Second}
 
-// wait returns the time before the next try after n that failed, up to a fifth more or less.
-func wait(n int) time.Duration {
+// Wait returns the time before the next try after n that failed, up to a fifth more or less.
+func Wait(n int) time.Duration {
 	w := waits[min(n, len(waits)-1)]
 	return w - w/5 + rand.N(2*w/5+1)
 }
+
+// Settled tells whether a connection has held for so long that the waits begin again.
+func Settled(held time.Duration) bool { return held >= waits[len(waits)-1] }
 
 var errClosed = errors.New("this program has closed the connection")
 
@@ -127,7 +130,7 @@ func (c *Client) loop(ctx context.Context) {
 		if err == nil {
 			var held time.Duration
 			held, exit, err = c.use(ctx, conn)
-			if held >= waits[len(waits)-1] {
+			if Settled(held) {
 				n = 0
 			}
 		}
@@ -139,7 +142,7 @@ func (c *Client) loop(ctx context.Context) {
 			c.failed(errClosed, 0, time.Time{})
 			return
 		}
-		d := wait(n)
+		d := Wait(n)
 		c.failed(err, exit, time.Now().Add(d))
 		t := time.NewTimer(d)
 		select {

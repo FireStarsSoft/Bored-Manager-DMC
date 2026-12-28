@@ -308,11 +308,16 @@ func TestAnAgentCannotBeSomebodyElse(t *testing.T) {
 
 // ---- strangers, and an agent that is not one ----
 
-// standDoor is a door as dmc door is one, with less time for those who say nothing.
+// standDoor is a door as dmc door is one, with less time for those who say nothing. A fourth word is how long a code is good for; that one
+// also gives more signs of life.
 func standDoor(args []string) int {
 	limits := door.DefaultLimits()
 	limits.Handshake, limits.First = 2*time.Second, 4*time.Second
 	limits.Pair = 2 * time.Second
+	if len(args) > 3 {
+		limits.Code, _ = time.ParseDuration(args[3])
+		limits.Ping, limits.Silent = 500*time.Millisecond, 3*time.Second
+	}
 	say := func(text string) { fmt.Fprintln(os.Stderr, text) }
 	owner, err := link.Listen(filepath.Join(filepath.Dir(args[1]), door.SocketName))
 	if err != nil {
@@ -330,11 +335,12 @@ func standDoor(args []string) int {
 }
 
 // standDoor starts one and waits until it listens.
-func (d *desk) standDoor(w *way) *process {
+func (d *desk) standDoor(w *way, more ...string) *process {
 	d.Helper()
 	p := &process{d: d, ended: make(chan struct{})}
 	p.cmd = d.command(context.Background(), "client.toml")
 	p.cmd.Path, p.cmd.Args = d.self(), []string{"dmc", "stand-door", filepath.Join(d.dir, "door"), d.socket, w.address}
+	p.cmd.Args = append(p.cmd.Args, more...)
 	p.cmd.Env = append(p.cmd.Env, "GOMEMLIMIT=48MiB")
 	return d.listens(d.watch(p), w)
 }

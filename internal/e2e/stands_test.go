@@ -25,6 +25,7 @@ var stands = map[string]func(args []string) int{
 	"stand-ssh":   standSSH,
 	"stand-hello": standHello,
 	"stand-door":  standDoor,
+	"stand-agent": standAgent,
 }
 
 // self is this test program.

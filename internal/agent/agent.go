@@ -16,10 +16,21 @@ type Options struct {
 	// Open starts the reader of a machine. The caller adds what stands in the configuration of this computer.
 	Open func(w wire.Watched) (read.Reader, error)
 	Log  func(text string)
+	// Show, when it is there, hears what the agent knows, whenever something in it is new. The agent waits until it returns.
+	Show func(Shown)
 	// Computer looks up what the computer is called and its addresses. nil: from the system.
 	Computer func() wire.Computer
 	// Clock counts from any time on, finely enough for a ping. nil: that of the system.
 	Clock func() time.Duration
+}
+
+// Shown is what somebody at this computer may want to know. What is behind the pointer and in the list does not change any more.
+type Shown struct {
+	Seats   []wire.Watch // as the controller has said them last
+	Report  *wire.Report // the last one that the controller has used; nil: none yet
+	Used    time.Time    // when its answer came
+	Ping    time.Duration
+	Refused string // why the last one was not used; empty: it was
 }
 
 // Found is what is made of one round on one machine.

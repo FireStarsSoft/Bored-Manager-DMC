@@ -200,6 +200,33 @@ func TestTheDoorLearnsWhoItIs(t *testing.T) {
 	}
 }
 
+// Who looks needs no code and no key of its own: the door is named also when it lets nobody in. A thief of its certificate is not.
+func TestLook(t *testing.T) {
+	door := newKey(t)
+	for name, c := range map[string]struct {
+		door side
+		want string // empty: it is named
+	}{
+		"a door that lets nobody in": {doorSide(door, false), ""},
+		"a door with an open code":   {doorSide(door, true), ""},
+		"the certificate alone":      {foreign(tls.Server, nil, tls.Certificate{Certificate: door.cert.Certificate, PrivateKey: newKey(t).secret}), "signature"},
+		"another version":            {foreign(tls.Server, func(c *tls.Config) { c.NextProtos = []string{"dmc-door/2"} }, door.cert), "application protocol"},
+	} {
+		d, a := pair(t)
+		go func() {
+			c.door(t.Context(), d)
+			d.Close()
+		}()
+		f, err := Look(t.Context(), a)
+		if c.want == "" && (err != nil || f != door.Fingerprint()) {
+			t.Errorf("%s: %v, %v", name, f, err)
+		}
+		if c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want) || f != (Fingerprint{})) {
+			t.Errorf("%s: %v, %v; want an error with %q", name, f, err, c.want)
+		}
+	}
+}
+
 // tickets counts what a door hands out to come back without a handshake.
 type tickets struct {
 	tls.ClientSessionCache

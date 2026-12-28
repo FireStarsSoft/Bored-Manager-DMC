@@ -24,6 +24,10 @@ import (
 // dmc is the program that is tested. $DMC_TEST_PROGRAM names one that was built before, for a system without Go.
 var dmc string
 
+// agent is dmc-agent, and $DMC_TEST_AGENT one that was built before. The one from here looks for another agent of the tests, and not for the
+// one that this computer may have.
+var agent string
+
 // release is the version of dmc, set as for a release. A program that was built before has its own.
 var release = "9.9.9"
 
@@ -40,6 +44,7 @@ func TestMain(m *testing.M) {
 		if dmc = os.Getenv("DMC_TEST_PROGRAM"); dmc != "" {
 			out, _ := exec.Command(dmc, "version").Output() // dmc 0.2.0, protocol 1, linux/amd64
 			release, _, _ = strings.Cut(strings.TrimPrefix(string(out), "dmc "), ",")
+			agent = os.Getenv("DMC_TEST_AGENT")
 			return m.Run()
 		}
 		dir, err := os.MkdirTemp("", "dmc-test-")
@@ -48,14 +53,18 @@ func TestMain(m *testing.M) {
 			return 1
 		}
 		defer os.RemoveAll(dir)
-		dmc = filepath.Join(dir, "dmc")
+		dmc, agent = filepath.Join(dir, "dmc"), filepath.Join(dir, "dmc-agent")
 		if runtime.GOOS == "windows" {
-			dmc += ".exe"
+			dmc, agent = dmc+".exe", agent+".exe"
 		}
-		build := exec.Command("go", "build", "-ldflags", "-X github.com/FireStarsSoft/DevMachinesController/internal/host.Version="+release, "-o", dmc, "github.com/FireStarsSoft/DevMachinesController/cmd/dmc")
-		if out, err := build.CombinedOutput(); err != nil {
-			fmt.Fprintf(os.Stderr, "go build: %v\n%s", err, out)
-			return 1
+		const module = "github.com/FireStarsSoft/DevMachinesController/"
+		flags := "-X " + module + "internal/host.Version=" + release
+		for path, more := range map[string]string{dmc: "", agent: fmt.Sprintf(` -X %sinternal/host.agentName=Local\dmc-test-%d`, module, os.Getpid())} {
+			name := strings.TrimSuffix(filepath.Base(path), ".exe")
+			if out, err := exec.Command("go", "build", "-ldflags", flags+more, "-o", path, module+"cmd/"+name).CombinedOutput(); err != nil {
+				fmt.Fprintf(os.Stderr, "go build: %v\n%s", err, out)
+				return 1
+			}
 		}
 		return m.Run()
 	}())

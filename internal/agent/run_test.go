@@ -43,6 +43,33 @@ func TestOneReportForAllMachines(t *testing.T) {
 	})
 }
 
+// Somebody at this computer sees the jobs at once, and a report only when the controller has used it.
+func TestShow(t *testing.T) {
+	inBubble(t, func(t *testing.T, d *desk) {
+		code := 2
+		d.link.answer = func(string, any) (wire.Answer, error) { return wire.Answer{Code: code, Took: 1, Reason: "no"}, nil }
+		began := time.Now()
+		d.start(on1("demo", "j1"))
+		if len(d.shown) != 1 || len(d.shown[0].Seats) != 1 || d.shown[0].Seats[0].ID != "j1" || d.shown[0].Report != nil {
+			t.Fatalf("after the seats: %+v", d.shown)
+		}
+		pass(1)
+		if s := d.shown[len(d.shown)-1]; len(d.shown) != 2 || s.Refused != "no" || s.Report != nil || !s.Used.IsZero() || len(s.Seats) != 1 {
+			t.Fatalf("after a report that was refused: %+v", s)
+		}
+		code = 0
+		pass(1)
+		if s := d.shown[len(d.shown)-1]; s.Refused != "" || s.Report == nil || s.Report.Readings[0].Machine != "linux-1" || s.Used.Sub(began) != 10*time.Second || s.Ping <= 0 {
+			t.Errorf("after one that was used: %+v", s)
+		}
+		d.link.seats()
+		synctest.Wait()
+		if s := d.shown[len(d.shown)-1]; len(s.Seats) != 0 || s.Report == nil {
+			t.Errorf("after the job: %+v", s)
+		}
+	})
+}
+
 func TestWhatCannotBeRead(t *testing.T) {
 	broken := errors.New("broken")
 	for _, c := range []struct {

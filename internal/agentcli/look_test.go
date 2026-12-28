@@ -1,0 +1,91 @@
+package agentcli
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/FireStarsSoft/DevMachinesController/internal/host"
+)
+
+// a runs a command with nothing on its stdin.
+func a(args ...string) (stdout, stderr string, code int) {
+	var out, errs bytes.Buffer
+	code = Main(Usual(), args, strings.NewReader(""), &out, &errs)
+	return out.String(), errs.String(), code
+}
+
+func TestStatus(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"LocalAppData", "HOME", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR"} {
+		t.Setenv(name, dir)
+	}
+	files, err := host.UserFiles()
+	if err != nil || !strings.HasPrefix(files.Status, dir) {
+		t.Fatal(files, err)
+	}
+	if err := os.MkdirAll(filepath.Dir(files.Status), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	up := host.Status{Format: host.StatusFormat, At: now, Machine: "win-2", Address: "192.0.2.10:7443", State: host.Up, Since: now, Ping: 2300, Jobs: []host.Job{}}
+	with := func(change func(*host.Status)) host.Status { s := up; change(&s); return s }
+	for name, c := range map[string]struct {
+		status host.Status
+		want   string
+	}{
+		"up":    {up, "win-2 is connected to 192.0.2.10:7443, 2 ms. No job runs here. It is only measured.\n"},
+		"quick": {with(func(s *host.Status) { s.Ping = 300 }), "win-2 is connected to 192.0.2.10:7443, less than 1 ms. No job runs here. It is only measured.\n"},
+		"jobs": {with(func(s *host.Status) { s.Jobs = []host.Job{{ID: "j1", Project: "demo"}, {ID: "j2", Project: "shop"}} }),
+			"win-2 is connected to 192.0.2.10:7443, 2 ms. Jobs here: j1 of demo, j2 of shop. It is only measured.\n"},
+		"a report that was not used": {with(func(s *host.Status) { s.Why = "too old" }),
+			"win-2 is connected to 192.0.2.10:7443, 2 ms. No job runs here. It is only measured.\nThe controller did not use the last report: too old\n"},
+		"lost": {with(func(s *host.Status) { s.State, s.Since, s.Why = host.Lost, now.Add(-3*time.Minute), "nobody answers." }),
+			"win-2 is not connected to 192.0.2.10:7443, for 3 min now: nobody answers. The agent goes on trying.\n"},
+		"new": {host.Status{Format: host.StatusFormat, At: now, State: host.New}, "This computer is not connected to a controller, and sends nothing. To connect it: dmc-agent connect\n"},
+		"a file that was wrong from the start": {host.Status{Format: host.StatusFormat, At: now, State: host.New, Wrong: files.Config + ": line 3"},
+			"This computer cannot connect, because its file is wrong. Correct it: " + files.Config + ": line 3\n"},
+		"a file that is not all used": {with(func(s *host.Status) { s.Skipped, s.Wrong = []string{"drive", "hold"}, "line 3" }),
+			"win-2 is connected to 192.0.2.10:7443, 2 ms. No job runs here. It is only measured.\nNot used in " + files.Config + ": drive; hold\nThe file is wrong, and the one before counts: line 3\n"},
+	} {
+		b, err := json.Marshal(c.status)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(files.Status, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if out, errs, code := a("status"); out != c.want || errs != "" || code != 0 {
+			t.Errorf("%s: code %d, %s%s\nwant %s", name, code, out, errs, c.want)
+		}
+		if out, _, code := a("status", "--json"); code != 0 || !json.Valid([]byte(out)) {
+			t.Errorf("%s: code %d, %s", name, code, out)
+		}
+	}
+}
+
+func TestHelp(t *testing.T) {
+	out, errs, code := a("help")
+	if code != 0 || errs != "" || strings.Contains(out, work+" ") {
+		t.Errorf("code %d, %s%s", code, out, errs)
+	}
+	for _, c := range commands {
+		if !strings.Contains(out, "\n  "+c.name) {
+			t.Errorf("help does not name %s", c.name)
+		}
+		if one, _, code := a(c.name, "--help"); code != 0 || !strings.HasPrefix(one, "Usage: dmc-agent "+c.name) {
+			t.Errorf("%s --help: code %d, %s", c.name, code, one)
+		}
+	}
+	// A code in the words of a program is a secret that others can see. It is not said again.
+	if out, errs, code := a("check", "dmc-join-1.secret"); code != 2 || strings.Contains(out+errs, "secret") || !strings.Contains(errs, "dmc-agent connect") {
+		t.Errorf("a code for check: code %d, %s%s", code, out, errs)
+	}
+	if out, errs, code := a("dmc-join-1.secret"); code != 2 || strings.Contains(out+errs, "secret") || !strings.Contains(errs, "dmc-agent connect") {
+		t.Errorf("a code for a command: code %d, %s%s", code, out, errs)
+	}
+}

@@ -75,7 +75,7 @@ var errMistyped = errors.New("a character of the join code is wrong or is missin
 
 // NewJoin makes a code with a new secret.
 func NewJoin(address string, door Fingerprint) (Join, error) {
-	if !validAddress(address) {
+	if !ValidAddress(address) {
 		return Join{}, fmt.Errorf("%q is not the address of a door. Write it as 192.0.2.10:7443, [2001:db8::10]:7443 or name:7443", address)
 	}
 	j := Join{Address: address, Door: door}
@@ -129,7 +129,7 @@ func ReadJoin(text string) (Join, error) {
 	b, door := b[:len(b)-len(j.Door)], b[len(b)-len(j.Door):]
 	copy(j.Secret[:], secret)
 	copy(j.Door[:], door)
-	if j.Address = string(b); !validAddress(j.Address) {
+	if j.Address = string(b); !ValidAddress(j.Address) {
 		return Join{}, errors.New("the address in the join code is not one of a door")
 	}
 	return j, nil
@@ -139,9 +139,9 @@ func notInCode(r rune) bool {
 	return !('a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' || r == '-' || r == '_')
 }
 
-// validAddress accepts one address that another machine can dial: a name, IPv4, or IPv6 in brackets, each with a port in numbers. An
+// ValidAddress accepts one address that another machine can dial: a name, IPv4, or IPv6 in brackets, each with a port in numbers. An
 // agent writes it into a file, so nothing else may be in it.
-func validAddress(s string) bool {
+func ValidAddress(s string) bool {
 	host, port, err := net.SplitHostPort(s)
 	if err != nil {
 		return false

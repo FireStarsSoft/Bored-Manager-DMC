@@ -52,6 +52,19 @@ func (k Key) Connect(ctx context.Context, conn net.Conn, doors []Fingerprint) (*
 	return t, err
 }
 
+// Look is the handshake with a door that this side does not know yet. It takes any door and returns nothing but its fingerprint: nobody has
+// said that it is the right one, so there is no connection to go on with. The door sees a key that is used only here. The caller closes conn.
+func Look(ctx context.Context, conn net.Conn) (Fingerprint, error) {
+	k, err := NewKey()
+	if err != nil {
+		return Fingerprint{}, err
+	}
+	c := k.config(func(Fingerprint) error { return nil })
+	c.InsecureSkipVerify = true // as in Connect
+	_, f, err := shake(ctx, tls.Client(conn, c))
+	return f, err
+}
+
 // config is what both sides have in common. allow only compares: see above.
 func (k Key) config(allow func(Fingerprint) error) *tls.Config {
 	return &tls.Config{

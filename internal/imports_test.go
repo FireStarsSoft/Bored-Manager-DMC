@@ -20,18 +20,21 @@ var may = map[string][]string{
 	"internal/golden":     {},
 	"internal/pin":        {},
 	"internal/wire":       {"internal/view"},
-	"internal/conf":       {"internal/sched", "github.com/BurntSushi/toml"},
+	"internal/conf":       {"internal/sched", "internal/pin", "github.com/BurntSushi/toml"},
 	"internal/store":      {"internal/view", "golang.org/x/sys"},
 	"internal/read":       {"internal/view", "golang.org/x/sys"},
 	"internal/link":       {"internal/wire", "internal/conf", "golang.org/x/sys"},
 	"internal/door":       {"internal/pin", "internal/link", "internal/wire"},
+	"internal/far":        {"internal/pin", "internal/link", "internal/wire"},
 	"internal/agent":      {"internal/read", "internal/wire", "internal/view", "internal/link"},
-	"internal/host":       {"internal/agent", "internal/read", "internal/wire", "internal/view", "internal/link", "internal/conf", "golang.org/x/sys"},
+	"internal/host":       {"internal/agent", "internal/far", "internal/pin", "internal/read", "internal/wire", "internal/view", "internal/link", "internal/conf", "golang.org/x/sys"},
 	"internal/board":      {"internal/sched", "internal/view", "internal/wire", "internal/conf", "internal/store"},
 	"internal/controller": {"internal/board", "internal/sched", "internal/view", "internal/wire", "internal/conf", "internal/store"},
 	"internal/run":        {"internal/wire", "internal/view", "internal/link", "golang.org/x/sys"},
 	"internal/tui":        {"internal/view", "golang.org/x/sys"},
+	"internal/agentcli":   {"internal/host", "internal/far", "internal/pin", "internal/conf", "internal/view", "internal/wire", "golang.org/x/sys"},
 	"cmd/dmc":             {"internal/cli"},
+	"cmd/dmc-agent":       {"internal/agentcli"},
 }
 
 // It reads the files themselves, so it also sees those of the other systems.
@@ -74,8 +77,8 @@ func TestWhoMayImportWhom(t *testing.T) {
 	}
 }
 
-// dmc-agent is built from host, on computers that have no business with the rest: nothing host brings with it may be that.
-func TestWhatHostBringsWithIt(t *testing.T) {
+// dmc-agent runs on computers that have no business with the rest: nothing that it brings with it may be that.
+func TestWhatTheAgentBringsWithIt(t *testing.T) {
 	seen := map[string]bool{}
 	var walk func(string)
 	walk = func(pkg string) {
@@ -86,13 +89,13 @@ func TestWhatHostBringsWithIt(t *testing.T) {
 			}
 		}
 	}
-	walk("internal/host")
-	if !seen["internal/agent"] {
-		t.Fatal("host is not in the list")
+	walk("cmd/dmc-agent")
+	if !seen["internal/agent"] || !seen["internal/far"] {
+		t.Fatal("dmc-agent is not in the list")
 	}
 	for _, p := range []string{"internal/cli", "internal/controller", "internal/door", "internal/board", "internal/store", "internal/tui", "internal/run"} {
 		if seen[p] {
-			t.Errorf("host brings %s with it", p)
+			t.Errorf("dmc-agent brings %s with it", p)
 		}
 	}
 }

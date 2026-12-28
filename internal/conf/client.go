@@ -51,7 +51,7 @@ program    = "~/.local/bin/dmc"`, err)
 		}
 	}
 	if c.Agent.Distro == "" {
-		c.Agent.Distro = "docker-desktop"
+		c.Agent.Distro = usualDistro
 	}
 	if *t.file.err != nil {
 		return nil, *t.file.err

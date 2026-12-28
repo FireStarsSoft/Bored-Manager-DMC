@@ -25,32 +25,66 @@ var Version = "dev"
 // controller believe that the machine has restarted, and end its jobs. free ends the claim to be the only one.
 func Place() (free func(), err error) {
 	if read.InWSL() {
-		return nil, errors.New("no agent runs inside WSL: the one on Windows measures it too. Start dmc agent there. For a job in WSL there is dmc run --runner here")
+		return nil, errors.New("no agent runs inside WSL: the one on Windows measures it too. Start it there. For a job in WSL there is dmc run --runner here")
 	}
 	return onlyAgent(agentName)
 }
 
-// agentName is the same for every user of the computer.
-const agentName = `Global\dmc-agent`
+// agentName is the same for every user of the computer. A test builds its programs with another one, because this one may be taken.
+var agentName = `Global\dmc-agent`
 
 // Run is the agent of this computer: it measures machine for the controller that d reaches, until ctx ends or it is not wanted.
 func Run(ctx context.Context, machine string, c conf.Agent, d link.Dialer, say func(string)) error {
 	// The link outlives ctx, so that the agent ends first and nothing speaks into a closed connection.
 	l := link.Start(context.Background(), d, wire.Hello{Proto: wire.Proto, Version: Version, Machine: machine})
 	defer l.Close()
-	return agent.Run(ctx, agent.Options{Link: l, Open: opener(c), Log: say})
+	return agent.Run(ctx, agent.Options{Link: l, Open: opener(func() conf.Agent { return c }), Log: say})
 }
 
-// opener starts the reader of a machine. Which distribution and which disk stands in the configuration of this computer.
-func opener(c conf.Agent) func(wire.Watched) (read.Reader, error) {
+// opener starts the reader of a machine. Which distribution and which disk stands in the configuration of this computer. now gives that; only
+// the distribution may change while a reader works.
+func opener(now func() conf.Agent) func(wire.Watched) (read.Reader, error) {
 	return func(w wire.Watched) (read.Reader, error) {
+		c := now()
 		switch {
 		case w.Kind == view.KindWSL && runtime.GOOS == "windows":
 			// The disk of the configuration is a path of Windows. Without one the reader looks where Docker keeps its data.
-			return read.WSL(read.Options{Distro: c.Distro})
+			return follow(func() string { return now().Distro }, func(distro string) (read.Reader, error) {
+				return read.WSL(read.Options{Distro: distro})
+			})
 		case w.Kind == runtime.GOOS: // the words are those of Go
 			return read.Here(read.Options{Disk: c.Disk, Temp: w.Temp})
 		}
 		return nil, fmt.Errorf("%s is configured as %s, but its agent runs on %s", w.Name, w.Kind, runtime.GOOS)
 	}
+}
+
+// follower is a reader of the distribution that now names, also when that becomes another one.
+type follower struct {
+	read.Reader
+	distro string
+	now    func() string
+	open   func(distro string) (read.Reader, error)
+}
+
+func follow(now func() string, open func(distro string) (read.Reader, error)) (read.Reader, error) {
+	f := &follower{distro: now(), now: now, open: open}
+	var err error
+	if f.Reader, err = open(f.distro); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+func (f *follower) Read(ctx context.Context, fresh bool) (read.Round, error) {
+	if distro := f.now(); distro != f.distro {
+		r, err := f.open(distro)
+		if err != nil {
+			f.Reader.Close()         // nobody reads it now, and what it has started must not keep that distribution awake
+			return read.Round{}, err // the next round tries again
+		}
+		f.Reader.Close()
+		f.Reader, f.distro = r, distro
+	}
+	return f.Reader.Read(ctx, fresh)
 }

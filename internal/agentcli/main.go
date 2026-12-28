@@ -1,0 +1,155 @@
+// Package agentcli is the command line of dmc-agent.
+//
+// Stdout has what was asked for, stderr what went wrong and what an agent at work says. All text that came over a connection goes through
+// view.Clean before it is printed.
+package agentcli
+
+import (
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"runtime"
+	"slices"
+	"strings"
+
+	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
+	"github.com/FireStarsSoft/DevMachinesController/internal/host"
+	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+)
+
+// The exit codes. They are those of dmc.
+const (
+	codeOK    = 0
+	codeNo    = 1  // the person has said no
+	codeWrong = 2  // the command line or agent.toml
+	codeAway  = 69 // no door, no controller, or no agent at work
+)
+
+// Setup is what a test changes: its agents run beside the one of the computer, and have less time.
+type Setup struct {
+	Place func() (free func(), err error)
+	Times host.Times
+	Self  []string // how this program is started, without the word for what it does
+}
+
+// Usual is the setup of the program.
+func Usual() Setup {
+	s := Setup{Place: host.Place, Times: host.DefaultTimes()}
+	if path, err := os.Executable(); err == nil {
+		s.Self = []string{path}
+	}
+	return s
+}
+
+// program is one run of dmc-agent.
+type program struct {
+	Setup
+	in        io.Reader
+	out, errs io.Writer
+}
+
+type command struct {
+	name  string
+	words string // what stands behind the name
+	about string
+	run   func(p *program, args []string) int
+}
+
+var commands = []command{
+	{"connect", "", "check an invite code, and connect this computer to the controller of it", connect},
+	{"check", "<address>", "see whether a door answers at an address, and which key it has; needs no code", check},
+	{"status", "[--json]", "say whether the agent is connected, and what runs here", status},
+	{"run", "", "be the agent of this computer; a service or a task starts it", run},
+}
+
+// work is run without its guard. The guard starts it, and nobody types it.
+const work = "work"
+
+const teach = `dmc-agent measures this computer for a controller of dmc, which shares a few
+machines between heavy jobs. It connects by itself and opens no port here.
+
+  dmc-agent connect
+
+asks for the code that "dmc agent add" on your PC has printed, checks it, and
+connects this computer when you say yes.
+
+Commands:
+`
+
+// Main runs one command and returns the exit code of the program.
+func Main(s Setup, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	p := &program{s, stdin, stdout, stderr}
+	if len(args) == 0 {
+		p.help(stderr)
+		return codeWrong
+	}
+	switch args[0] {
+	case "help", "-h", "-help", "--help":
+		p.help(stdout)
+		return codeOK
+	case "version", "-version", "--version":
+		fmt.Fprintf(stdout, "dmc-agent %s, protocol %d, %s/%s\n", host.Version, wire.Proto, runtime.GOOS, runtime.GOARCH)
+		return codeOK
+	case work:
+		return serve(p)
+	}
+	names := []string{"help", "version"}
+	for _, c := range commands {
+		if c.name == args[0] {
+			if slices.ContainsFunc(args[1:], func(a string) bool { return a == "-h" || a == "-help" || a == "--help" }) {
+				fmt.Fprintf(stdout, "Usage: dmc-agent %s\n\n%s.\n", strings.TrimSpace(c.name+" "+c.words), strings.ToUpper(c.about[:1])+c.about[1:])
+				return codeOK
+			}
+			return c.run(p, args[1:])
+		}
+		names = append(names, c.name)
+	}
+	if strings.Contains(args[0], "dmc-join-") { // it is not repeated: it is a secret
+		return p.fail(codeWrong, "a code is no command. Type dmc-agent connect, and the code when it asks for it")
+	}
+	if right := conf.Near(args[0], names); right != "" {
+		return p.fail(codeWrong, "there is no command %q; did you mean %s?", args[0], right)
+	}
+	return p.fail(codeWrong, "there is no command %q; dmc-agent help lists them", args[0])
+}
+
+func (p *program) help(w io.Writer) {
+	fmt.Fprint(w, teach)
+	for _, c := range append(slices.Clone(commands), command{name: "version", about: "print the version"}, command{name: "help", about: "print this"}) {
+		fmt.Fprintf(w, "  %-17s %s\n", strings.TrimSpace(c.name+" "+c.words), c.about)
+	}
+}
+
+// say prints a line of what was asked for.
+func (p *program) say(format string, args ...any) {
+	fmt.Fprintln(p.out, view.Clean(fmt.Sprintf(format, args...), 1000))
+}
+
+// fail says why a command ends, and returns its exit code.
+func (p *program) fail(code int, format string, args ...any) int {
+	fmt.Fprintln(p.errs, "dmc-agent: "+view.Clean(fmt.Sprintf(format, args...), 1000))
+	return code
+}
+
+// words reads the flags of a command and gives what stands beside them, when that are as many words as there have to be.
+func (p *program) words(f *flag.FlagSet, args []string, many int) ([]string, bool) {
+	f.SetOutput(io.Discard)
+	if err := f.Parse(args); err != nil {
+		p.fail(codeWrong, "%s: %v", f.Name(), err)
+		return nil, false
+	}
+	if f.NArg() != many {
+		p.fail(codeWrong, "%s: %d words are needed here, not %d. See dmc-agent %s --help", f.Name(), many, f.NArg(), f.Name())
+		return nil, false
+	}
+	return f.Args(), true
+}
+
+// logger gives a function that several goroutines can use.
+func (p *program) logger() func(string) {
+	out := log.New(p.errs, "dmc-agent: ", 0)
+	return func(text string) { out.Print(view.Clean(text, 1000)) }
+}
