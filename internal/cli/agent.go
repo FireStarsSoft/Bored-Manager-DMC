@@ -2,22 +2,18 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net"
 	"os"
 	"os/signal"
-	"runtime"
 	"syscall"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/agent"
 	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
+	"github.com/FireStarsSoft/DevMachinesController/internal/host"
 	"github.com/FireStarsSoft/DevMachinesController/internal/link"
-	"github.com/FireStarsSoft/DevMachinesController/internal/read"
 	"github.com/FireStarsSoft/DevMachinesController/internal/view"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
 )
 
 // agentMain is dmc agent. It runs until it is told to stop, or until the controller does not want it.
@@ -25,7 +21,7 @@ func agentMain(c command, args []string, s streams) int {
 	if _, code, ok := c.parse(newFlags(c.name), args, s); !ok {
 		return code
 	}
-	free, err := agentPlace()
+	free, err := host.Place()
 	if err != nil {
 		return s.fail(err)
 	}
@@ -41,44 +37,11 @@ func agentMain(c command, args []string, s streams) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	say := logger(s.errs)
-	say(fmt.Sprintf("agent %s for %s", version, client.Machine))
-	if err := runAgent(ctx, client.Machine, client.Agent, link.ToAgent(client.Agent.Link, client.Machine), say); err != nil {
+	say(fmt.Sprintf("agent %s for %s", host.Version, client.Machine))
+	if err := host.Run(ctx, client.Machine, client.Agent, link.ToAgent(client.Agent.Link, client.Machine), say); err != nil {
 		return s.fail(&failure{codeAway, err})
 	}
 	return codeOK
-}
-
-// agentPlace refuses where an agent must not run, before it connects: a second one, or one in the wrong place, would make the
-// controller believe that the machine has restarted, and end its jobs. free ends the claim to be the only one.
-func agentPlace() (free func(), err error) {
-	if read.InWSL() {
-		return nil, errors.New("no agent runs inside WSL: the one on Windows measures it too. Start dmc agent there. For a job in WSL there is dmc run --runner here")
-	}
-	return onlyAgent(agentName)
-}
-
-// agentName is the same for every user of the computer.
-const agentName = `Global\dmc-agent`
-
-func runAgent(ctx context.Context, machine string, c conf.Agent, d link.Dialer, say func(string)) error {
-	// The link outlives ctx, so that the agent ends first and nothing speaks into a closed connection.
-	l := link.Start(context.Background(), d, wire.Hello{Proto: wire.Proto, Version: version, Machine: machine})
-	defer l.Close()
-	return agent.Run(ctx, agent.Options{Link: l, Open: opener(c), Log: say})
-}
-
-// opener starts the reader of a machine. Which distribution and which disk stands in the configuration of this computer.
-func opener(c conf.Agent) func(wire.Watched) (read.Reader, error) {
-	return func(w wire.Watched) (read.Reader, error) {
-		switch {
-		case w.Kind == view.KindWSL && runtime.GOOS == "windows":
-			// The disk of the configuration is a path of Windows. Without one the reader looks where Docker keeps its data.
-			return read.WSL(read.Options{Distro: c.Distro})
-		case w.Kind == runtime.GOOS: // the words are those of Go
-			return read.Here(read.Options{Disk: c.Disk, Temp: w.Temp})
-		}
-		return nil, fmt.Errorf("%s is configured as %s, but its agent runs on %s", w.Name, w.Kind, runtime.GOOS)
-	}
 }
 
 // logger gives a function that several goroutines can use. The text can come from another computer.

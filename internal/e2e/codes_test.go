@@ -118,6 +118,12 @@ exclusive = "lab"
 // 255 and 127: ssh does not get there, or there is no dmc. A command tries for 15 seconds before it gives up.
 func TestNoWayToTheController(t *testing.T) {
 	t.Parallel()
+	t.Run("hello", func(t *testing.T) { // the same way shows what dmc says of itself
+		t.Parallel()
+		d := newDesk(t)
+		d.connect("client.toml", "win-1", d.self(), "stand-hello")
+		d.do("queue", 255, `"version":"`+release+`"`)
+	})
 	for code, why := range map[int]string{255: "Connection refused", 127: "dmc: not found"} {
 		t.Run(strconv.Itoa(code), func(t *testing.T) {
 			t.Parallel()

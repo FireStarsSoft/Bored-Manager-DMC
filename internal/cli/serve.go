@@ -14,6 +14,7 @@ import (
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
 	"github.com/FireStarsSoft/DevMachinesController/internal/controller"
+	"github.com/FireStarsSoft/DevMachinesController/internal/host"
 	"github.com/FireStarsSoft/DevMachinesController/internal/link"
 	"github.com/FireStarsSoft/DevMachinesController/internal/store"
 	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
@@ -54,7 +55,7 @@ func controllerMain(cmd command, args []string, s streams) int {
 	}
 	defer free()
 	say := logger(s.errs)
-	c, err := controller.New(controller.Options{Conf: machines, Store: files, Version: version, Now: time.Now, Log: say, NewState: *fresh})
+	c, err := controller.New(controller.Options{Conf: machines, Store: files, Version: host.Version, Now: time.Now, Log: say, NewState: *fresh})
 	if err != nil {
 		s.say("%v", err)
 		return codeAway
@@ -66,11 +67,11 @@ func controllerMain(cmd command, args []string, s streams) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	say(fmt.Sprintf("controller %s listens on %s", version, *socket))
+	say(fmt.Sprintf("controller %s listens on %s", host.Version, *socket))
 	var agent sync.WaitGroup
 	if machines.Here != "" {
 		agent.Go(func() {
-			if err := runAgent(ctx, machines.Here, own, inside(ctx, c.Attach), say); err != nil {
+			if err := host.Run(ctx, machines.Here, own, inside(ctx, c.Attach), say); err != nil {
 				say("the agent of the controller has ended: " + err.Error())
 			}
 		})
@@ -86,7 +87,7 @@ func controllerMain(cmd command, args []string, s streams) int {
 
 // ownAgent is for a controller that measures its own machine.
 func ownAgent() (c conf.Agent, free func(), err error) {
-	if free, err = agentPlace(); err != nil {
+	if free, err = host.Place(); err != nil {
 		return c, nil, err
 	}
 	if _, c, err = ownConf(); err != nil {

@@ -13,13 +13,10 @@ import (
 	"strings"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
+	"github.com/FireStarsSoft/DevMachinesController/internal/host"
 	"github.com/FireStarsSoft/DevMachinesController/internal/view"
 	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
 )
-
-// version is set when a release is built: -ldflags "-X github.com/FireStarsSoft/DevMachinesController/internal/cli.version=0.1.0".
-// Build it with -trimpath: else the paths of the computer that built it stand in the program.
-var version = "dev"
 
 // The exit codes that come from here. All others come from the controller or from the work.
 const (
@@ -123,7 +120,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		args = []string{args[1], "--help"} // dmc help run
 	case "version", "-version", "--version":
-		fmt.Fprintf(stdout, "dmc %s, protocol %d, %s/%s\n", version, wire.Proto, runtime.GOOS, runtime.GOARCH)
+		fmt.Fprintf(stdout, "dmc %s, protocol %d, %s/%s\n", host.Version, wire.Proto, runtime.GOOS, runtime.GOARCH)
 		return codeOK
 	}
 	if i := slices.IndexFunc(commands, func(c command) bool { return c.name == args[0] }); i >= 0 {

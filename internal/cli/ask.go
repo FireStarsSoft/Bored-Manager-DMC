@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
+	"github.com/FireStarsSoft/DevMachinesController/internal/host"
 	"github.com/FireStarsSoft/DevMachinesController/internal/link"
 	"github.com/FireStarsSoft/DevMachinesController/internal/view"
 	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
@@ -37,7 +38,7 @@ var newDesk = func() (*desk, error) {
 		return nil, err
 	}
 	return &desk{conf: c, within: connectWithin, connect: func(d *desk) link.Link {
-		h := wire.Hello{Proto: wire.Proto, Version: version, Machine: c.Machine, Who: d.who}
+		h := wire.Hello{Proto: wire.Proto, Version: host.Version, Machine: c.Machine, Who: d.who}
 		return link.Start(context.Background(), link.To(c.Command), h)
 	}}, nil
 }
@@ -114,7 +115,7 @@ func decode(raw json.RawMessage) (*view.Answer, error) {
 		return nil, &failure{codeAway, fmt.Errorf("the answer of the controller cannot be read: %w", err)}
 	}
 	if a.Format > view.Version { // something in it has another meaning now
-		return nil, &failure{codeAway, fmt.Errorf("this dmc (%s) is too old to show the answer of the controller (%s): update it, or use --json", version, a.Controller.Version)}
+		return nil, &failure{codeAway, fmt.Errorf("this dmc (%s) is too old to show the answer of the controller (%s): update it, or use --json", host.Version, a.Controller.Version)}
 	}
 	return &a, nil
 }

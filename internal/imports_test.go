@@ -24,6 +24,7 @@ var may = map[string][]string{
 	"internal/read":       {"internal/view", "golang.org/x/sys"},
 	"internal/link":       {"internal/wire", "internal/conf", "golang.org/x/sys"},
 	"internal/agent":      {"internal/read", "internal/wire", "internal/view", "internal/link"},
+	"internal/host":       {"internal/agent", "internal/read", "internal/wire", "internal/view", "internal/link", "internal/conf", "golang.org/x/sys"},
 	"internal/board":      {"internal/sched", "internal/view", "internal/wire", "internal/conf", "internal/store"},
 	"internal/controller": {"internal/board", "internal/sched", "internal/view", "internal/wire", "internal/conf", "internal/store"},
 	"internal/run":        {"internal/wire", "internal/view", "internal/link", "golang.org/x/sys"},
@@ -68,5 +69,28 @@ func TestWhoMayImportWhom(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// dmc-agent is built from host, on computers that have no business with the rest: nothing host brings with it may be that.
+func TestWhatHostBringsWithIt(t *testing.T) {
+	seen := map[string]bool{}
+	var walk func(string)
+	walk = func(pkg string) {
+		for _, p := range may[pkg] {
+			if strings.HasPrefix(p, "internal/") && !seen[p] {
+				seen[p] = true
+				walk(p)
+			}
+		}
+	}
+	walk("internal/host")
+	if !seen["internal/agent"] {
+		t.Fatal("host is not in the list")
+	}
+	for _, p := range []string{"internal/cli", "internal/controller", "internal/board", "internal/store", "internal/tui", "internal/run"} {
+		if seen[p] {
+			t.Errorf("host brings %s with it", p)
+		}
 	}
 }

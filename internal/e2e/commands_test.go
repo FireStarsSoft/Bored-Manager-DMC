@@ -47,6 +47,10 @@ func TestCommands(t *testing.T) {
 	const job = " --project shop --desc Smoke --cpus 2 --mem 2g "
 
 	do("run --name works"+job+"-- "+dmc+" version", 0, "protocol 1", "DMC_RESULT id=j1 started=yes state=released exit=0 code=0")
+	do("version", 0, "dmc "+release+", protocol 1")
+	if c := d.queue().Controller; c.Version != release {
+		t.Errorf("the controller says that it is %q", c.Version)
+	}
 	do("run --name fails"+job+"-- "+dmc+" nonsense", 2, "started=yes state=released exit=2 code=0")
 	do("run --runner here --name here"+job+"-- "+dmc+" version", 0, "started=yes")
 	do("run --name huge --project shop --desc Smoke --cpus 500 --mem 2g -- "+dmc+" version", 125, "started=no state=refused exit=none code=3")

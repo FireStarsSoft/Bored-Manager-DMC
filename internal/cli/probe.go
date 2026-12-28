@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/agent"
+	"github.com/FireStarsSoft/DevMachinesController/internal/host"
 	"github.com/FireStarsSoft/DevMachinesController/internal/read"
 	"github.com/FireStarsSoft/DevMachinesController/internal/view"
 )
@@ -77,7 +78,7 @@ func probe(c command, args []string, s streams) int {
 
 // measure takes one round of every machine. What nobody has a seat for is other load here, because there is no controller to ask.
 func measure(all []*probed) *view.Answer {
-	a := &view.Answer{Format: view.Version, Made: time.Now().UTC().Truncate(time.Second), Controller: view.Controller{Version: version},
+	a := &view.Answer{Format: view.Version, Made: time.Now().UTC().Truncate(time.Second), Controller: view.Controller{Version: host.Version},
 		Runners: []view.Runner{}, Strays: []view.Stray{}}
 	_, a.Controller.Offset = time.Now().Zone()
 	for _, p := range all {

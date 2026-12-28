@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +23,7 @@ var stands = map[string]func(args []string) int{
 	"stand-work":  standWork,
 	"stand-relay": standRelay,
 	"stand-ssh":   standSSH,
+	"stand-hello": standHello,
 }
 
 // self is this test program.
@@ -196,6 +198,13 @@ func standSSH(args []string) int {
 	code, _ := strconv.Atoi(args[0])
 	fmt.Fprintln(os.Stderr, map[int]string{255: "ssh: connect to host lab-1 port 22: Connection refused", 127: "sh: 1: dmc: not found"}[code])
 	return code
+}
+
+// standHello says what it is told first, and that there is no way.
+func standHello([]string) int {
+	line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	fmt.Fprint(os.Stderr, line)
+	return 255
 }
 
 // ---- the machines ----

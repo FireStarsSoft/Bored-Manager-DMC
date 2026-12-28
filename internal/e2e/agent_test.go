@@ -104,4 +104,7 @@ func TestProbe(t *testing.T) {
 	if m := a.Machines[0]; m.Name != "here" || !m.Open || m.Total.CPU == 0 || m.Total.Mem == 0 || m.Disk == nil || a.Format != view.Version {
 		t.Errorf("%+v", m)
 	}
+	if a.Controller.Version != release {
+		t.Errorf("it says that it is %q", a.Controller.Version)
+	}
 }

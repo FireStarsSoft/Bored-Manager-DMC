@@ -24,6 +24,9 @@ import (
 // dmc is the program that is tested. $DMC_TEST_PROGRAM names one that was built before, for a system without Go.
 var dmc string
 
+// release is the version of dmc, set as for a release. A program that was built before has its own.
+var release = "9.9.9"
+
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 {
 		if stand := stands[os.Args[1]]; stand != nil { // dmc or a test has started this program as something else
@@ -35,6 +38,8 @@ func TestMain(m *testing.M) {
 	}
 	os.Exit(func() int {
 		if dmc = os.Getenv("DMC_TEST_PROGRAM"); dmc != "" {
+			out, _ := exec.Command(dmc, "version").Output() // dmc 0.2.0, protocol 1, linux/amd64
+			release, _, _ = strings.Cut(strings.TrimPrefix(string(out), "dmc "), ",")
 			return m.Run()
 		}
 		dir, err := os.MkdirTemp("", "dmc-test-")
@@ -47,7 +52,7 @@ func TestMain(m *testing.M) {
 		if runtime.GOOS == "windows" {
 			dmc += ".exe"
 		}
-		build := exec.Command("go", "build", "-o", dmc, "github.com/FireStarsSoft/DevMachinesController/cmd/dmc")
+		build := exec.Command("go", "build", "-ldflags", "-X github.com/FireStarsSoft/DevMachinesController/internal/host.Version="+release, "-o", dmc, "github.com/FireStarsSoft/DevMachinesController/cmd/dmc")
 		if out, err := build.CombinedOutput(); err != nil {
 			fmt.Fprintf(os.Stderr, "go build: %v\n%s", err, out)
 			return 1
