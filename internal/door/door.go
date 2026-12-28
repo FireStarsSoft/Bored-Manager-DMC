@@ -275,7 +275,7 @@ func (d *Door) hangUp() {
 	}
 	for _, m := range d.machines {
 		for _, c := range m.calls {
-			c.settle(arrival{why: "the door stops"})
+			c.settle(arrival{why: "the door stops", lacks: LacksDoor})
 		}
 	}
 }

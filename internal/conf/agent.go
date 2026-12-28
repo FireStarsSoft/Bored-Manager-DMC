@@ -27,8 +27,8 @@ import (
 //	joined  = "sha256:..."       # the hash of the join code that was used
 //
 //	distro           = "docker-desktop"  # Windows: the distribution of WSL that is read
-//	speed_gb_per_day = 10                # kept for a later version, as the next one
-//	ssh_port         = 7422
+//	speed_gb_per_day = 10                # kept for a later version
+//	ssh_port         = 7422              # of the ssh server for jobs, on this computer only. Without it, it is only measured
 //
 //	[[drive]]                 # a drive for jobs, the preferred one first; without any it is the one with the home folder
 //	name   = "d"

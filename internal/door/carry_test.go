@@ -244,8 +244,11 @@ func TestCarry(t *testing.T) {
 func TestACarryThatDoesNotComeAbout(t *testing.T) {
 	work(t, nil, func(d *desk) {
 		k := d.agents["win-2"]
-		if a := d.answers(carryTo("win-2")); a.OK || !strings.Contains(a.Why, "win-2") {
+		if a := d.answers(carryTo("win-2")); a.OK || !strings.Contains(a.Why, "no agent of win-2 waits") || a.Lacks != LacksAgent {
 			t.Errorf("without an agent: %+v", a)
+		}
+		if a := d.answers(carryTo("win-9")); a.OK || !strings.Contains(a.Why, "no machine with the name win-9") || a.Lacks != LacksMachine {
+			t.Errorf("one that has not joined: %+v", a)
 		}
 		stand := d.signIn(k, wantStand)
 		at := time.Now()
@@ -271,6 +274,20 @@ func TestACarryThatDoesNotComeAbout(t *testing.T) {
 		time.Sleep(lastWords)
 		owner.refused("win-2 says: no jobs here")
 		stand.say(no) // twice does no harm
+		for text, want := range map[string]string{wire.NoSSH: LacksSSH, wire.NoPlace: LacksPlace, "its ssh server does not answer": ""} {
+			owner := d.ask(carryTo("win-2"))
+			n := strings.Count(stand.text(), `"do"`)
+			b, err := json.Marshal(wire.DoorLine{No: text, Token: d.called(stand, n)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			stand.say(string(b) + "\n")
+			time.Sleep(lastWords)
+			var a Answer
+			if d.one(owner, &a); a.OK || a.Why != "win-2 says: "+text || a.Lacks != want {
+				t.Errorf("%s: %+v", text, a)
+			}
+		}
 		d.signIn(k, wantCarry(token)).refused("token")
 		if stand.ended() {
 			t.Error("the waiting path was cut")
@@ -288,7 +305,7 @@ func TestOnlySoManyCarries(t *testing.T) {
 		}
 		d.ask(carryTo("win-2")) // one that only waits counts too
 		d.called(stand, 8)
-		if a := d.answers(carryTo("win-2")); a.OK || !strings.Contains(a.Why, "8 connections") {
+		if a := d.answers(carryTo("win-2")); a.OK || !strings.Contains(a.Why, "8 connections") || a.Lacks != LacksPlace {
 			t.Errorf("the ninth: %+v", a)
 		}
 		if n := strings.Count(stand.text(), `"do"`); n != 8 {
@@ -312,7 +329,7 @@ func TestOnlySoManyCarries(t *testing.T) {
 		d.carried(stand)
 		d.ask(carryTo("linux-2"))
 		d.called(other, 1)
-		if a := d.answers(carryTo("linux-2")); a.OK || !strings.Contains(a.Why, "3 connections") {
+		if a := d.answers(carryTo("linux-2")); a.OK || !strings.Contains(a.Why, "3 connections") || a.Lacks != LacksPlace {
 			t.Errorf("the fourth of all: %+v", a)
 		}
 	})

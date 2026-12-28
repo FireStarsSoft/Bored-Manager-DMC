@@ -28,6 +28,10 @@ type Serving struct {
 	Place func() (free func(), err error) // see [Place]
 	Times Times
 	Say   func(text string)
+	// StartSSH starts the ssh server for jobs again, see [StartSSH], and Awake keeps the computer from going to sleep by itself, see
+	// [KeepAwake]. nil: this system does not need that.
+	StartSSH func(context.Context) error
+	Awake    func() (free func(), err error)
 }
 
 // Times are how often and how long an agent of its own does what.
@@ -37,12 +41,16 @@ type Times struct {
 	// Rest is how long it does not report after the controller has said that it does not want this agent. It never gives up: without it
 	// nobody would reach this computer.
 	Rest time.Duration
-	Door far.Times
+	SSH  time.Duration // between two looks whether the ssh server for jobs is there
+	// Alone is how long the last seats still keep the computer awake while nobody hears from the controller: their work goes on, but when it
+	// ends, nobody says so.
+	Alone time.Duration
+	Door  far.Times
 }
 
 // DefaultTimes are the usual ones.
 func DefaultTimes() Times {
-	return Times{Look: 2 * time.Second, Write: 10 * time.Second, Rest: 10 * time.Minute, Door: far.DefaultTimes()}
+	return Times{Look: 2 * time.Second, Write: 10 * time.Second, Rest: 10 * time.Minute, SSH: time.Minute, Alone: 30 * time.Minute, Door: far.DefaultTimes()}
 }
 
 // ErrPlace is in the error of [Serve] when this is not the place for an agent.
@@ -92,6 +100,9 @@ type server struct {
 	gones map[string]string // why a drive is not there, by its name, as it was logged last
 	wrote time.Time
 	fails int // so often in a row the status could not be written
+
+	sleep   func() // lets the computer sleep again; nil: it may
+	noAwake string // why it could not be kept awake, as it was logged last
 }
 
 // look reads agent.toml, and does what follows from it. An error is that this is no place for an agent.
@@ -131,7 +142,7 @@ func (s *server) look() error {
 		return nil
 	}
 	if s.line != nil {
-		s.line.setConf(c.Reads(s.o.Home))
+		s.line.setConf(c.Reads(s.o.Home), sshPort(c))
 		return nil
 	}
 	if s.free == nil {
@@ -148,8 +159,16 @@ func (s *server) look() error {
 	}
 	s.key = ""
 	s.o.Say(fmt.Sprintf("this is %s, and the door is at %s", c.Machine, c.Address))
-	s.line = s.begin(far.Way{Machine: c.Machine, Address: c.Address, Doors: c.Door, Key: k, Times: s.o.Times.Door}, c.Reads(s.o.Home))
+	s.line = s.begin(far.Way{Machine: c.Machine, Address: c.Address, Doors: c.Door, Key: k, Times: s.o.Times.Door}, c.Reads(s.o.Home), sshPort(c))
 	return nil
+}
+
+// sshPort is that of the ssh server for jobs; 0: this computer is only measured.
+func sshPort(c *conf.OwnAgent) int {
+	if c.SSHPort == nil {
+		return 0
+	}
+	return int(*c.SSHPort)
 }
 
 // hangUp ends all connections.
@@ -171,6 +190,7 @@ func (s *server) leave() {
 func (s *server) end() {
 	s.hangUp()
 	s.leave()
+	s.awake(false)
 	if s.reader != nil {
 		s.reader.Close()
 	}
@@ -186,7 +206,9 @@ type line struct {
 	poke chan struct{}
 	key  pin.Fingerprint // that it shows
 
-	mounts *read.Mounts // that of the server
+	mounts  *read.Mounts  // that of the server
+	carrier *far.Carrier  // of connections to the ssh server for jobs
+	ask     chan struct{} // for it at once
 
 	mu    sync.Mutex   // guards all below
 	conf  conf.Agent   // what is read here
@@ -194,14 +216,20 @@ type line struct {
 	rests string       // why it does, or did before this link
 	shown agent.Shown
 	seen  []read.Seen // the drives, in the last round
+	holds bool        // the seats in shown keep the computer awake
+	near  time.Time   // when the controller was there last
+	// ssh is the port of the ssh server for jobs; 0: there is none. silent is the one that has not answered when it was asked last.
+	ssh, silent int
 }
 
-func (s *server) begin(w far.Way, c conf.Agent) *line {
+func (s *server) begin(w far.Way, c conf.Agent, ssh int) *line {
 	ctx, stop := context.WithCancel(context.Background())
-	l := &line{stop: stop, poke: s.poke, key: w.Key.Fingerprint(), mounts: &s.mounts, conf: c}
-	o, say := s.o, s.o.Say
+	l := &line{stop: stop, poke: s.poke, key: w.Key.Fingerprint(), mounts: &s.mounts, ask: make(chan struct{}, 1), conf: c, ssh: ssh}
+	l.carrier = far.NewCarrier(l.port, l.new)
+	o := s.o
 	l.all.Go(func() { l.report(ctx, w, o) })
-	l.all.Go(func() { w.Stand(ctx, say) })
+	l.all.Go(func() { w.Stand(ctx, l.carrier, o.Say) })
+	l.all.Go(func() { l.watch(ctx, o.Times.SSH, o.StartSSH, o.Say) })
 	return l
 }
 
@@ -213,12 +241,13 @@ func (l *line) report(ctx context.Context, w far.Way, o Serving) {
 		// As in Run, the link outlives the agent.
 		k := link.Start(context.Background(), w.Report(yield), wire.Hello{Proto: wire.Proto, Version: Version, Machine: w.Machine})
 		l.set(k, why)
-		err := agent.Run(ctx, agent.Options{Link: k, Open: l.opener(), Log: o.Say, Show: l.show})
+		err := agent.Run(ctx, agent.Options{Link: k, Open: l.opener(), Log: o.Say, Show: l.show, Trouble: l.trouble})
 		k.Close()
 		if ctx.Err() != nil || err == nil {
 			return
 		}
 		why = err.Error()
+		l.forget() // the controller says no: it will not tell when a seat ends
 		l.set(nil, why)
 		o.Say(fmt.Sprintf("%v. The agent tries again in %s", err, o.Times.Rest))
 		select {
@@ -250,10 +279,16 @@ func (l *line) reads() conf.Agent {
 	return l.conf
 }
 
-func (l *line) setConf(c conf.Agent) {
+func (l *line) setConf(c conf.Agent, ssh int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.conf = c
+	if l.conf = c; ssh != l.ssh {
+		l.ssh = ssh
+		select {
+		case l.ask <- struct{}{}:
+		default:
+		}
+	}
 }
 
 func (l *line) set(k *link.Client, rests string) {
@@ -265,9 +300,34 @@ func (l *line) set(k *link.Client, rests string) {
 
 func (l *line) show(a agent.Shown) {
 	l.mu.Lock()
-	l.shown = a
+	l.shown, l.holds, l.near = a, len(a.Seats) > 0, time.Now()
 	l.mu.Unlock()
 	l.new()
+}
+
+func (l *line) forget() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.holds = false
+}
+
+// busy tells whether a seat here keeps the computer awake. Without the controller the last ones do so for a while; when the door does not
+// want this computer any more, they do not.
+func (l *line) busy(alone time.Duration) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.link != nil {
+		switch st := l.link.State(); {
+		case st.Up:
+			l.near = time.Now()
+		case errors.Is(st.Err, far.ErrRefused):
+			l.holds = false
+		}
+	}
+	if time.Since(l.near) > alone {
+		l.holds = false
+	}
+	return l.holds
 }
 
 // saw takes what a round has found of the drives.
@@ -303,9 +363,13 @@ func (s *server) tell(ctx context.Context) {
 	if s.conf.HasJoined() {
 		n.State, n.Why = Lost, s.key
 	}
+	busy := false
 	if s.line != nil {
 		rep, conn, used = s.line.into(&n)
+		n.Carried = s.line.carrier.Count()
+		busy = s.line.busy(s.o.Times.Alone)
 	}
+	s.awake(busy || n.Carried > 0)
 	seen := s.drives
 	if rep != nil {
 		seen = s.line.drives()
@@ -343,6 +407,26 @@ func (s *server) tell(ctx context.Context) {
 		s.last, s.wrote, s.fails = n, now, 0
 	} else if s.fails++; s.fails == tellFails {
 		s.o.Say("cannot write the status: " + err.Error())
+	}
+}
+
+// awake keeps the computer awake, or lets it sleep when its settings say so.
+func (s *server) awake(yes bool) {
+	switch {
+	case s.o.Awake == nil || yes == (s.sleep != nil):
+	case yes:
+		free, err := s.o.Awake()
+		if err != nil { // it is tried again with each look
+			if err.Error() != s.noAwake {
+				s.noAwake = err.Error()
+				s.o.Say("this computer may go to sleep while a job runs here: " + s.noAwake)
+			}
+			return
+		}
+		s.sleep, s.noAwake = free, ""
+	default:
+		s.sleep()
+		s.sleep = nil
 	}
 }
 

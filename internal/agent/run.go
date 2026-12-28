@@ -307,29 +307,33 @@ func (a *agent) round(ctx context.Context) {
 		if !slices.Contains(a.machines, m) {
 			continue // no longer watched
 		}
-		trouble := ""
+		unread := ""
 		switch {
 		case errors.Is(x.err, read.ErrFirst):
 			continue
 		case errors.Is(x.err, read.ErrOff):
 			rep.NotRunning = append(rep.NotRunning, m.Name)
 		case x.err != nil:
-			trouble = "cannot be read: " + x.err.Error()
+			unread = "cannot be read: " + x.err.Error()
 		case r.NoDocker != nil && (m.Docker || m.ids != nil): // where it has answered before, a job may have its containers there
-			trouble = "Docker does not answer: " + r.NoDocker.Error()
+			unread = "Docker does not answer: " + r.NoDocker.Error()
 			if !m.Docker { // no runner needs it, so it may have been removed: only a new agent does not know that it was there
-				trouble += ". If it is gone from this machine for good, start the agent again"
+				unread += ". If it is gone from this machine for good, start the agent again"
 			}
 		}
-		if trouble != "" {
-			rep.Troubles = append(rep.Troubles, wire.Trouble{Machine: m.Name, Reason: trouble})
+		of := "" // the computer itself: those inside it are closed with it
+		if a.o.Trouble != nil && m.Kind != view.KindWSL {
+			of = a.o.Trouble()
 		}
-		if trouble != m.trouble && trouble != "" {
-			a.log(m.Name + ": " + trouble)
+		if why := trouble(unread, of); why != "" {
+			rep.Troubles = append(rep.Troubles, wire.Trouble{Machine: m.Name, Reason: why})
 		}
-		m.trouble = trouble
-		if x.err != nil || trouble != "" {
-			continue
+		if unread != m.trouble && unread != "" {
+			a.log(m.Name + ": " + unread)
+		}
+		m.trouble = unread
+		if x.err != nil || unread != "" {
+			continue // without numbers: what was not read well would say that the jobs have ended
 		}
 		var stopped []*kill
 		if r.NoDocker == nil {

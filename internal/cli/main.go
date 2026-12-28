@@ -23,9 +23,10 @@ const (
 	codeOK    = 0
 	codeWrite = 1  // stdout cannot be written
 	codeWrong = 2  // the command line, the configuration, or the wrong place
-	codeNever = 3  // no runner for it
+	codeNever = 3  // no runner for it, or no machine that it could connect to
 	codeGone  = 4  // the job is over
 	codeAway  = 69 // no controller, or it cannot do its work
+	codeFull  = 75 // not now: every place is taken
 	codeLost  = 76 // the machine of the job restarted
 )
 
@@ -95,6 +96,8 @@ var commands = []command{
 	{"resume", "<machine>", "for the owner: end a pause", moreMachine, resume},
 	{"allow", "<machine>", "for the owner: let a project use the exclusive runners of a machine", moreMachine, allow},
 	{"drop", "<id>", "for the owner: remove a job that is stuck, whatever still runs", "", drop},
+
+	{"connect", "<machine>", "be the way of ssh to a machine behind the door: its ProxyCommand", moreConnect, connect},
 
 	{"controller", "", "decide which job starts when; one on the whole network", "", controllerMain},
 	{"door", "", "let agents of the network in to the controller on this machine", moreDoor, doorMain},

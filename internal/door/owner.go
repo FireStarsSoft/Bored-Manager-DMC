@@ -19,7 +19,7 @@ import (
 //
 //	{"want":"code","machine":"win-2"}    {"ok":true,"code":"dmc-join-1...","left_s":900}
 //	{"want":"who"}                       {"ok":true,"machines":[{"machine":"win-2","since":"...","reports":1,"stands":true,"carries":0}]}
-//	{"want":"carry","machine":"win-2"}   {"ok":true}, or {"ok":false,"why":"..."}
+//	{"want":"carry","machine":"win-2"}   {"ok":true}, or {"ok":false,"why":"...","lacks":"agent"}
 //	{"want":"remove","machine":"win-2"}  {"ok":true}
 const SocketName = "door.sock"
 
@@ -40,11 +40,21 @@ const (
 // Answer is the line of the door. Without OK, Why says why not.
 type Answer struct {
 	OK       bool      `json:"ok"`
-	Why      string    `json:"why,omitempty"` // may have words of an agent in it: not fit for a terminal, see view.Clean
+	Why      string    `json:"why,omitempty"`   // may have words of an agent in it: not fit for a terminal, see view.Clean
+	Lacks    string    `json:"lacks,omitempty"` // to carry: which part is missing, when that is known
 	Code     string    `json:"code,omitempty"`
 	LeftS    int64     `json:"left_s,omitempty"` // seconds for which the code is good
 	Machines []Machine `json:"machines,omitempty"`
 }
+
+// What can be missing on the way to a machine.
+const (
+	LacksDoor    = "door"    // a door does not say this of itself: dmc connect does, where it finds none
+	LacksMachine = "machine" // none of this name has joined
+	LacksAgent   = "agent"   // it does not wait at the door, or does not come
+	LacksSSH     = "ssh"     // its agent has no port for it
+	LacksPlace   = "place"   // there are as many connections as may be. When one ends, there is room
+)
 
 // Machine is one that has joined, and what it does here now.
 type Machine struct {
@@ -142,13 +152,13 @@ func (d *Door) remove(machine string) error {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.cut(machine)
+	d.cut(machine, arrival{why: machine + " was removed at the door", lacks: LacksMachine})
 	return nil
 }
 
 // cut ends all that a machine has open here, and forgets it: what comes with another key begins anew. Its old key must be out of pins by
-// now. The caller has mu.
-func (d *Door) cut(machine string) {
+// now. no is for those who wait for its agent. The caller has mu.
+func (d *Door) cut(machine string, no arrival) {
 	m := d.machines[machine]
 	if m == nil {
 		return
@@ -157,7 +167,7 @@ func (d *Door) cut(machine string) {
 		g.cut()
 	}
 	for _, c := range m.calls {
-		c.settle(arrival{why: "the key of " + machine + " was taken away or replaced"})
+		c.settle(no)
 		if c.agent != nil {
 			c.agent.conn.Close()
 		}

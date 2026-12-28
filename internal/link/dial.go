@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
@@ -33,7 +34,7 @@ func to(l conf.Link, g wire.Gate) Dialer {
 			return nil, err
 		}
 		if len(l.Connect) > 0 {
-			return start(l.Connect[0], l.Connect[1:])
+			return open(l.Connect[0], l.Connect[1:])
 		}
 		if l.Controller == "local" {
 			return local(ctx, g)
@@ -46,8 +47,16 @@ func to(l conf.Link, g wire.Gate) Dialer {
 		if err != nil {
 			return nil, err
 		}
-		return start(ssh, args)
+		return open(ssh, args)
 	}
+}
+
+func open(name string, args []string) (io.ReadWriteCloser, error) {
+	p, err := start(name, args)
+	if err != nil {
+		return nil, err // and not p: that would be an interface that is not nil
+	}
+	return p, nil
 }
 
 // local connects over the socket, where no gateway writes the first line. Who can open the socket may do everything.
@@ -74,13 +83,25 @@ func local(ctx context.Context, g wire.Gate) (io.ReadWriteCloser, error) {
 // is off, whatever the configuration of the user says. Off too is what would give the controller a way back to this machine, or
 // fail because a port is taken by the connection before.
 func sshArgs(l conf.Link, g wire.Gate) ([]string, error) {
+	words := []string{"gateway"}
+	if g.Role == wire.Agent {
+		words = append(words, "--role", string(g.Role), "--machine", quoted(g.Machine))
+	}
+	return sshFor(l, words...)
+}
+
+// quoted is for a shell on the controller, which reads the arguments: nothing says what a name may have in it.
+func quoted(name string) string { return "'" + strings.ReplaceAll(name, "'", `'\''`) + "'" }
+
+// sshFor is for a dmc on the controller with these words behind it.
+func sshFor(l conf.Link, words ...string) ([]string, error) {
 	switch {
 	case l.Controller == "" || strings.HasPrefix(l.Controller, "-"): // ssh would take the second one as an option
 		return nil, fmt.Errorf("%q is no SSH alias: set controller in client.toml", l.Controller)
 	case l.Program == "":
 		return nil, errors.New("set program in client.toml: the full path of dmc on the controller")
 	}
-	args := []string{
+	return append([]string{
 		"-T",
 		"-o", "BatchMode=yes",
 		"-o", "ConnectTimeout=10",
@@ -91,13 +112,8 @@ func sshArgs(l conf.Link, g wire.Gate) ([]string, error) {
 		"-o", "ClearAllForwardings=yes",
 		"-o", "ForwardAgent=no",
 		"-o", "ForwardX11=no",
-		l.Controller, l.Program, "gateway",
-	}
-	if g.Role == wire.Agent {
-		// A shell on the controller reads this, and nothing says what a name may have in it.
-		args = append(args, "--role", string(g.Role), "--machine", "'"+strings.ReplaceAll(g.Machine, "'", `'\''`)+"'")
-	}
-	return args, nil
+		l.Controller, l.Program,
+	}, words...), nil
 }
 
 // process is a program whose stdin and stdout are the connection.
@@ -107,9 +123,11 @@ type process struct {
 	cmd   *exec.Cmd
 	stdin io.Closer
 	said  tail
+	once  sync.Once
+	ended error // guarded by once
 }
 
-func start(name string, args []string) (io.ReadWriteCloser, error) {
+func start(name string, args []string) (*process, error) {
 	p := &process{cmd: exec.Command(name, args...)}
 	in, err := p.cmd.StdinPipe()
 	if err != nil {
@@ -144,9 +162,21 @@ func (e *exited) Error() string {
 	return text
 }
 
+// ExitCode is that of the program. A dmc over there gives its own, ssh 255.
+func (e *exited) ExitCode() int { return e.code }
+
+// CloseWrite closes stdin. What the program still says can be read.
+func (p *process) CloseWrite() error { return p.stdin.Close() }
+
 // Close closes stdin and waits until the program has ended. It returns an *exited when that was with a code other than 0. A program
-// that had to be killed, or was killed by somebody, has none.
+// that had to be killed, or was killed by somebody, has none. Everybody may call it, also at once, and gets the same: of two calls of
+// Wait one could wait for ever.
 func (p *process) Close() error {
+	p.once.Do(func() { p.ended = p.end() })
+	return p.ended
+}
+
+func (p *process) end() error {
 	p.stdin.Close()
 	kill := time.AfterFunc(grace, func() { p.cmd.Process.Kill() })
 	p.cmd.Wait() // it also closes stdout, which frees a Read

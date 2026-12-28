@@ -77,7 +77,14 @@ func (d *Door) listenTo(t *tls.Conn, who pin.Fingerprint, machine string, rest [
 		}
 		var line wire.DoorLine
 		if json.Unmarshal(text, &line) == nil && line.No != "" {
-			d.decline(who, line.Token, machine+" says: "+line.No)
+			no := arrival{why: machine + " says: " + line.No}
+			switch line.No {
+			case wire.NoSSH:
+				no.lacks = LacksSSH
+			case wire.NoPlace:
+				no.lacks = LacksPlace
+			}
+			d.decline(who, line.Token, no)
 		}
 		time.Sleep(p.wait(text, time.Now()))
 	}

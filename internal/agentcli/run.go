@@ -30,7 +30,7 @@ func serve(p *program) int {
 	defer stop()
 	say := p.logger()
 	say(fmt.Sprintf("dmc-agent %s works as process %d", host.Version, os.Getpid()))
-	err = host.Serve(ctx, host.Serving{Files: files, Home: home, Place: p.Place, Times: p.Times, Say: say})
+	err = host.Serve(ctx, host.Serving{Files: files, Home: home, Place: p.Place, Times: p.Times, Say: say, StartSSH: p.StartSSH, Awake: p.Awake})
 	switch {
 	case errors.Is(err, host.ErrPlace):
 		say(err.Error())

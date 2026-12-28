@@ -25,14 +25,17 @@ var errTaken = errors.New("another agent with the key of this computer has taken
 // Stand keeps the connection on which the door can call this agent, and makes it again whenever it ends, until ctx does. When another
 // agent has taken its place, it lets that one be: from then on it comes in only when the place is free. Otherwise two computers with a
 // copy of one key would push each other out for ever. say hears why it is not there, once for each reason.
-func (w Way) Stand(ctx context.Context, say func(string)) {
+//
+// What the door calls it for goes to k. Those connections live on when this one ends, but not longer than ctx: Stand returns when none is left.
+func (w Way) Stand(ctx context.Context, k *Carrier, say func(string)) {
+	defer k.all.Wait()
 	yield, said := false, ""
 	for n := 0; ; n++ {
-		c, err := w.enter(ctx, wire.WantStand, yield)
+		c, err := w.enter(ctx, wire.DoorAsk{Want: wire.WantStand, Yield: yield})
 		if err == nil {
 			said = ""
 			began := time.Now()
-			err = w.wait(ctx, c)
+			err = w.wait(ctx, c, k)
 			c.Close()
 			if link.Settled(time.Since(began)) {
 				n = 0
@@ -57,7 +60,7 @@ func (w Way) Stand(ctx context.Context, say func(string)) {
 }
 
 // wait hears what the door says, until one side has gone.
-func (w Way) wait(ctx context.Context, c *conn) error {
+func (w Way) wait(ctx context.Context, c *conn, k *Carrier) error {
 	defer context.AfterFunc(ctx, func() { c.NetConn().Close() })()
 	answers, gone, silent := make(chan wire.DoorLine, mostNo), make(chan struct{}), make(chan struct{})
 	go func() {
@@ -88,9 +91,16 @@ func (w Way) wait(ctx context.Context, c *conn) error {
 		case line.No != "" && line.Token == "":
 			return errTaken
 		case line.Do != "":
-			select {
-			case answers <- wire.DoorLine{No: declines(line.Do), Token: line.Token}:
-			default: // it calls and does not take the answers
+			no := func(why string) {
+				select {
+				case answers <- wire.DoorLine{No: why, Token: line.Token}:
+				default: // it calls and does not take the answers
+				}
+			}
+			if line.Do == wire.DoCarry {
+				k.take(ctx, w, line.Token, no)
+			} else {
+				no(declines(line.Do))
 			}
 		}
 	}
@@ -98,10 +108,7 @@ func (w Way) wait(ctx context.Context, c *conn) error {
 
 // declines is why this agent does not come. The owner reads it behind the name of the machine.
 func declines(do string) string {
-	switch do {
-	case wire.DoCarry:
-		return "this version of dmc-agent cannot carry a connection yet"
-	case wire.WantSpeed:
+	if do == wire.WantSpeed {
 		return "this version of dmc-agent cannot measure the speed yet"
 	}
 	return fmt.Sprintf("this version of dmc-agent does not know what %.20q is", do)

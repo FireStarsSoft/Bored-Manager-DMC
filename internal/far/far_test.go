@@ -62,7 +62,7 @@ type desk struct {
 	key         pin.Key // of the agent of win-2
 }
 
-func work(t *testing.T, f func(d *desk)) {
+func work(t *testing.T, f func(d *desk), change ...func(*door.Options)) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		d := &desk{T: t, port: newPort(), owner: newPort(), key: newKey(t)}
@@ -75,8 +75,12 @@ func work(t *testing.T, f func(d *desk)) {
 		if err := os.WriteFile(filepath.Join(dir, "pins.json"), []byte(pins), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		d.Door, err = door.New(door.Options{Folder: dir, Socket: filepath.Join(dir, "none"), Owner: d.owner, Address: "192.0.2.10:7443", Version: "9.9.9",
-			Listen: func() (net.Listener, error) { return d.port, nil }, Limits: door.DefaultLimits(), Log: func(string) {}})
+		o := door.Options{Folder: dir, Socket: filepath.Join(dir, "none"), Owner: d.owner, Address: "192.0.2.10:7443", Version: "9.9.9",
+			Listen: func() (net.Listener, error) { return d.port, nil }, Limits: door.DefaultLimits(), Log: func(string) {}}
+		for _, c := range change {
+			c(&o)
+		}
+		d.Door, err = door.New(o)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -203,7 +207,7 @@ func TestTheAnswerToARepairIsLost(t *testing.T) {
 	work(t, func(d *desk) {
 		ctx, stop := context.WithCancel(d.Context())
 		var agent sync.WaitGroup
-		agent.Go(func() { d.way(d.key).Stand(ctx, func(string) {}) })
+		agent.Go(func() { d.way(d.key).Stand(ctx, noSSH(), func(string) {}) })
 		defer func() { stop(); agent.Wait() }()
 		if !d.stands() {
 			t.Fatal("it does not stand")
@@ -285,7 +289,7 @@ func TestWords(t *testing.T) {
 			return w
 		}
 		check := func(w Way) error { _, err := w.Check(d.Context(), s); return err }
-		stand := func(w Way) error { _, err := w.enter(d.Context(), wire.WantStand, false); return err }
+		stand := func(w Way) error { _, err := w.enter(d.Context(), wire.DoorAsk{Want: wire.WantStand}); return err }
 		join := func(w Way) error { _, err := w.Join(d.Context(), s, "anna"); return err }
 		for name, c := range map[string]struct {
 			err   error
@@ -404,7 +408,8 @@ type path struct {
 	d     *desk
 	mu    sync.Mutex
 	dials []time.Time
-	mute  *bool // of the newest connection
+	mute  *bool         // of the newest connection
+	full  chan struct{} // nil: it takes what is sent. Else nobody takes more until this is closed
 }
 
 func (p *path) dial(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -422,8 +427,11 @@ func (p *path) dial(ctx context.Context, _, _ string) (net.Conn, error) {
 		for {
 			n, err := from.Read(b)
 			p.mu.Lock()
-			lost := *mute
+			lost, full := *mute, p.full
 			p.mu.Unlock()
+			if full != nil {
+				<-full
+			}
 			if lost && err == nil {
 				continue
 			}
@@ -448,6 +456,20 @@ func (p *path) silence() {
 	*p.mute = true
 }
 
+// stop lets nothing through any more, so that those who send have to wait. free ends that.
+func (p *path) stop() (free func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	full := make(chan struct{})
+	p.full = full
+	return func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.full = nil
+		close(full)
+	}
+}
+
 func (p *path) count() int {
 	synctest.Wait()
 	p.mu.Lock()
@@ -464,7 +486,7 @@ func TestTheDoorGoesSilent(t *testing.T) {
 		defer stop()
 		var n notes
 		ended := make(chan struct{})
-		go func() { w.Stand(ctx, n.say); close(ended) }()
+		go func() { w.Stand(ctx, noSSH(), n.say); close(ended) }()
 		// Signs of life go both ways, so a connection on which nothing happens stays.
 		if time.Sleep(10*time.Minute + time.Second); !d.stands() || p.count() != 1 {
 			t.Fatalf("after ten minutes: %v, %d connections, %s", d.stands(), p.count(), n.all())
@@ -498,7 +520,7 @@ func TestTwoThatStandWithOneKey(t *testing.T) {
 			w.dial = a.path.dial
 			var ctx context.Context
 			ctx, a.stop = context.WithCancel(context.Background())
-			go func() { w.Stand(ctx, a.notes.say); close(a.ended) }()
+			go func() { w.Stand(ctx, noSSH(), a.notes.say); close(a.ended) }()
 			synctest.Wait()
 			return a
 		}
@@ -521,24 +543,4 @@ func TestTwoThatStandWithOneKey(t *testing.T) {
 			t.Errorf("nobody stands: %s", old.notes.all())
 		}
 	})
-}
-
-func TestItSaysNoToACall(t *testing.T) {
-	work(t, func(d *desk) {
-		ctx, stop := context.WithCancel(d.Context())
-		ended := make(chan struct{})
-		go func() { d.way(d.key).Stand(ctx, func(string) {}); close(ended) }()
-		synctest.Wait()
-		began := time.Now()
-		if a := d.ask(`{"want":"carry","machine":"win-2"}`); a.OK || a.Why != "win-2 says: this version of dmc-agent cannot carry a connection yet" || time.Since(began) > time.Second {
-			t.Errorf("%+v after %s", a, time.Since(began))
-		}
-		stop()
-		<-ended
-	})
-	for do, want := range map[string]string{"speed": "cannot measure the speed yet", "dance": `does not know what "dance" is`} {
-		if got := declines(do); !strings.Contains(got, want) {
-			t.Errorf("%s: %s", do, got)
-		}
-	}
 }

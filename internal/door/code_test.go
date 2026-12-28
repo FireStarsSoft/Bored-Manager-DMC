@@ -273,6 +273,26 @@ func TestJoinAgainWithANewKey(t *testing.T) {
 	})
 }
 
+// A call that waits while the machine gets a new key can be made again. One to a machine that is removed cannot.
+func TestACallWhileTheKeyGoes(t *testing.T) {
+	for want, end := range map[string]func(*desk){
+		LacksAgent:   func(d *desk) { d.signIn(newKey(t), wantJoin(d.code("win-2"), "anna")) },
+		LacksMachine: func(d *desk) { d.answers(`{"want":"remove","machine":"win-2"}` + "\n") },
+	} {
+		work(t, nil, func(d *desk) {
+			stand := d.signIn(d.agents["win-2"], wantStand)
+			owner := d.ask(carryTo("win-2"))
+			d.called(stand, 1)
+			end(d)
+			time.Sleep(lastWords)
+			var a Answer
+			if d.one(owner, &a); a.OK || !strings.HasPrefix(a.Why, "win-2 ") || a.Lacks != want {
+				t.Errorf("%+v, want %s", a, want)
+			}
+		})
+	}
+}
+
 func TestAJoinThatTheDiskDoesNotTake(t *testing.T) {
 	work(t, nil, func(d *desk) {
 		agent, _ := d.report(wantReport)

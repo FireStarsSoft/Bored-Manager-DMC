@@ -112,7 +112,7 @@ func (d *Door) take(who pin.Fingerprint, ask wire.DoorAsk) (machine, why string)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if !again {
-		d.cut(c.machine)
+		d.cut(c.machine, arrival{why: c.machine + " joins again just now, with a new key. Try again in a moment", lacks: LacksAgent})
 	}
 	return c.machine, ""
 }

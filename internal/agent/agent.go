@@ -16,6 +16,8 @@ type Options struct {
 	// Open starts the reader of a machine. The caller adds what stands in the configuration of this computer.
 	Open func(w wire.Watched) (read.Reader, error)
 	Log  func(text string)
+	// Trouble says why this computer shall get no new job although it can be read, or nothing. Its numbers go on. nil: there is never one.
+	Trouble func() string
 	// Show, when it is there, hears what the agent knows, whenever something in it is new. The agent waits until it returns.
 	Show func(Shown)
 	// Computer looks up what the computer is called and its addresses. nil: from the system.

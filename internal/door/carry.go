@@ -28,11 +28,12 @@ type call struct {
 
 // arrival is the agent at the door, or the reason why it is not.
 type arrival struct {
-	why  string
-	g    *guest
-	t    *tls.Conn
-	rest []byte        // came with its first line
-	over chan struct{} // to be closed when g is not needed any more
+	why   string
+	lacks string // see Answer
+	g     *guest
+	t     *tls.Conn
+	rest  []byte        // came with its first line
+	over  chan struct{} // to be closed when g is not needed any more
 }
 
 // settle ends the waiting of the owner, once. The caller has Door.mu.
@@ -45,21 +46,21 @@ func (c *call) settle(a arrival) {
 
 // call connects the owner with a machine, through the agent there. rest came with his line.
 func (d *Door) call(owner *guest, machine string, rest []byte) {
-	c, why := d.ring(machine)
-	if why != "" {
-		owner.refuse(owner.conn, why)
+	c, no := d.ring(machine)
+	if no.why != "" {
+		owner.finish(owner.conn, Answer{Why: no.why, Lacks: no.lacks})
 		return
 	}
 	defer d.forget(c)
 	late := time.AfterFunc(d.o.Limits.Pair, func() {
 		d.mu.Lock()
 		defer d.mu.Unlock()
-		c.settle(arrival{why: fmt.Sprintf("%s was called, and has not come within %s", machine, d.o.Limits.Pair)})
+		c.settle(arrival{why: fmt.Sprintf("%s was called, and has not come within %s", machine, d.o.Limits.Pair), lacks: LacksAgent})
 	})
 	defer late.Stop()
 	a := <-c.came
 	if a.why != "" {
-		owner.refuse(owner.conn, a.why)
+		owner.finish(owner.conn, Answer{Why: a.why, Lacks: a.lacks})
 		return
 	}
 	defer close(a.over)
@@ -67,7 +68,7 @@ func (d *Door) call(owner *guest, machine string, rest []byte) {
 		g.conn.SetDeadline(time.Now().Add(d.o.Limits.Stuck))
 	}
 	if answer(a.t, wire.DoorAnswer{OK: true, Machine: machine}) != nil {
-		owner.refuse(owner.conn, "the connection from "+machine+" was cut")
+		owner.finish(owner.conn, Answer{Why: "the connection from " + machine + " was cut", Lacks: LacksAgent})
 		return
 	}
 	if answer(owner.conn, Answer{OK: true}) == nil {
@@ -75,8 +76,8 @@ func (d *Door) call(owner *guest, machine string, rest []byte) {
 	}
 }
 
-// ring asks the agent of a machine to come. Without a reason why not, the caller waits for it.
-func (d *Door) ring(machine string) (c *call, why string) {
+// ring asks the agent of a machine to come. When no says nothing, the caller waits for it.
+func (d *Door) ring(machine string) (c *call, no arrival) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	all := 0
@@ -86,23 +87,25 @@ func (d *Door) ring(machine string) (c *call, why string) {
 	m, most := d.machines[machine], d.o.Limits
 	switch {
 	case d.over:
-		return nil, "the door stops"
+		return nil, arrival{why: "the door stops", lacks: LacksDoor}
+	case !d.pins.has(machine):
+		return nil, arrival{why: fmt.Sprintf("no machine with the name %s has joined at the door", machine), lacks: LacksMachine}
 	case m == nil || len(m.stands.in) == 0:
-		return nil, fmt.Sprintf("no agent of %s waits at the door. It is off or cut off, or has never joined", machine)
+		return nil, arrival{why: fmt.Sprintf("no agent of %s waits at the door. It is off, asleep or cut off, or its agent does not run", machine), lacks: LacksAgent}
 	case len(m.calls) >= most.Carries:
-		return nil, fmt.Sprintf("%s has %d connections through the door already, and more are not possible", machine, len(m.calls))
+		return nil, arrival{why: fmt.Sprintf("%s has %d connections through the door already, and more are not possible", machine, len(m.calls)), lacks: LacksPlace}
 	case all >= most.AllCarries:
-		return nil, fmt.Sprintf("the door carries %d connections already, and more are not possible", all)
+		return nil, arrival{why: fmt.Sprintf("the door carries %d connections already, and more are not possible", all), lacks: LacksPlace}
 	}
 	agent := m.stands.in[0]
 	c = &call{who: agent.who, token: rand.Text(), came: make(chan arrival, 1)}
 	select {
 	case agent.calls <- wire.DoorLine{Do: wire.DoCarry, Machine: machine, Token: c.token}:
 	default: // the ones before are still on their way
-		return nil, "the agent of " + machine + " does not take the call"
+		return nil, arrival{why: "the agent of " + machine + " does not take the call", lacks: LacksAgent}
 	}
 	m.calls = append(m.calls, c)
-	return c, ""
+	return c, arrival{}
 }
 
 // forget is for a call that has ended.
@@ -127,11 +130,11 @@ func (d *Door) waits(who pin.Fingerprint, token string) *call {
 }
 
 // decline: an agent does not come.
-func (d *Door) decline(who pin.Fingerprint, token, why string) {
+func (d *Door) decline(who pin.Fingerprint, token string, no arrival) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if c := d.waits(who, token); c != nil {
-		c.settle(arrival{why: why})
+		c.settle(no)
 	}
 }
 

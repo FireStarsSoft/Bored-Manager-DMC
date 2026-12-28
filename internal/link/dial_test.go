@@ -40,6 +40,15 @@ func standIn(what string, args []string) {
 		fmt.Fprint(os.Stderr, args[1])
 		code, _ := strconv.Atoi(args[0])
 		os.Exit(code)
+	case "helper": // says nothing until stdin ends, and leaves somebody behind who has its stderr
+		self, _ := os.Executable()
+		cmd := exec.Command(self, "stand-in", "sleep")
+		cmd.Stderr = os.Stderr
+		cmd.Start()
+		io.Copy(io.Discard, os.Stdin)
+		os.Exit(7)
+	case "sleep":
+		time.Sleep(3 * time.Second)
 	case "hang": // reads nothing and does not care for the end of stdin
 		fmt.Println("here")
 		time.Sleep(time.Minute)
@@ -125,6 +134,32 @@ func TestProcessThatHangs(t *testing.T) {
 	}
 }
 
+// The limit of a command ends a program while the command itself does so because nothing comes any more. A program that ssh has started may
+// still have its stderr then, as with a ProxyJump.
+func TestProcessThatTwoClose(t *testing.T) {
+	conn, err := standInFor(t, "helper")(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const callers = 3
+	ends := make(chan error, callers)
+	for range callers {
+		go func() { ends <- conn.Close() }()
+	}
+	late := time.After(20 * time.Second)
+	for i := range callers {
+		select {
+		case err := <-ends:
+			var e *exited
+			if !errors.As(err, &e) || e.code != 7 {
+				t.Errorf("Close: %v", err)
+			}
+		case <-late:
+			t.Fatalf("%d of %d calls of Close have come back after 20 s", i, callers)
+		}
+	}
+}
+
 func TestHowSSHEnded(t *testing.T) {
 	for _, x := range []struct {
 		args []string
@@ -154,6 +189,30 @@ func TestHowSSHEnded(t *testing.T) {
 	}
 }
 
+// The end of stdin is no end of the program: what it still says arrives.
+func TestAProgramAfterItsStdin(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := start(self, []string{"stand-in", "echo", "7"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	size := 1 << 20
+	go func() {
+		p.Write(make([]byte, size))
+		p.CloseWrite()
+	}()
+	if b, err := io.ReadAll(p); len(b) != size || err != nil {
+		t.Errorf("%d bytes, %v", len(b), err)
+	}
+	var left interface{ ExitCode() int }
+	if err := p.Close(); !errors.As(err, &left) || left.ExitCode() != 7 {
+		t.Errorf("%v", err)
+	}
+}
+
 func TestTail(t *testing.T) {
 	var said tail
 	for i := range 5000 {
@@ -180,6 +239,14 @@ func TestSSHArgs(t *testing.T) {
 		if want := want + " --role agent --machine " + more; err != nil || strings.Join(got, " ") != want {
 			t.Errorf("%v\n%s\nwant\n%s", err, strings.Join(got, " "), want)
 		}
+	}
+	// The question for the door goes the same way.
+	got, err = sshFor(conf.Link{Controller: "lab-1", Program: "/usr/local/bin/dmc"}, "connect", "--pass", quoted("win-2"))
+	if want := strings.TrimSuffix(want, "gateway") + "connect --pass 'win-2'"; err != nil || strings.Join(got, " ") != want {
+		t.Errorf("%v\n%s\nwant\n%s", err, strings.Join(got, " "), want)
+	}
+	if _, err := Beside(conf.Link{Program: "/usr/local/bin/dmc"}, "win-2", "connect"); err == nil || !strings.Contains(err.Error(), "client.toml") {
+		t.Errorf("without a controller: %v", err)
 	}
 	for _, l := range []conf.Link{{Program: "/usr/local/bin/dmc"}, {Controller: "-oProxyCommand=x", Program: "/usr/local/bin/dmc"}, {Controller: "lab-1"}} {
 		if _, err := To(l)(t.Context()); err == nil || !strings.Contains(err.Error(), "client.toml") {

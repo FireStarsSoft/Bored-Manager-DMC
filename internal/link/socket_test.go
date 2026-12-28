@@ -124,6 +124,35 @@ func TestLocal(t *testing.T) {
 	}
 }
 
+func TestDialDoor(t *testing.T) {
+	path := filepath.Join(folder(t), "dmc", "door.sock")
+	_, err := DialDoor(t.Context(), path)
+	contains(t, err, "start dmc door")
+	l := listen(t, path)
+	go func() {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		b, _ := io.ReadAll(c) // until the other side has ended its half
+		c.Write(append(b, '!'))
+		c.Close()
+	}()
+	c, err := DialDoor(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.(net.Conn).SetDeadline(time.Now().Add(30 * time.Second))
+	io.WriteString(c, "over")
+	// Windows now and then loses the end of a half that comes at once after the last write. Doors run on Linux.
+	time.Sleep(50 * time.Millisecond)
+	c.CloseWrite()
+	if b, err := io.ReadAll(c); string(b) != "over!" || err != nil {
+		t.Errorf("%q, %v", b, err)
+	}
+}
+
 func TestLocalAgent(t *testing.T) {
 	dir := folder(t)
 	t.Setenv("XDG_RUNTIME_DIR", dir)

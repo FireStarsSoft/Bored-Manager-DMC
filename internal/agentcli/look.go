@@ -109,7 +109,11 @@ func status(p *program, args []string) int {
 	case s.State == host.New:
 		p.say("This computer is not connected to a controller, and sends nothing. To connect it: dmc-agent connect")
 	case s.State == host.Up:
-		p.say("%s is connected to %s%s. %s. It is only measured.", s.Machine, s.Address, ping(s.Ping), jobs(s.Jobs))
+		text := fmt.Sprintf("%s is connected to %s%s. %s.", s.Machine, s.Address, ping(s.Ping), jobs(s.Jobs))
+		if c, err := conf.WatchOwnAgent(files.Config); err == nil && c.SSHPort == nil {
+			text += " It is only measured."
+		}
+		p.say("%s", text)
 		if s.Why != "" {
 			p.say("The controller did not use the last report: %s", s.Why)
 		}
@@ -119,6 +123,9 @@ func status(p *program, args []string) int {
 			text += ": " + strings.TrimSuffix(s.Why, ".")
 		}
 		p.say("%s. The agent goes on trying.", text)
+	}
+	if s.Carried > 0 {
+		p.say("SSH connections through this agent: %d. They end when it does.", s.Carried)
 	}
 	p.drives(s.Drives)
 	if len(s.Skipped) > 0 {

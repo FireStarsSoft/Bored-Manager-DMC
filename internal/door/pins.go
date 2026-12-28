@@ -167,6 +167,11 @@ func (p *pins) machine(f pin.Fingerprint) string {
 	return ""
 }
 
+// has tells whether a machine has joined.
+func (p *pins) has(machine string) bool {
+	return slices.ContainsFunc(p.all(), func(o pinned) bool { return o.Machine == machine })
+}
+
 // set gives a machine this key and this account in place of those that it had. When it returns without an error, that is on the disk.
 func (p *pins) set(machine string, f pin.Fingerprint, user string, since time.Time) error {
 	p.mu.Lock()

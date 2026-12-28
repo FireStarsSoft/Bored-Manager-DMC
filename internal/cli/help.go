@@ -34,7 +34,7 @@ Commands:
   look      queue, machines, job, mine, history, screen, probe
   owner     pause, resume, allow, drop
   services  controller, door, agent, gateway
-  other     help, version
+  other     connect, help, version
 
 dmc help <command> says what a command does and lists its flags.
 `
@@ -87,6 +87,22 @@ Exit code 76: the machine of the job restarted, look at what was left behind.
 `
 
 const moreMachine = `<machine> is its ID or its name, as in dmc machines.
+`
+
+const moreConnect = `In ~/.ssh/config on this computer:
+  Host win-2
+    User anna
+    ProxyCommand dmc connect %h
+    HostKeyAlias win-2
+    ServerAliveInterval 30
+    ForwardAgent no
+Then ssh, scp, sftp and docker -H ssh://win-2 reach it. dmc only carries bytes:
+ssh signs in over there by itself, with your key. The way to the controller is
+that of every command, and has to be yours: a key for CI or for an agent cannot
+do this. Exit code 0: the connection has ended; 3: no such machine, or no SSH
+for jobs there; 69: no door, no agent of that machine, or an SSH server that
+does not answer; 75: too many connections, try again later; 255 and 127: ssh
+did not get to the controller.
 `
 
 const moreDoor = `It listens on one port, for agents that do not come over ssh. Each has a key of

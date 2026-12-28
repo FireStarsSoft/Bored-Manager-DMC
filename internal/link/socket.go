@@ -32,6 +32,11 @@ func place(path string) (string, error) {
 }
 
 func dialSocket(ctx context.Context, path string) (net.Conn, error) {
+	return dialOr(ctx, path, "the controller does not run here, start dmc controller")
+}
+
+// dialOr says this when nobody listens there.
+func dialOr(ctx context.Context, path, absent string) (net.Conn, error) {
 	path, err := place(path)
 	if err != nil {
 		return nil, err
@@ -43,7 +48,7 @@ func dialSocket(ctx context.Context, path string) (net.Conn, error) {
 	}
 	// Windows does not say in its error that there is no file.
 	if _, gone := os.Lstat(path); errors.Is(gone, fs.ErrNotExist) || errors.Is(err, refused) {
-		return nil, fmt.Errorf("the controller does not run here, start dmc controller: %w", err)
+		return nil, fmt.Errorf("%s: %w", absent, err)
 	}
 	return nil, err
 }

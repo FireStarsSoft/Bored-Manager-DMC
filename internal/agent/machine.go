@@ -2,6 +2,8 @@ package agent
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/read"
@@ -50,6 +52,12 @@ func (m *machine) read(ctx context.Context, open func(wire.Watched) (read.Reader
 	ctx, cancel := context.WithTimeout(ctx, most)
 	defer cancel()
 	return m.reader.Read(ctx, fresh)
+}
+
+// trouble makes the one sentence that a report may have for a machine: with two of them the controller would refuse all of it. So whatever
+// keeps a machine closed goes through here. A source that has nothing to say is empty.
+func trouble(sources ...string) string {
+	return strings.Join(slices.DeleteFunc(sources, func(s string) bool { return s == "" }), "; ")
 }
 
 func (m *machine) close() {

@@ -67,5 +67,11 @@ type DoorLine struct {
 	Ping    int    `json:"ping,omitempty"`
 }
 
+// Why an agent does not come. The door knows these words, and tells the owner which part is missing.
+const (
+	NoSSH   = "there is no SSH for jobs on this computer: its agent.toml has no ssh_port"
+	NoPlace = "this computer has as many connections through its agent already as are possible"
+)
+
 // DoCarry is what the door calls an agent for. To anything else that stands in Do the agent says no.
 const DoCarry = "carry"

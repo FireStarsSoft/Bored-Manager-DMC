@@ -48,7 +48,8 @@ type Status struct {
 	Drives []Drive     `json:"drives,omitempty"`          // for jobs, the preferred ones first; absent: not looked at yet
 	Docker *bool       `json:"docker,omitempty"`          // it answers; only on Linux
 
-	Jobs []Job `json:"jobs"` // that have a seat here, as the controller has said last
+	Jobs    []Job `json:"jobs"`    // that have a seat here, as the controller has said last
+	Carried int   `json:"carried"` // connections of the owner to the ssh server here, through this agent: they end with it
 
 	Skipped []string `json:"skipped,omitempty"`    // in agent.toml, see conf.OwnAgent
 	Wrong   string   `json:"wrong_file,omitempty"` // agent.toml cannot be used as it is: the one before counts, if there was one

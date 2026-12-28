@@ -5,6 +5,7 @@
 package agentcli
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
@@ -33,11 +34,14 @@ type Setup struct {
 	Place func() (free func(), err error)
 	Times host.Times
 	Self  []string // how this program is started, without the word for what it does
+
+	StartSSH func(context.Context) error // these two: see host.Serving
+	Awake    func() (free func(), err error)
 }
 
 // Usual is the setup of the program.
 func Usual() Setup {
-	s := Setup{Place: host.Place, Times: host.DefaultTimes()}
+	s := Setup{Place: host.Place, Times: host.DefaultTimes(), StartSSH: host.StartSSH, Awake: host.KeepAwake}
 	if path, err := os.Executable(); err == nil {
 		s.Self = []string{path}
 	}

@@ -43,6 +43,8 @@ func TestStatus(t *testing.T) {
 		"quick": {with(func(s *host.Status) { s.Ping = 300 }), "win-2 is connected to 192.0.2.10:7443, less than 1 ms. No job runs here. It is only measured.\n"},
 		"jobs": {with(func(s *host.Status) { s.Jobs = []host.Job{{ID: "j1", Project: "demo"}, {ID: "j2", Project: "shop"}} }),
 			"win-2 is connected to 192.0.2.10:7443, 2 ms. Jobs here: j1 of demo, j2 of shop. It is only measured.\n"},
+		"connections": {with(func(s *host.Status) { s.Carried = 2 }),
+			"win-2 is connected to 192.0.2.10:7443, 2 ms. No job runs here. It is only measured.\nSSH connections through this agent: 2. They end when it does.\n"},
 		"a report that was not used": {with(func(s *host.Status) { s.Why = "too old" }),
 			"win-2 is connected to 192.0.2.10:7443, 2 ms. No job runs here. It is only measured.\nThe controller did not use the last report: too old\n"},
 		"drives": {with(func(s *host.Status) {

@@ -32,7 +32,7 @@ func TestStatusFile(t *testing.T) {
 	}
 	disk, docker := int64(5<<30), false
 	s := Status{Format: StatusFormat, At: time.Now().Round(0), Version: "9.9.9", Machine: "win-2", Address: "192.0.2.10:7443", State: Up, Since: time.Now().Round(0), Ping: 2000,
-		Total: &view.Level{CPU: 8000, Mem: 32 << 30}, Used: &view.Level{}, Disk: &disk, Drives: []Drive{{Drive: view.Drive{Name: "d", Kind: "ssd", Size: 9 << 30, Free: &disk}, Folder: "/d/jobs"}, {Drive: view.Drive{Name: "e", Gone: true}, Folder: "/e/jobs", Why: "no /e/jobs"}}, Docker: &docker, Jobs: []Job{{"j1", "demo", "win-2/wsl"}}, Skipped: []string{"drive"}, Wrong: "x"}
+		Total: &view.Level{CPU: 8000, Mem: 32 << 30}, Used: &view.Level{}, Disk: &disk, Drives: []Drive{{Drive: view.Drive{Name: "d", Kind: "ssd", Size: 9 << 30, Free: &disk}, Folder: "/d/jobs"}, {Drive: view.Drive{Name: "e", Gone: true}, Folder: "/e/jobs", Why: "no /e/jobs"}}, Docker: &docker, Jobs: []Job{{"j1", "demo", "win-2/wsl"}}, Carried: 2, Skipped: []string{"drive"}, Wrong: "x"}
 	if err := s.write(path); err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestStatusFile(t *testing.T) {
 		t.Errorf("%+v, want %+v", *got, s)
 	}
 	for _, key := range []string{`"ping_us":2000`, `"disk_free_bytes":5368709120`, `"docker":false`,
-		`"drives":[{"name":"d","kind":"ssd","size_bytes":9663676416,"free_bytes":5368709120,"folder":"/d/jobs"},{"name":"e","gone":true,"folder":"/e/jobs","why":"no /e/jobs"}]`, `"wrong_file":"x"`, `"jobs":[{"id":"j1","project":"demo","machine":"win-2/wsl"}]`} {
+		`"drives":[{"name":"d","kind":"ssd","size_bytes":9663676416,"free_bytes":5368709120,"folder":"/d/jobs"},{"name":"e","gone":true,"folder":"/e/jobs","why":"no /e/jobs"}]`, `"wrong_file":"x"`, `"carried":2`, `"jobs":[{"id":"j1","project":"demo","machine":"win-2/wsl"}]`} {
 		if !strings.Contains(string(b), key) {
 			t.Errorf("no %s in %s", key, b)
 		}
@@ -84,7 +84,7 @@ func TestThePlaceIsForAnAgentThatHasJoined(t *testing.T) {
 			}
 			return func() { frees.Add(1) }, nil
 		},
-		Times: Times{Look: 10 * time.Millisecond, Write: 50 * time.Millisecond, Rest: time.Second, Door: far.Times{Dial: time.Second, Ping: time.Second, Silent: 3 * time.Second, Stuck: time.Second}}}
+		Times: Times{Look: 10 * time.Millisecond, Write: 50 * time.Millisecond, Rest: time.Second, SSH: time.Minute, Door: far.Times{Dial: time.Second, Ping: time.Second, Silent: 3 * time.Second, Stuck: time.Second}}}
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	ended := make(chan error, 1)

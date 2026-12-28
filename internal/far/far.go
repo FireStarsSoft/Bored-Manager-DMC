@@ -2,7 +2,7 @@
 // until the door calls it. It opens every connection itself, so nothing on this computer has to listen.
 //
 // The door proves first who it is, and only then this side says anything. What the door says is read as that of somebody who may have been
-// captured: one short line, and a call does nothing yet but bring a no.
+// captured: one short line, and a call has nothing in it that says where to go. It leads to the ssh server of this computer or nowhere.
 package far
 
 import (
@@ -66,6 +66,10 @@ type Trouble struct {
 func (t *Trouble) Error() string { return t.text }
 
 func (t *Trouble) Unwrap() error { return t.err }
+
+// ErrRefused is in the error when the door does not take this computer for the machine that agent.toml names, and will not without a new code.
+// It is not when the connection was only cut: that proves nothing.
+var ErrRefused = errors.New("the door refuses this computer")
 
 // conn is a connection to the door after its answer.
 type conn struct {
@@ -158,6 +162,7 @@ func (w Way) atAnswer(ctx context.Context, a wire.DoorAsk, err error) error {
 	switch {
 	case errors.As(err, &op) && op.Op == "remote error" && strings.Contains(op.Err.Error(), "bad certificate"):
 		text = unknown
+		err = fmt.Errorf("%w: %w", ErrRefused, err)
 	case late(ctx, err):
 		text = fmt.Sprintf("the door at %s did not answer in %s", w.Address, w.Times.Dial)
 	case cut(err):
@@ -187,9 +192,9 @@ func bare(err error) error {
 	return err
 }
 
-// enter is ask for what lasts: report and stand.
-func (w Way) enter(ctx context.Context, want string, yield bool) (*conn, error) {
-	c, line, err := w.ask(ctx, wire.DoorAsk{Want: want, Yield: yield})
+// enter is ask for what lasts: report, stand and carry.
+func (w Way) enter(ctx context.Context, ask wire.DoorAsk) (*conn, error) {
+	c, line, err := w.ask(ctx, ask)
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +205,7 @@ func (w Way) enter(ctx context.Context, want string, yield bool) (*conn, error) 
 	}
 	if a.Machine != w.Machine {
 		c.Close()
-		return nil, &Trouble{AtAnswer, fmt.Sprintf("the door knows this computer as %q, and agent.toml says %q. Join again with a new code", a.Machine, w.Machine), nil}
+		return nil, &Trouble{AtAnswer, fmt.Sprintf("the door knows this computer as %q, and agent.toml says %q. Join again with a new code", a.Machine, w.Machine), ErrRefused}
 	}
 	return c, nil
 }
@@ -219,7 +224,7 @@ func read(line []byte, into any, head *wire.DoorAnswer) error {
 // Report is what an agent has in place of ssh. With yield the door lets it in only while no other agent of its machine reports.
 func (w Way) Report(yield bool) link.Dialer {
 	return func(ctx context.Context) (io.ReadWriteCloser, error) {
-		c, err := w.enter(ctx, wire.WantReport, yield)
+		c, err := w.enter(ctx, wire.DoorAsk{Want: wire.WantReport, Yield: yield})
 		if err != nil {
 			return nil, err // and not c: that would be an interface that is not nil
 		}
