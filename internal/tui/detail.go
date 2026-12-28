@@ -103,7 +103,7 @@ func (m Model) detail(width int) [][]Span {
 
 // phase is where the job stands, for the title.
 func (m Model) phase(a *view.Answer, j *view.Job) string {
-	on := " on " + cmp.Or(j.Runner, j.Machine)
+	seat := " on " + on(j)
 	ran := time.Duration(j.Ran) * time.Second
 	switch j.Phase {
 	case view.PhaseQueued, view.PhaseParked:
@@ -116,15 +116,15 @@ func (m Model) phase(a *view.Answer, j *view.Job) string {
 		}
 		return text
 	case view.PhaseGranted:
-		return "Has its seat" + on + ", not started"
+		return "Has its seat" + seat + ", not started"
 	case view.PhaseRunning:
-		return "Running" + on + " for " + view.Ago(ran)
+		return "Running" + seat + " for " + view.Ago(ran)
 	case view.PhaseClosing:
-		return "Closing" + on
+		return "Closing" + seat
 	case view.PhaseEnded:
 		text := upper(strings.ReplaceAll(cmp.Or(j.Result, "ended"), "-", " "))
-		if j.Runner != "" && !j.Started.IsZero() {
-			text += on + " after " + view.Ago(ran)
+		if on(j) != "" && !j.Started.IsZero() {
+			text += seat + " after " + view.Ago(ran)
 		}
 		return text
 	}
@@ -287,7 +287,7 @@ func (m Model) whyNot(width int, a *view.Answer, j *view.Job) [][]Span {
 			lines = append(lines, numbers(strong(Text, c.Runner), 0, v, m.answer(a, j, c, b)))
 			continue
 		}
-		around := runner(a, outer.Machine)
+		around := outer.Machine
 		text := "Fits in " + c.Runner + " itself, but " + c.Runner + " is a part of " + around + ":"
 		if own != nil {
 			text = "Too little is free in " + c.Runner + ", and in " + around + ", which it is a part of:"
@@ -383,7 +383,7 @@ func (m Model) used(width int, a *view.Answer, j *view.Job) [][]Span {
 	}
 	switch {
 	case m.Away != nil || silent(a, machine(a, j.Machine)):
-		return append(rows, row(say(Dim, "Unknown: nothing new has come from "+cmp.Or(j.Runner, j.Machine)+".")))
+		return append(rows, row(say(Dim, "Unknown: nothing new has come from "+on(j)+".")))
 	case j.Used == nil:
 		rows[1] = title(width, "Used")
 		return append(rows, row(say(Dim, "Not measured. It counts as what it holds.")))
@@ -452,8 +452,8 @@ func happened(width int, a *view.Answer, j *view.Job) [][]Span {
 	}
 	now := a.Made.In(zone(a))
 	seat := "ot its seat"
-	if j.Runner != "" {
-		seat += " on " + j.Runner
+	if at := on(j); at != "" {
+		seat += " on " + at
 	}
 	rows := [][]Span{nil, title(width, "What Happened")}
 	for i := 0; i < len(list); i++ {

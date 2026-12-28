@@ -26,6 +26,9 @@ func find(jobs []view.Job, id string) int {
 func (m Model) take(a *view.Answer, now time.Time) Model {
 	at := find(m.list(m.Focus), m.Selected)
 	m.Data, m.Got, m.Away = a, now, nil
+	if ms := a.Controller.Refresh; !m.Chosen && ms > 0 && ms <= time.Hour.Milliseconds() { // newer numbers do not come more often than that
+		m.Every = max(time.Duration(ms)*time.Millisecond, Fastest)
+	}
 	if m.Page == Detail {
 		at = -1
 	}
@@ -60,7 +63,7 @@ func (m Model) settle(at int) Model {
 
 func (m Model) every() time.Duration {
 	if m.Every <= 0 {
-		return 5 * time.Second
+		return usual
 	}
 	return m.Every
 }
@@ -99,6 +102,7 @@ func (m Model) Press(k Key) (Model, Do) {
 
 func (m Model) pace(faster bool) Model {
 	now := m.every()
+	m.Every, m.Chosen = now, true
 	if faster {
 		for _, p := range slices.Backward(Paces) {
 			if p < now {

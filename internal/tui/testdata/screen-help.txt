@@ -1,5 +1,7 @@
-Dev Machines  Overview                                                                     Every 5 s  27/12 10:02:15 +07
+Dev Machines  Overview                                        3 of 3 agents connected  Every 1000 ms  27/12 10:02:15 +07
 What the Words Mean ────────────────────────────────────────────────────────────────────────────────────────────────────
+Machine           Its ID and its name. Commands take either
+Ping              The time to its agent and back. Lost: nothing comes from its agent. Here: the controller runs on it
 Job               One piece of work. The controller gives its ID; the job states its name and description
 Seat              The CPU and RAM that a job holds until its work has ended
 CPU (Threads)     One thread is one logical processor. Used CPU is counted the same way: 2.5 is two and a half threads
@@ -7,7 +9,7 @@ Commit (GiB)      The memory that Windows has promised to programs. It can run o
 Reserved          Never given to a job, so the machine stays usable
 Other Load        Used by programs that have no seat
 Held by Jobs      What the jobs asked for, even while they use less
-wsl               Linux inside win-1. A job there takes room from both
+win-1/wsl         Linux inside win-1. A job there takes room from both
 !                 Important: queued as if it had asked 60 min earlier. One may wait per project
 Parked            No command waits for the job. It keeps its place for at most 24 hours and lets others pass
 
@@ -22,9 +24,7 @@ Dropped           Removed with dmc drop
 
 Keys ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Tab ↑ ↓           The next list, and up and down in it. Enter opens the job marked with >
-+ −               Refresh faster or slower
++ −               Refresh faster or slower, from every 100 ms to every 30000 ms
 This screen only shows. Changes go through commands: dmc --help. History: dmc history
-
-
 
 Esc Back   q Quit

@@ -20,10 +20,11 @@ import (
 )
 
 const (
-	dockerEvery = time.Minute     // asked again after this time also when nothing seems to have changed
-	dockerAgain = 2               // rounds in which it is asked again at once, while the kernel has one more than it
-	dockerWait  = 2 * time.Second // for all answers of one round: the other numbers must not come too late because of Docker
-	dockerMost  = 16 << 20        // bytes of one answer
+	dockerEvery = time.Minute            // asked again after this time also when nothing seems to have changed
+	dockerAgain = 2 * Usual              // for so long it is asked again, while the kernel has one more than it
+	dockerPause = 900 * time.Millisecond // between two such questions: about a second
+	dockerWait  = 2 * time.Second        // for all answers of one round: the other numbers must not come too late because of Docker
+	dockerMost  = 16 << 20               // bytes of one answer
 )
 
 // docker asks Docker, and keeps what it said about its containers: asking takes it far longer than reading the kernel. It belongs
@@ -33,7 +34,7 @@ type docker struct {
 
 	asked   time.Time // zero: ask in any case
 	running []string  // the containers that the kernel had then
-	again   int       // how often it is still asked because they did not agree
+	again   time.Time // until then it is still asked because they did not agree
 	id      string    // of Docker
 	list    []Container
 	last    []Container // of the last round, with what the kernel says
@@ -63,8 +64,9 @@ func (d *docker) name(ctx context.Context, r *Round, now time.Time, fresh bool) 
 	running := slices.Sorted(maps.Keys(seen))
 	due := fresh || d.asked.IsZero() || now.Sub(d.asked) >= dockerEvery || !slices.Equal(running, d.running)
 	// While one runs whose cgroup is somewhere else, others like it can come and go, and the kernel shows nothing of it.
-	hidden := slices.ContainsFunc(d.list, func(c Container) bool { return c.Running && !seen[c.ID].Running })
-	if due || hidden || d.again > 0 {
+	hidden := now.Sub(d.asked) >= Usual-Jitter && slices.ContainsFunc(d.list, func(c Container) bool { return c.Running && !seen[c.ID].Running })
+	again := !now.After(d.again) && now.Sub(d.asked) >= dockerPause
+	if due || hidden || again {
 		if err := d.ask(ctx); err != nil {
 			d.asked = time.Time{}
 			r.NoDocker = err
@@ -72,18 +74,18 @@ func (d *docker) name(ctx context.Context, r *Round, now time.Time, fresh bool) 
 		}
 		d.asked, d.running = now, running
 		// Docker was too early for a container that starts. When it never comes to know it, this has an end.
-		if d.again--; due {
-			d.again = dockerAgain
+		if due {
+			d.again = now.Add(dockerAgain + Jitter)
 		}
 		if d.agrees(running) {
-			d.again = 0
+			d.again = time.Time{}
 		}
 	}
 	r.Docker = d.id
 	for _, c := range d.list {
 		k := seen[c.ID]
 		c.Running = c.Running || k.Running
-		c.Measured, c.Use, c.Limit, c.OOM = k.Measured, k.Use, k.Limit, k.OOM
+		c.New, c.Measured, c.Use, c.Limit, c.OOM = k.New, k.Measured, k.Use, k.Limit, k.OOM
 		r.Containers = append(r.Containers, c)
 	}
 	d.last = r.Containers

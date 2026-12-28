@@ -2,20 +2,32 @@
 
 # here     = "lab-1"      # when the controller also gives seats on its own machine: then that needs no agent
 utc_offset = "+00:00"     # for times of day on the screen
+refresh_ms = 1000         # how often agents report and screens are refreshed, in milliseconds; at least 100,
+                          # and less than half of stale and holder_lost in [times], so below 7500 with the usual 15 s
+# When one round of an agent takes longer than that, its reports come slower, and a seat whose work has ended is given back
+# later, never earlier.
+
+# A change of this file counts after a restart of the controller. That keeps running jobs.
 
 # ---- What there is. reserve is never given to jobs: cpu in threads, the rest in GiB ----
 
 [node.win-1]
+id      = "m1"            # optional: a short name that commands take too, such as dmc pause m1
+address = "192.0.2.11"    # optional: only shown. Without it the first one that the agent reports is shown
+                          # A long IPv6 address is cut on the screen; dmc machines shows it whole where the terminal has room
 kind    = "windows"
 reserve = { cpu = 2, ram = 10, commit = 10 }
 
 # WSL2 is a virtual machine inside Windows, so what it uses is counted there too.
 [node."win-1/wsl"]
+id      = "m2"            # it has no address of its own
 kind    = "wsl-vm"
 parent  = "win-1"
 reserve = { cpu = 2, ram = 2 }
 
 [node.linux-1]
+id           = "m3"
+address      = "192.0.2.13"
 kind         = "linux"
 reserve      = { cpu = 2, ram = 2 }
 min_disk_gib = 15         # with less free space no new job starts

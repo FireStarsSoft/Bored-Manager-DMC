@@ -1,29 +1,29 @@
-Dev Machines  Overview                                        27/12 10:02:15 +07
+Dev Machines  Overview                      3 of 3 connected  27/12 10:02:15 +07
 Machines ───────────────────────────────────────────────────────────────────────
-Machine    Resource         Free   Total                    Status
-win-1      CPU (Threads)     6.8    24.0 //▒▒▒▒███████····· Open
-           RAM (GiB)        21.0    96.0 //▒▒▒▒▒▒▒▒▒███····
-           Commit (GiB)      6.0   112.0 //▒▒▒▒▒▒▒▒▒▒▒▒▒██·
-  wsl      CPU (Threads)    17.9    24.0 //▒▒██············ Open
-  in win-1 RAM (GiB)        32.5    48.0 /▒▒▒▒█············
-linux-1    CPU (Threads)    35.0    64.0 /▒▒▒█████········· Open
-           RAM (GiB)        16.5    64.0 /▒▒▒▒▒▒▒▒▒███·····
-lab-1      CPU (Threads)     5.3     8.0 /////▒▒··········· Open
-           RAM (GiB)        11.7    16.0 //▒▒▒·············
+Machine          IP Address        Ping Resource         Free Status
+m1 win-1         192.0.2.11      0.6 ms CPU (Threads)     6.8 Open
+                                        RAM (GiB)        21.0
+                                        Commit (GiB)      6.0
+  m2 win-1/wsl   in m1                  CPU (Threads)    17.9 Open
+                                        RAM (GiB)        32.5
+m3 linux-1       192.0.2.13      0.4 ms CPU (Threads)    35.0 Open
+                                        RAM (GiB)        16.5
+m4 lab-1         192.0.2.14        Here CPU (Threads)     5.3 Open
+                                        RAM (GiB)        11.7
 
 Running ─────────────────────────────────────────────────── 3 jobs, used of held
-  ID    Job          Machine  CPU (Threads)    RAM (GiB)        Running
-  j140  win-build    win-1    8 held           12 held          31 min
-  j141  api-test     wsl      1.1 of 2         0.8 of 2         24 min
-  j142  e2e-smoke    linux-1  9.3 of 16        7.1 of 12        14 min
+  ID    Job          Machine       CPU (Threads)    RAM (GiB)        Running
+  j140  win-build    win-1         8 held           12 held          31 min
+  j141  api-test     win-1/wsl     1.1 of 2         0.8 of 2         24 min
+  j142  e2e-smoke    linux-1       9.3 of 16        7.1 of 12        14 min
 
 Waiting ───────────────────────────────────────────────── 3 jobs, ! is important
     ID    Job          CPU  RAM  Waiting  Starts
 > ! j143  preflight      8   24    9 min  On linux-1 after j142 ends
     j138  asset-bake     8   30   41 min  Parked: nobody waits for it, kept u…
-    j144  soak           4    8    6 min  On wsl after j140 or j141 ends
+    j144  soak           4    8    6 min  On win-1/wsl after j140 or j141 ends
   All release gates for v2 before the tag is set: unit, contract and load, on…
-  Not on wsl: other load on win-1 is too high
+  Not on win-1/wsl: other load on win-1 is too high
 
 Without a Seat ──────────────────────────── 18 containers, counted as other load
 linux-1: shop-stack 14, maps-db 3, quiet_turing 1

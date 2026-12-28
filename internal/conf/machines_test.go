@@ -2,6 +2,7 @@ package conf
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -19,16 +20,20 @@ import (
 const office = `
 here       = "lab-1"
 utc_offset = "+07:00"
+refresh_ms = 1000
 
 [runner.wsl]
 node   = "win-1/wsl"
 labels = ["linux", "x64", "docker", "wsl"]
 
 [node.win-1]
+id      = "m1"
+address = "192.0.2.11"
 kind    = "windows"
 reserve = { cpu = 2, ram = 10, commit = 9.5 }
 
 [node."win-1/wsl"]
+id      = "m2"
 kind    = "wsl-vm"
 parent  = "win-1"
 reserve = { cpu = 1.5, ram = 2 }
@@ -84,7 +89,7 @@ func load(t *testing.T, text string) *Machines {
 func TestMachines(t *testing.T) {
 	got := load(t, office)
 	times := sched.DefaultTimes()
-	times.WarmAgent = 90 * time.Second
+	times.WarmAgent, times.EndReadings = 90*time.Second, 10
 	want := &Machines{
 		Sched: sched.Config{
 			Machines: []sched.MachineConfig{
@@ -102,6 +107,7 @@ func TestMachines(t *testing.T) {
 			Times: times,
 		},
 		Kinds:  []string{view.KindWindows, view.KindWSL, view.KindLinux, view.KindLinux},
+		Labels: []Label{{"m1", "192.0.2.11"}, {ID: "m2"}, {}, {}},
 		Here:   "lab-1",
 		Offset: 7 * 3600,
 		Timing: DefaultTiming(),
@@ -178,6 +184,18 @@ func TestRefusedMachines(t *testing.T) {
 		{`cpu = 1.5`, `cpu = -1`, `node."win-1/wsl".reserve.cpu: expected a number from 0 to a million, found -1`},
 		{`cpu = 1.5`, `cpu = nan`, `node."win-1/wsl".reserve.cpu: expected a number from 0 to a million, found NaN`},
 		{`= 15`, `= 1e300`, `node.linux-1.min_disk_gib: expected a number from 0 to a million, found 1e+300`},
+		// what people know a node by
+		{`id      = "m1"`, `id = "M1"`, `node.win-1.id: "M1" is no ID: a small letter, then at most 7 of a-z, 0-9 and -`},
+		{`id      = "m1"`, `id = "1m"`, `node.win-1.id: "1m" is no ID: a small letter, then at most 7 of a-z, 0-9 and -`},
+		{`id      = "m1"`, `id = "m12345678"`, `node.win-1.id: "m12345678" is no ID: a small letter, then at most 7 of a-z, 0-9 and -`},
+		{`id      = "m1"`, `id = ""`, `node.win-1.id: "" is no ID: a small letter, then at most 7 of a-z, 0-9 and -`},
+		{`id      = "m1"`, `id = 1`, `node.win-1.id: expected text in quotes, found the number 1`},
+		{`id      = "m2"`, `id = "m1"`, `node."win-1/wsl".id: "m1" is the ID of win-1 already`},
+		{`id      = "m2"`, `id = "lab-1"`, `node."win-1/wsl".id: "lab-1" is the name of a node: a command could mean either`},
+		{`id      = "m1"`, `id = "win-1"`, `node.win-1.id: "win-1" is the name of a node: a command could mean either`},
+		{`"192.0.2.11"`, `"192.0.2"`, `node.win-1.address: expected an IP address such as "192.0.2.10", found "192.0.2"`},
+		{`"192.0.2.11"`, `""`, `node.win-1.address: expected an IP address such as "192.0.2.10", found ""`},
+		{`id      = "m2"`, `address = "192.0.2.12"`, `node."win-1/wsl".address: a machine of kind "wsl-vm" has none of its own: it is reached through its parent`},
 		// runners
 		{`node   = "linux-1"`, `node = "linux-2"`, `runner.linux-1.node: there is no node "linux-2": the file has win-1, win-1/wsl, linux-1, lab-1`},
 		{`node   = "linux-1"`, ``, `runner.linux-1.node: missing: the node on which jobs of this runner start`},
@@ -195,14 +213,18 @@ func TestRefusedMachines(t *testing.T) {
 		{`warm_agent = "90s"`, `late = "40s"`, `times.late: beat 30s, answer 20s and late 40s together must stay below holder_lost 1m30s, or commands that are still there count as gone`},
 		{`warm_agent = "90s"`, `holder_lost = "85s"`, `times.late: beat 30s, answer 20s and late 35s together must stay below holder_lost 1m25s, or commands that are still there count as gone`},
 		{`warm_agent = "90s"`, "beat = \"2000000h\"\nanswer = \"2000000h\"", `times.late: beat 2000000h0m0s, answer 2000000h0m0s and late 35s together must stay below holder_lost 1m30s, or commands that are still there count as gone`},
-		{`warm_agent = "90s"`, `round = "15s"`, `times.round: stale 15s must be more than two times round 15s, or a machine closes when one report is late`},
-		{`warm_agent = "90s"`, `round = "7500ms"`, `times.round: stale 15s must be more than two times round 7.5s, or a machine closes when one report is late`},
-		{`warm_agent = "90s"`, `stale = "10s"`, `times.round: stale 10s must be more than two times round 5s, or a machine closes when one report is late`},
-		{`warm_agent = "90s"`, `round = "2562047h"`, `times.round: stale 15s must be more than two times round 2562047h0m0s, or a machine closes when one report is late`},
+		{`refresh_ms = 1000`, `refresh_ms = 7500`, `refresh_ms: stale 15s must be more than two times 7500 ms, or a machine closes when one report is late`},
+		{`warm_agent = "90s"`, `stale = "2s"`, `refresh_ms: stale 2s must be more than two times 1000 ms, or a machine closes when one report is late`},
+		{`refresh_ms = 1000`, `refresh_ms = 99`, `refresh_ms: expected a whole number of milliseconds from 100 on, found 99`},
+		{`refresh_ms = 1000`, `refresh_ms = 0`, `refresh_ms: expected a whole number of milliseconds from 100 on, found 0`},
+		{`refresh_ms = 1000`, `refresh_ms = 100.5`, `refresh_ms: expected a whole number of milliseconds from 100 on, found 100.5`},
+		{`refresh_ms = 1000`, `refresh_ms = -1`, `refresh_ms: expected a number from 0 to a million, found -1`},
+		{`refresh_ms = 1000`, `refresh_ms = "1s"`, `refresh_ms: expected a number, found the text "1s"`},
+		{`refresh_ms = 1000`, `refresh = 1000`, `refresh: unknown key; did you mean refresh_ms?`},
+		{`warm_agent = "90s"`, `round = "5s"`, `times.round: write refresh_ms = 1000, in milliseconds, above the first [table] of the file`},
+		{`warm_agent = "90s"`, `refresh_ms = 500`, `times.refresh_ms: write refresh_ms = 1000, in milliseconds, above the first [table] of the file`},
 		{`warm_agent = "90s"`, `tick = "17500ms"`, `times.tick: late 35s must be more than two times tick 17.5s, or the controller goes on as after a restart again and again`},
 		{`warm_agent = "90s"`, `late = "10s"`, `times.tick: late 10s must be more than two times tick 5s, or the controller goes on as after a restart again and again`},
-		{`warm_agent = "90s"`, "round = \"45s\"\nstale = \"5m\"", `times.round: holder_lost 1m30s must be more than two times round 45s, or the controller ends the connection of an agent between two reports`},
-		{`warm_agent = "90s"`, "round = \"2m\"\nstale = \"5m\"", `times.round: holder_lost 1m30s must be more than two times round 2m0s, or the controller ends the connection of an agent between two reports`},
 		{`warm_agent = "90s"`, `tick = "99ms"`, `times.tick: 99ms is below 100ms`},
 		{`warm_agent = "90s"`, `idle = "1ns"`, `times.idle: 1ns is below 100ms`},
 		// what only package sched looks at
@@ -269,6 +291,7 @@ func TestTimes(t *testing.T) {
 		return all
 	}
 	usual := fields(&Machines{Sched: sched.Config{Times: sched.DefaultTimes()}, Timing: DefaultTiming()})
+	usual["end_readings"] = 10 // it follows from refresh_ms
 	if len(usual) != 21 {
 		t.Errorf("%d times", len(usual))
 	}
@@ -276,6 +299,9 @@ func TestTimes(t *testing.T) {
 		t.Errorf("without [times]: %v", got)
 	}
 	for name, before := range usual {
+		if name == "refresh" {
+			continue // it has a key of its own, see TestRefresh
+		}
 		value, want := `"`+(time.Duration(before)+time.Millisecond).String()+`"`, before+int64(time.Millisecond)
 		if name == "end_readings" {
 			value, want = "7", 7
@@ -287,6 +313,46 @@ func TestTimes(t *testing.T) {
 		got[name] = before
 		if !reflect.DeepEqual(got, usual) {
 			t.Errorf("%s changes another time: %v", name, got)
+		}
+	}
+}
+
+// The work of a job has ended when none was seen for 10 seconds, however often somebody looks.
+func TestRefresh(t *testing.T) {
+	for text, want := range map[string]struct {
+		every    time.Duration
+		readings int
+	}{
+		"":                  {time.Second, 10},
+		"refresh_ms = 100":  {100 * time.Millisecond, 100},
+		"refresh_ms = 250":  {250 * time.Millisecond, 40},
+		"refresh_ms = 3000": {3 * time.Second, 4},
+		"refresh_ms = 5000": {5 * time.Second, 2},
+		"refresh_ms = 7000": {7 * time.Second, 2},
+		"refresh_ms = 100\n[times]\nend_readings = 3": {100 * time.Millisecond, 3},
+		"refresh_ms = 20000\n[times]\nstale = \"1m\"": {20 * time.Second, 2},
+	} {
+		m := load(t, text)
+		if m.Timing.Refresh != want.every || m.Sched.Times.EndReadings != want.readings {
+			t.Errorf("%q: every %s, %d readings", text, m.Timing.Refresh, m.Sched.Times.EndReadings)
+		}
+	}
+}
+
+// A long stale leaves the other limit: the connection of an agent must not end between two reports.
+func TestRefreshAndHolderLost(t *testing.T) {
+	text := "refresh_ms = %d\n[times]\nstale = \"5m\""
+	load(t, fmt.Sprintf(text, 44999))
+	if _, err := LoadMachines(write(t, fmt.Sprintf(text, 45000))); err == nil || !strings.Contains(err.Error(), "refresh_ms: holder_lost 1m30s must be more than two times 45000 ms") {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestNamed(t *testing.T) {
+	m := load(t, office)
+	for name, want := range map[string]string{"m1": "win-1", "m2": "win-1/wsl", "win-1": "win-1", "m9": "m9", "": ""} {
+		if got := m.Named(name); got != want {
+			t.Errorf("%q is %q", name, got)
 		}
 	}
 }

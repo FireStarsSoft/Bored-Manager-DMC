@@ -1,4 +1,4 @@
-Dev Machines  Overview                                                                     Every 5 s  27/12 10:02:15 +07
+Dev Machines  Overview                                        3 of 3 agents connected  Every 1000 ms  27/12 10:02:15 +07
 
 j143 preflight ─────────────────────────────────────────────────────────────────────────── Waiting for 9 min, first of 3
 All release gates for v2 before the tag is set: unit, contract and load, one after the other; the load gate needs

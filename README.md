@@ -118,6 +118,30 @@ You need Go 1.25 or newer. Everything stays in the folder `dist`, which git igno
 
 [packaging](packaging/README.md) has example files for several machines: services, configurations and lines for SSH.
 
+## Several machines
+
+The controller runs on one machine. On each other one an agent runs and connects to it; the controller itself never
+connects to anything. `dmc machines` says which agents are connected, where each machine is, and how long
+the way to its agent and back takes. `Lost` means that nothing comes from that agent.
+
+These lines in `machines.toml` are optional. A change of that file counts after a restart of the controller, which keeps
+running jobs.
+
+```toml
+refresh_ms = 1000          # how often agents report and screens are refreshed, in milliseconds; at least 100,
+                           # and less than half of stale and holder_lost in [times], so below 7500 with the usual 15 s
+
+[node.linux-1]
+id      = "m3"             # a short name: dmc pause m3 is the same as dmc pause linux-1
+address = "192.0.2.13"     # shown to people; without it the first one that the agent reports is shown. A long
+                           # IPv6 address is cut on the screen; dmc machines shows it whole where the terminal has room
+```
+
+`dmc screen --refresh 250` refreshes one screen at another rate, and `+` and `-` change it while it runs. That changes
+nothing for the queue. `refresh_ms` can: when one round of an agent takes longer than `refresh_ms`, its reports come
+slower than that, and a seat whose work has ended is given back later, never earlier. The same holds for an agent of
+version 0.1.0, which reports every 5 seconds: update the agents soon after the controller.
+
 ## On Windows
 
 - **Scripts.** Windows cannot run `./ci/e2e.sh`. `dmc run` reads its first line (`#!`) and looks for that interpreter in

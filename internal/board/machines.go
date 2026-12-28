@@ -12,8 +12,9 @@ func machines(n *Now) []view.Machine {
 	out := []view.Machine{}
 	for i, m := range n.State.Machines() { // in the order of the configuration, as Kinds
 		c := n.Conf.Sched.Machines[i]
+		label := n.Conf.Label(i)
 		v := view.Machine{
-			Name: m.Name, Parent: m.Parent, Kind: n.Conf.Kinds[i], Open: m.Open, Since: n.wall(m.Since), Read: n.wall(m.Read),
+			Name: m.Name, ID: label.ID, Address: label.Address, Parent: m.Parent, Kind: n.Conf.Kinds[i], Open: m.Open, Since: n.wall(m.Since), Read: n.wall(m.Read),
 			Total: view.Level(m.Total), Reserve: view.Level(m.Reserve), Outside: view.Level(m.Outside), Held: view.Level(m.Held), Free: view.Level(m.Free),
 			MinDisk: c.MinDisk, TempC: m.TempC, MaxTempC: c.MaxTempC,
 			Paused: m.Paused, PausedUntil: n.wall(m.PausedUntil), Restarts: m.Restarts,
@@ -25,8 +26,20 @@ func machines(n *Now) []view.Machine {
 		if !m.Read.IsZero() { // then 0 is a disk without a free byte. The size alone also comes from before a restart
 			v.Disk = &m.FreeDisk
 		}
-		if a, connected := n.Live.Agents[outermost(n, m.Name)]; connected {
+		a, connected := n.Live.Agents[outermost(n, m.Name)]
+		v.Lost = !connected || n.Made.Sub(a.At) > n.Conf.Sched.Times.Stale
+		if connected {
+			if m.Parent == "" && a.Ping > 0 && !v.Lost {
+				ms := float64(a.Ping.Microseconds()) / 1000
+				v.Ping = &ms
+			}
 			v.Agent, v.Refused = a.Version, a.Refused
+			if a.Computer != nil && m.Parent == "" {
+				v.Host, v.Addresses = a.Computer.Host, list(a.Computer.Addresses)
+				if v.Address == "" && len(v.Addresses) > 0 {
+					v.Address = v.Addresses[0]
+				}
+			}
 		}
 		out = append(out, v)
 	}

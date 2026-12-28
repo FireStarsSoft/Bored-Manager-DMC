@@ -133,17 +133,17 @@ func history(a *view.Answer, n *Now, p Past, q wire.Read) error {
 }
 
 func controller(n *Now) view.Controller {
-	return view.Controller{Version: n.Version, Started: day(n.Started), Machine: n.Conf.Here, Trouble: n.Trouble, Offset: n.Conf.Offset, Times: times(n)}
+	return view.Controller{Version: n.Version, Started: day(n.Started), Machine: n.Conf.Here, Trouble: n.Trouble, Offset: n.Conf.Offset, Refresh: n.Conf.Timing.Refresh.Milliseconds(), Times: times(n)}
 }
 
-// times lists every limit of time under its name in machines.toml.
+// times lists every limit of [times] under its name in machines.toml.
 func times(n *Now) map[string]int64 {
 	s, t, out := n.Conf.Sched.Times, n.Conf.Timing, map[string]int64{}
 	for name, d := range map[string]time.Duration{
 		"stale": s.Stale, "warm_agent": s.WarmAgent, "warm_boot": s.WarmBoot, "warm_drop": s.WarmDrop, "load_window": s.LoadWindow,
 		"holder_lost": s.HolderLost, "idle": s.Idle, "grace": s.Grace, "keep_parked": s.KeepParked, "door_window": s.DoorWindow,
 		"head_start": s.HeadStart, "long_run": s.LongRun, "long_wait": s.LongWait, "closed_door": s.ClosedDoor, "keep_finished": s.KeepFinished,
-		"round": t.Round, "beat": t.Beat, "answer": t.Answer, "tick": t.Tick, "late": t.Late,
+		"beat": t.Beat, "answer": t.Answer, "tick": t.Tick, "late": t.Late,
 	} {
 		out[name] = seconds(d)
 	}

@@ -92,7 +92,7 @@ func TestASeatWithAFixedName(t *testing.T) {
 // The time for the look is two rounds: agents that seldom report have to have the chance.
 func TestTheLookTakesTwoRounds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		d := start(t, &folder{}, func(o *Options) { o.Conf.Timing.Round = 20 * time.Second })
+		d := start(t, &folder{}, func(o *Options) { o.Conf.Timing.Refresh = 20 * time.Second })
 		defer d.close()
 		w := d.staff()
 		c := d.command("c1", "win-1")

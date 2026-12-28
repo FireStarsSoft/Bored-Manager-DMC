@@ -34,9 +34,10 @@ type vm struct {
 
 	inside *inside // nil: not started
 	meter  meter
-	silent int       // rounds without an answer from Docker
+	silent time.Time // since when Docker does not answer; zero: it does
 	off    int       // how often in a row wsl.exe was asked and WSL was off
 	asked  time.Time // when that was the last time
+	failed error     // why the program inside could not be started then, or could not look even once; nil also when WSL was off
 }
 
 var distroName = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
@@ -53,14 +54,17 @@ func newVM(o Options, v vm) (*vm, error) {
 }
 
 func (v *vm) Read(ctx context.Context, fresh bool) (Round, error) {
-	if v.inside == nil {
+	begun := v.inside == nil
+	if begun {
 		if err := v.open(ctx); err != nil {
 			return Round{}, err
 		}
 	}
 	k, err := v.look(ctx)
 	if err != nil {
-		v.Close()
+		if v.Close(); begun && ctx.Err() == nil {
+			v.failed, v.asked = err, v.now() // it starts, but it is of no use: open waits as when it does not start
+		}
 		return Round{}, err
 	}
 	r, err := v.meter.round(k, v.now())
@@ -72,8 +76,10 @@ func (v *vm) Read(ctx context.Context, fresh bool) (Round, error) {
 		return Round{}, ctx.Err()
 	}
 	if r.NoDocker == nil {
-		v.silent = 0
-	} else if v.silent++; v.silent >= 2 {
+		v.silent = time.Time{}
+	} else if v.silent.IsZero() {
+		v.silent = v.now()
+	} else if v.now().Sub(v.silent) >= Usual-Jitter {
 		// Docker Desktop may be going down. The program inside must not be what keeps the virtual machine alive.
 		v.Close()
 	}
@@ -93,6 +99,17 @@ func (v *vm) look(ctx context.Context) (kernel, error) {
 // open starts the program inside, but only when the distribution runs already and Docker answers. A very short time is left in which
 // the distribution could stop in between.
 func (v *vm) open(ctx context.Context) error {
+	if v.failed != nil && v.now().Sub(v.asked) < Usual-Jitter {
+		return v.failed // each try starts a program of Windows, so there are no more of them when rounds come faster
+	}
+	err := v.start(ctx)
+	if v.failed = err; errors.Is(err, ErrOff) || ctx.Err() != nil {
+		v.failed = nil
+	}
+	return err
+}
+
+func (v *vm) start(ctx context.Context) error {
 	if v.off >= 2 && v.now().Sub(v.asked) < offEvery {
 		if alive, err := v.alive(); err == nil && !alive {
 			return ErrOff // still
@@ -177,6 +194,6 @@ func (v *vm) Close() error {
 	if v.inside != nil {
 		v.inside.close()
 	}
-	v.inside, v.meter, v.silent, v.docker.asked = nil, meter{}, 0, time.Time{}
+	v.inside, v.meter, v.silent, v.docker.asked = nil, meter{}, time.Time{}, time.Time{}
 	return nil
 }

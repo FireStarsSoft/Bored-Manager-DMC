@@ -147,7 +147,7 @@ func TestEveryLimitOfTimeIsGiven(t *testing.T) {
 	want := map[string]int64{}
 	for _, v := range []reflect.Value{reflect.ValueOf(&c.Sched.Times).Elem(), reflect.ValueOf(&c.Timing).Elem()} {
 		for i := range v.NumField() {
-			if f := v.Type().Field(i); f.Type == reflect.TypeFor[time.Duration]() {
+			if f := v.Type().Field(i); f.Type == reflect.TypeFor[time.Duration]() && f.Name != "Refresh" { // that one is in milliseconds, see view.Controller
 				name := ""
 				for at, r := range f.Name {
 					if unicode.IsUpper(r) && at > 0 {

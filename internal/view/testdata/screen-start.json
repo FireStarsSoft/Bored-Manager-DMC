@@ -6,6 +6,7 @@
   "started": "2026-12-27T03:01:55Z",
   "machine": "lab-1",
   "utc_offset_s": 25200,
+  "refresh_ms": 1000,
   "times_s": {
    "answer": 20,
    "beat": 30,
@@ -21,7 +22,6 @@
    "load_window": 300,
    "long_run": 14400,
    "long_wait": 259200,
-   "round": 5,
    "stale": 15,
    "tick": 5,
    "warm_agent": 60,
@@ -32,6 +32,14 @@
  "machines": [
   {
    "name": "win-1",
+   "id": "m1",
+   "host": "WIN-1",
+   "address": "192.0.2.11",
+   "addresses": [
+    "192.0.2.11",
+    "198.51.100.11"
+   ],
+   "ping_ms": 0.6,
    "kind": "windows",
    "open": false,
    "closed": {
@@ -72,6 +80,7 @@
   },
   {
    "name": "win-1/wsl",
+   "id": "m2",
    "parent": "win-1",
    "kind": "wsl-vm",
    "open": false,
@@ -109,6 +118,9 @@
   },
   {
    "name": "linux-1",
+   "id": "m3",
+   "address": "192.0.2.13",
+   "lost": true,
    "kind": "linux",
    "open": false,
    "closed": {
@@ -142,6 +154,13 @@
   },
   {
    "name": "lab-1",
+   "id": "m4",
+   "host": "lab-1",
+   "address": "192.0.2.14",
+   "addresses": [
+    "192.0.2.14"
+   ],
+   "ping_ms": 0.1,
    "kind": "linux",
    "open": false,
    "closed": {

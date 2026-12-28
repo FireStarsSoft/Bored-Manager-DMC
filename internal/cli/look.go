@@ -5,9 +5,11 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/link"
+	"github.com/FireStarsSoft/DevMachinesController/internal/tui"
 	"github.com/FireStarsSoft/DevMachinesController/internal/view"
 	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
 )
@@ -15,15 +17,22 @@ import (
 // shown is how a command that only looks gives its answer.
 type shown struct {
 	raw   bool
-	every int // seconds; 0: once
+	every time.Duration // 0: once
 }
 
 func (o *shown) flags(f *flag.FlagSet) {
 	f.BoolVar(&o.raw, "json", false, "print the answer for programs, one object on one line")
-	f.Func("watch", "print it again every so many `seconds`", func(text string) error {
-		if _, err := fmt.Sscanf(text, "%d", &o.every); err != nil || fmt.Sprint(o.every) != text || o.every < 1 || o.every > 24*60*60 {
-			return errors.New("write whole seconds, from 1 to 86400")
+	f.Func("watch", "print it again every so many `seconds`; also with a unit, from 100ms on", func(text string) error {
+		every, err := time.ParseDuration(text)
+		if n, wrong := strconv.Atoi(text); wrong == nil && strconv.Itoa(n) == text && n >= 1 && n <= 24*60*60 {
+			every, err = time.Duration(n)*time.Second, nil
+		} else if wrong == nil {
+			err = strconv.ErrRange // 0 is a time without a unit too
 		}
+		if err != nil || every < tui.Fastest || every > 24*time.Hour {
+			return errors.New("write whole seconds, from 1 to 86400, or a time with its unit, such as 500ms, from 100ms on")
+		}
+		o.every = every
 		return nil
 	})
 }
@@ -69,7 +78,10 @@ func (o *shown) show(s streams, q question) int {
 				return code
 			}
 		}
-		pause := time.Duration(o.every) * time.Second
+		pause := o.every
+		if err != nil {
+			pause = max(pause, time.Second)
+		}
 		if pause > time.Minute {
 			q.rest() // the controller ends a connection that says nothing for longer
 		}

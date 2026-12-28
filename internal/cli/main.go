@@ -87,16 +87,16 @@ var commands = []command{
 	{"cancel", "<id>", "take a job that waits out of the queue", "", cancel},
 
 	{"queue", "", "the machines, what runs there, what waits and why", "", queue},
-	{"machines", "", "the machines and runners: what is free, what is closed and why", "", machines},
+	{"machines", "", "the machines and runners: addresses, what is free, what is closed and why", "", machines},
 	{"job", "<id>", "all about one job", moreJob, job},
 	{"mine", "", "the jobs of one project, with those that ended in the last 7 days", "", mine},
 	{"history", "", "jobs that have ended, and what earlier runs of a work used", "", history},
 	{"screen", "", "show it all in the terminal, always up to date", "", screen},
 	{"probe", "", "measure this computer; needs no configuration and no controller", "", probe},
 
-	{"pause", "<machine>", "for the owner: no new job on a machine and those inside it", "", pause},
-	{"resume", "<machine>", "for the owner: end a pause", "", resume},
-	{"allow", "<machine>", "for the owner: let a project use the exclusive runners of a machine", "", allow},
+	{"pause", "<machine>", "for the owner: no new job on a machine and those inside it", moreMachine, pause},
+	{"resume", "<machine>", "for the owner: end a pause", moreMachine, resume},
+	{"allow", "<machine>", "for the owner: let a project use the exclusive runners of a machine", moreMachine, allow},
 	{"drop", "<id>", "for the owner: remove a job that is stuck, whatever still runs", "", drop},
 
 	{"controller", "", "decide which job starts when; one on the whole network", "", controllerMain},

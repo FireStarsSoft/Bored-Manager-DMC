@@ -15,6 +15,8 @@ func (m Model) help(width int) [][]Span {
 	head := func(name string) { rows = append(rows, title(width, name)) }
 
 	head("What the Words Mean")
+	about("Machine", "Its ID and its name. Commands take either")
+	about("Ping", "The time to its agent and back. Lost: nothing comes from its agent. Here: the controller runs on it")
 	about("Job", "One piece of work. The controller gives its ID; the job states its name and description")
 	about("Seat", "The CPU and RAM that a job holds until its work has ended")
 	about(unitCPU, "One thread is one logical processor. Used CPU is counted the same way: 2.5 is two and a half threads")
@@ -25,7 +27,7 @@ func (m Model) help(width int) [][]Span {
 	if m.Data != nil {
 		for _, v := range m.Data.Machines {
 			if v.Parent != "" {
-				about(runner(m.Data, v.Name), "Linux inside "+runner(m.Data, v.Parent)+". A job there takes room from both")
+				about(v.Name, "Linux inside "+v.Parent+". A job there takes room from both")
 			}
 		}
 	}
@@ -45,6 +47,6 @@ func (m Model) help(width int) [][]Span {
 
 	head("Keys")
 	about("Tab ↑ ↓", "The next list, and up and down in it. Enter opens the job marked with >")
-	about("+ −", "Refresh faster or slower")
+	about("+ −", "Refresh faster or slower, from every 100 ms to every 30000 ms")
 	return append(rows, flow(width, say(Dim, "This screen only shows. Changes go through commands: dmc --help. History: dmc history"))...)
 }

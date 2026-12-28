@@ -5,7 +5,10 @@
 // thousandths of a thread, bytes, seconds, times of day in UTC.
 package view
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 // Version is the number of this format. New fields, and new words in a field with words, do not change it: a reader skips what
 // it does not know. It goes up when a field changes its meaning or goes away.
@@ -40,10 +43,11 @@ type Answer struct {
 type Controller struct {
 	Version string           `json:"version"`
 	Started time.Time        `json:"started"`
-	Machine string           `json:"machine,omitempty"` // the one it runs on, when that is one of Machines
-	Trouble string           `json:"trouble,omitempty"` // what is wrong with it, such as a full disk
-	Offset  int              `json:"utc_offset_s"`      // show times of day with this offset
-	Times   map[string]int64 `json:"times_s"`           // the limits of time in seconds, by the names in machines.toml
+	Machine string           `json:"machine,omitempty"`    // the one it runs on, when that is one of Machines
+	Trouble string           `json:"trouble,omitempty"`    // what is wrong with it, such as a full disk
+	Offset  int              `json:"utc_offset_s"`         // show times of day with this offset
+	Refresh int64            `json:"refresh_ms,omitempty"` // agents read and report this often; the screen begins with it
+	Times   map[string]int64 `json:"times_s"`              // the limits of time in seconds, by the names in machines.toml
 }
 
 // Amount is what one job asks for or uses.
@@ -68,7 +72,19 @@ const (
 
 // Machine is one kernel with its resources.
 type Machine struct {
-	Name     string    `json:"name"` // win-1/wsl
+	Name string `json:"name"`         // win-1/wsl
+	ID   string `json:"id,omitempty"` // m2: short, from the configuration; commands take it in place of the name
+	// Host and Addresses are what the agent says of its computer while it is connected, so a machine inside another has none. An agent
+	// may not say it: then both are absent.
+	Host      string   `json:"host,omitempty"`
+	Address   string   `json:"address,omitempty"`  // the one of the configuration, else the first of Addresses
+	Addresses []string `json:"addresses,omitzero"` // at most 8, only IPv4
+
+	// Lost: nothing comes from its agent. It is not connected, or has said nothing for the time after which a machine closes.
+	Lost bool `json:"lost,omitempty"`
+	// Ping is how long a line takes to its agent and back. Absent: Lost, an agent that does not say it, or a machine inside another.
+	Ping *float64 `json:"ping_ms,omitempty"`
+
 	Parent   string    `json:"parent,omitempty"`
 	Kind     string    `json:"kind"`
 	Open     bool      `json:"open"`
@@ -280,4 +296,40 @@ type LoadRow struct {
 	Used    Level     `json:"used"`             // by jobs with a seat, mean
 	Most    Level     `json:"most"`             // highest use of all together, or of the job
 	TempC   float64   `json:"temp_c,omitempty"`
+}
+
+// Agents counts the computers that need an agent, and those whose agent is connected and heard. A machine inside another has none of its own.
+func (a *Answer) Agents() (connected, all int) {
+	for _, m := range a.Machines {
+		if m.Parent != "" {
+			continue
+		}
+		if all++; !m.Gone() {
+			connected++
+		}
+	}
+	return connected, all
+}
+
+// Gone tells whether nothing comes from the agent of the machine. A controller of 0.1.0 does not say Lost.
+func (m *Machine) Gone() bool { return m.Lost || m.Agent == "" }
+
+// Reach says in at most 6 characters how the controller reaches a machine: how long the way to its agent and back takes, "Lost", or
+// "Here" for the one that the controller runs on. It is empty when that is not known, and for a machine inside another.
+func (a *Answer) Reach(m *Machine) string {
+	switch {
+	case m.Parent != "":
+		return ""
+	case m.Gone():
+		return "Lost"
+	case m.Name == a.Controller.Machine:
+		return "Here"
+	case m.Ping == nil:
+		return ""
+	case *m.Ping < 9.95:
+		return fmt.Sprintf("%.1f ms", max(*m.Ping, 0.1))
+	case *m.Ping < 999.5:
+		return fmt.Sprintf("%.0f ms", *m.Ping)
+	}
+	return fmt.Sprintf("%.0f s", min(*m.Ping/1000, 9999))
 }

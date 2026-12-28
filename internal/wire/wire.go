@@ -47,6 +47,9 @@ const (
 // The densest sample of an answer has 68 bytes for each element, so a real one reaches its length first.
 const MostItems = 64 << 10
 
+// MostAddresses is how many of its addresses an agent says. The controller takes no more.
+const MostAddresses = 8
+
 // Line is one line. N is the number of a request, from 1 in each connection; its answer has the same. What the controller says
 // on its own has none.
 type Line struct {
@@ -124,12 +127,16 @@ type Hello struct {
 
 // Welcome is the answer to Hello. A program that is too old or too new gets an Answer with code 69 and a Bye instead, except an
 // agent that is too old: it stays, but its machines take no new job.
+//
+// Agents of 0.1.0 know only Round. They read that often, and no reader may take longer, nor all limits of a round longer than half of
+// it. So an agent never gets less than 5 seconds there.
 type Welcome struct {
 	Proto   int       `json:"proto"`
 	Version string    `json:"version"`
 	Beat    int64     `json:"beat_ms"`                // send Wait or Hold this often
 	Answer  int64     `json:"answer_ms"`              // without an answer for this long the connection counts as cut
-	Round   int64     `json:"round_ms"`               // agent: read and report this often; a command: how long a look takes
+	Round   int64     `json:"round_ms"`               // a command: how long a look takes; an agent: see Refresh
+	Refresh int64     `json:"refresh_ms,omitempty"`   // only to an agent: read and report this often. An old controller says it as Round
 	Offset  int       `json:"utc_offset_s,omitempty"` // show times of day with this offset, as view.Controller
 	Watch   []Watched `json:"watch,omitempty"`
 }
@@ -204,7 +211,7 @@ type (
 	}
 
 	Pause struct {
-		Machine string `json:"machine"`
+		Machine string `json:"machine"` // its name or its ID, as in Allow
 		Paused  bool   `json:"paused"`
 		For     int64  `json:"for_s,omitempty"` // absent: until it is opened again
 	}
@@ -220,7 +227,8 @@ type (
 
 // Answer answers every request but Hello, those of an agent too: that is how it sees that the connection is alive.
 type Answer struct {
-	Code        int             `json:"code"` // the exit code that the command gives for it
+	Code        int             `json:"code"`              // the exit code that the command gives for it
+	Took        int64           `json:"took_us,omitempty"` // to a report: how long the controller had it, at least 1. Without this time the rest is the way
 	Reason      string          `json:"reason,omitempty"`
 	Job         *view.Job       `json:"job,omitempty"`
 	QueueLength int             `json:"queue_length,omitempty"` // of all jobs that wait; the place is Job.Position
@@ -292,11 +300,19 @@ type Watch struct {
 type (
 	// Report is one round over all machines of the agent, read together.
 	Report struct {
+		Computer   *Computer    `json:"computer,omitempty"` // absent: an agent that does not say it
+		Ping       int64        `json:"ping_us,omitempty"`  // the way of the last report and its answer, without Answer.Took; absent: not known
 		Readings   []Reading    `json:"readings"`
 		Troubles   []Trouble    `json:"troubles,omitempty"`    // at most one for a machine, and none for one that does not run
 		NotRunning []string     `json:"not_running,omitempty"` // seen to be off, not guessed
 		Works      []Work       `json:"works"`
 		Strays     []view.Stray `json:"strays"`
+	}
+
+	// Computer is the one that the agent runs on, by which people know it. It is looked up about once a minute.
+	Computer struct {
+		Host      string   `json:"host,omitempty"`
+		Addresses []string `json:"addresses"` // IPv4, at most MostAddresses; not those that only this computer itself can reach
 	}
 
 	Reading struct {

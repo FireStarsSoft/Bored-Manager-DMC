@@ -70,12 +70,12 @@ func TestWSLIsRead(t *testing.T) {
 	c := id("a")
 	w.docker.list = "[" + container(c, "running", `"/one"`, `"dmc.job":"j1"`) + "]"
 	first(t, w)
-	w.clock.pass(time.Second)
+	w.clock.pass(5 * time.Second)
 	w.round(2)
 	got := good(t, w)
 	want := Round{Boot: strings.TrimSpace(bootID), Docker: "docker-1", Total: view.Level{CPU: 2000, Mem: 1000 << 10},
 		Used: view.Level{CPU: 500, Mem: 600 << 10}, Disk: 40960, Containers: []Container{{ID: c, Name: "one", Job: "j1", Running: true, Measured: true,
-			Use: view.Amount{CPU: 500, Mem: 700}, Limit: view.Amount{CPU: 1500}, OOM: 2}}}
+			Use: view.Amount{CPU: 100, Mem: 700}, Limit: view.Amount{CPU: 1500}, OOM: 2}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
 	}
@@ -136,6 +136,7 @@ func TestWSLIsNeverStarted(t *testing.T) {
 				if calls := w.calls(); len(calls) != 1 || calls[0] != list {
 					t.Errorf("calls: %q", calls)
 				}
+				w.clock.pass(5 * time.Second)
 			}
 		})
 	}
@@ -214,6 +215,80 @@ func TestWSLIsLeftWhenDockerIsSilent(t *testing.T) {
 		t.Errorf("calls: %q", calls)
 	}
 	w.docker.set(func() { w.docker.broken = false })
+	w.clock.pass(5 * time.Second)
+	first(t, w)
+}
+
+// What was counted in rounds of 5 seconds lasts as long when they come every second.
+func TestFastRoundsOfWSL(t *testing.T) {
+	w := newWSL(t)
+	w.docker.broken = true
+	w.up = true
+	tries := 0
+	for range 10 {
+		if _, err := w.Read(t.Context(), false); err == nil || !strings.Contains(err.Error(), "Docker does not answer") {
+			t.Errorf("got %v", err)
+		}
+		tries += len(w.calls())
+		w.clock.pass(time.Second)
+	}
+	if tries != 2 {
+		t.Errorf("wsl.exe was started %d times in 10 seconds", tries)
+	}
+	w.docker.set(func() { w.docker.broken = false })
+	first(t, w)
+	w.docker.set(func() { w.docker.broken = true })
+	w.clock.pass(4 * time.Second)
+	for n := range int64(6) {
+		w.clock.pass(time.Second)
+		w.round(n + 2)
+		w.docker.set(func() { w.docker.broken = true })
+		w.vm.docker.asked = time.Time{} // it is due
+		if good(t, w); (w.inside != nil) != (n < 5) {
+			t.Errorf("Docker is silent for %d s, and the program inside runs: %v", n, w.inside != nil)
+		}
+	}
+
+	// The program inside starts, but it cannot look.
+	w = newWSL(t)
+	starts := func() (n int) {
+		for _, c := range w.calls() {
+			if strings.Contains(c, "--exec") {
+				n++
+			}
+		}
+		return n
+	}
+	w.put("round", "die")
+	tries = 0
+	for range 10 {
+		if _, err := w.Read(t.Context(), false); err == nil || !strings.Contains(err.Error(), "it broke") {
+			t.Errorf("got %v", err)
+		}
+		tries += starts()
+		w.clock.pass(time.Second)
+	}
+	if tries != 2 {
+		t.Errorf("the program inside was started %d times in 10 seconds", tries)
+	}
+	w.round(1)
+	first(t, w)
+	w.put("round", "die") // after a good look it is started again at once
+	for range 2 {
+		w.Read(t.Context(), false)
+	}
+	if n := starts(); n != 2 {
+		t.Errorf("after a good look: started %d times", n)
+	}
+	// That the caller has no more time says nothing about WSL.
+	w.clock.pass(5 * time.Second)
+	w.put("round", "hang")
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	if _, err := w.Read(ctx, false); err == nil || !strings.Contains(err.Error(), "deadline") {
+		t.Errorf("got %v", err)
+	}
+	w.round(1)
 	first(t, w)
 }
 

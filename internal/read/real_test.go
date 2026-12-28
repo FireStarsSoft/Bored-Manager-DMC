@@ -37,7 +37,7 @@ func twice(t *testing.T, r Reader) Round {
 	if _, err := r.Read(t.Context(), false); !errors.Is(err, ErrFirst) {
 		t.Fatalf("the first round gives %v", err)
 	}
-	time.Sleep(200 * time.Millisecond)
+	time.Sleep(Usual)
 	got, err := r.Read(t.Context(), false)
 	if err != nil {
 		t.Fatal(err)
@@ -47,6 +47,7 @@ func twice(t *testing.T, r Reader) Round {
 }
 
 func TestThisMachine(t *testing.T) {
+	t.Parallel()
 	r, err := Here(Options{Temp: true})
 	if err != nil {
 		t.Fatal(err)
@@ -70,6 +71,7 @@ func TestThisMachine(t *testing.T) {
 
 // The real virtual machine, when it runs. It is only read, with the calls that the agent uses.
 func TestThisWSL(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "windows" {
 		if _, err := WSL(Options{Distro: "docker-desktop"}); err == nil {
 			t.Error("WSL can be read from inside")

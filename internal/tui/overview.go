@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -240,11 +239,12 @@ func (m Model) notes(width int) [][]Span {
 
 func machineColumns(width int) []column {
 	if width < full {
-		return []column{{head: "Machine", width: 11}, {head: "Resource", width: 15}, {head: "Free", width: 7, right: true}, {head: "Total", width: 8, right: true},
-			{width: 19}, {head: "Status", width: width - 60}}
+		return []column{{head: "Machine", width: 17}, {head: "IP Address", width: 16}, {head: "Ping", width: 7, right: true}, {head: "Resource", width: 14},
+			{head: "Free", width: 8, right: true}, {head: "Status", width: width - 62}}
 	}
-	return []column{{head: "Machine", width: 12}, {head: "Resource", width: 15}, {head: "Free", width: 7, right: true}, {head: "Total", width: 8, right: true}, {width: 27},
-		{head: "Reserved", width: 10, right: true}, {head: "Other Load", width: 12, right: true}, {head: "Held", width: 7, right: true}, {width: 1}, {head: "Status", width: width - 99}}
+	return []column{{head: "Machine", width: 17}, {head: "IP Address", width: 16}, {head: "Ping", width: 8, right: true}, {head: "Resource", width: 14},
+		{head: "Free", width: 8, right: true}, {head: "Total", width: 7, right: true}, {width: 13}, {head: "Other Load", width: 11, right: true},
+		{head: "Held", width: 6, right: true}, {head: "Status", width: width - 100}}
 }
 
 func (m Model) machineHead(width int) []Span { return table(machineColumns(width), nil)[0] }
@@ -257,7 +257,7 @@ func (m Model) machines(width int) (rows, reasons [][]Span) {
 		v := &m.Data.Machines[i]
 		state, reason := m.state(v, width < full)
 		more := func(text string) {
-			reasons = append(reasons, flow(width, say(Text, runner(m.Data, v.Name)+": "), say(Dim, text))...)
+			reasons = append(reasons, flow(width, say(Text, v.Name+": "), say(Dim, text))...)
 		}
 		if reason != "" && view.Cells("Closed: "+reason) >= cols[len(cols)-1].width {
 			more(reason)
@@ -269,10 +269,14 @@ func (m Model) machines(width int) (rows, reasons [][]Span) {
 			}
 			more("paused too, until " + until)
 		}
-		name := [][]Span{row(strong(Text, runner(m.Data, v.Name))), nil, nil}
+		// What belongs to the machine and not to one of its resources stands in its first row only.
+		name := row(strong(Text, v.Name))
+		if v.ID != "" {
+			name = row(say(Dim, v.ID+" "), name[0])
+		}
+		where, ping := row(say(Text, v.Address)), row(m.ping(v))
 		if v.Parent != "" {
-			name[0] = row(space(2), name[0][0])
-			name[1] = row(space(2), say(Dim, "in "+runner(m.Data, v.Parent)))
+			name, where = append(row(space(2)), name...), row(say(Dim, "in "+called(m.Data, v.Parent)))
 		}
 		for k, r := range []struct {
 			unit                                string
@@ -295,14 +299,17 @@ func (m Model) machines(width int) (rows, reasons [][]Span) {
 			case r.free < 0: // more is given away than there is
 				left.Tone = Bad
 			}
-			total, outside := row(say(Text, r.write(r.total))), row(say(Text, r.write(r.outside)))
-			drawn := bar(cols[4].width-1, r.reserve, r.outside, r.held, r.total)
-			if v.Read.IsZero() {
-				total, outside, drawn = row(say(Dim, "?")), row(say(Dim, "?")), row(say(Dim, "No numbers yet"))
+			if k > 0 {
+				name, where, ping = nil, nil, nil
 			}
-			l := line{cells: [][]Span{name[k], row(say(Text, r.unit)), row(left), total, drawn}, faint: !v.Open || m.Away != nil}
+			l := line{cells: [][]Span{name, where, ping, row(say(Text, r.unit)), row(left)}, faint: !v.Open || m.Away != nil}
 			if width >= full {
-				l.cells = append(l.cells, row(say(Text, r.write(r.reserve))), outside, row(say(Text, r.write(r.held))), nil)
+				total, outside := row(say(Text, r.write(r.total))), row(say(Text, r.write(r.outside)))
+				drawn := bar(cols[6].width-1, r.reserve, r.outside, r.held, r.total)
+				if v.Read.IsZero() {
+					total, outside, drawn = row(say(Dim, "?")), row(say(Dim, "?")), row(say(Dim, "No numbers"))
+				}
+				l.cells = append(l.cells, total, drawn, outside, row(say(Text, r.write(r.held))))
 			}
 			var said []Span
 			if k < len(state) {
@@ -315,7 +322,24 @@ func (m Model) machines(width int) (rows, reasons [][]Span) {
 	return table(cols, lines)[1:], reasons
 }
 
-// state says in one or two lines whether a machine takes jobs. reason is what it says in more words than fit there.
+// ping is what the Overview says about the way to the agent of a machine.
+func (m Model) ping(v *view.Machine) Span {
+	switch text := m.Data.Reach(v); {
+	case v.Parent != "":
+		return say(Dim, "")
+	case m.Away != nil || text == "":
+		return say(Dim, "?")
+	case v.Gone():
+		return strong(Bad, text)
+	case v.Name == m.Data.Controller.Machine:
+		return say(Dim, text)
+	default:
+		return say(Text, text)
+	}
+}
+
+// state says in one or two lines whether a machine takes jobs: in at most 18 characters each when narrow, else 20, unless a name or a reason
+// is longer. reason is what it says in more words than fit there.
 func (m Model) state(v *view.Machine, narrow bool) (lines []Span, reason string) {
 	bad := func(text, more string) []Span {
 		lines := []Span{strong(Bad, text)}
@@ -323,6 +347,12 @@ func (m Model) state(v *view.Machine, narrow bool) (lines []Span, reason string)
 			lines = append(lines, say(Dim, more))
 		}
 		return lines
+	}
+	word := func(long, short, rest string) string {
+		if narrow || view.Cells(long+rest) > 20 {
+			return short + rest
+		}
+		return long + rest
 	}
 	a := m.Data
 	switch {
@@ -337,7 +367,7 @@ func (m Model) state(v *view.Machine, narrow bool) (lines []Span, reason string)
 			lines = append(lines, say(Dim, fmt.Sprintf("%.0f °C, limit %.0f", v.TempC, v.MaxTempC)))
 		}
 		if v.MinDisk > 0 && v.Disk != nil {
-			lines = append(lines, say(Dim, fmt.Sprintf("%d GiB of disk free", *v.Disk>>30)))
+			lines = append(lines, say(Dim, diskFree(*v.Disk)))
 		}
 		return lines, ""
 	case v.Closed == nil:
@@ -350,9 +380,14 @@ func (m Model) state(v *view.Machine, narrow bool) (lines []Span, reason string)
 	case b.Kind == "resting" && !b.Ends.IsZero():
 		lines = []Span{strong(Warn, "Opens in "+view.Ago(b.Ends.Sub(a.Made)))}
 	case b.Machine != v.Name && b.Machine != "":
-		lines = bad("Closed with "+runner(a, b.Machine), "")
+		lines = bad("Closed with "+b.Machine, "")
 	case b.Kind == "silent":
-		lines = bad("Closed: silent "+view.Ago(a.Made.Sub(v.Read)), "")
+		since := view.Ago(a.Made.Sub(v.Read))
+		what := word("Closed: silent ", "Silent ", since) // its agent is there, but says no numbers
+		if v.Gone() {
+			what = word("Closed: lost ", "Lost ", since)
+		}
+		lines = bad(what, "")
 	case b.Kind == "paused" && !b.Ends.IsZero():
 		lines = []Span{strong(Warn, "Paused"), say(Dim, "Until "+day(b.Ends, a.Made.In(zone(a)), "15:04"))}
 	case b.Kind == "paused":
@@ -360,12 +395,12 @@ func (m Model) state(v *view.Machine, narrow bool) (lines []Span, reason string)
 	case b.Kind == "hot":
 		lines = bad(fmt.Sprintf("Closed: %.0f °C", v.TempC), fmt.Sprintf("Limit %.0f", v.MaxTempC))
 	case b.Kind == "no-temperature":
-		lines = bad("Closed", "Temperature unknown")
+		lines = bad("Closed", word("Temperature unknown", "No temperature", ""))
 	case b.Kind == "disk" && v.Disk != nil:
-		lines = bad("Closed: disk is full", fmt.Sprintf("%d of %d GiB free", *v.Disk>>30, v.MinDisk>>30))
+		lines = bad(word("Closed: disk is full", "Disk is full", ""), fmt.Sprintf("%d of %d GiB free", *v.Disk>>30, v.MinDisk>>30))
 		reason = b.Why
 	case b.Kind == "off":
-		lines = bad("Closed: not running", "")
+		lines = bad(word("Closed: not running", "Not running", ""), "")
 	default: // a trouble, or a word that is not known here
 		reason = strings.TrimPrefix(b.Why, v.Name+": ")
 		if lines = bad("Closed", reason); old(a, v) && reason != "" { // the second line is for the time of the numbers
@@ -374,12 +409,24 @@ func (m Model) state(v *view.Machine, narrow bool) (lines []Span, reason string)
 	}
 	// When the machine around it is as old, its rows say so.
 	if around := machine(a, b.Machine); old(a, v) && (around == nil || around.Name == v.Name || !old(a, around)) {
-		lines = append(lines, say(Dim, "Numbers of "+day(v.Read, a.Made.In(zone(a)), "15:04:05")))
+		lines = append(lines, say(Dim, word("Numbers of ", "As of ", day(v.Read, a.Made.In(zone(a)), "15:04:05"))))
 	}
 	if v.Refused != "" {
 		lines, reason = append(lines[:1:1], append([]Span{strong(Bad, "Report refused")}, lines[1:]...)...), "report refused: "+v.Refused
 	}
 	return lines, reason
+}
+
+// diskFree has at most 20 characters.
+func diskFree(bytes int64) string {
+	switch gib := bytes >> 30; {
+	case gib < 1000:
+		return fmt.Sprintf("%d GiB of disk free", gib)
+	case gib < 10_000:
+		return fmt.Sprintf("%.1f TiB of disk free", float64(gib)/1024)
+	default:
+		return fmt.Sprintf("%d TiB of disk free", gib>>10)
+	}
 }
 
 // ---- the lists ----
@@ -447,17 +494,17 @@ func (m Model) running(width int, p *plan) [][]Span {
 		return nil
 	}
 	narrow := width < full
-	cols := []column{{width: 2}, {head: "ID", width: 6}, {head: "Job", width: 12}, {head: "Description", width: width - 80}, {head: "Project", width: 9}, {head: "Machine", width: 9},
+	cols := []column{{width: 2}, {head: "ID", width: 6}, {head: "Job", width: 12}, {head: "Description", width: width - 85}, {head: "Project", width: 9}, {head: "Machine", width: 14},
 		{head: unitCPU, width: 15}, {head: unitRAM, width: 14}, {head: "Running", width: 13}}
 	if narrow {
-		cols = []column{{width: 2}, {head: "ID", width: 6}, {head: "Job", width: 13}, {head: "Machine", width: 9}, {head: unitCPU, width: 17}, {head: unitRAM, width: 17}, {head: "Running", width: width - 64}}
+		cols = []column{{width: 2}, {head: "ID", width: 6}, {head: "Job", width: 13}, {head: "Machine", width: 14}, {head: unitCPU, width: 17}, {head: unitRAM, width: 17}, {head: "Running", width: width - 69}}
 	}
 	var lines []line
 	for _, j := range list[p.top[Running]:][:p.rows[Running]] {
 		about := say(Dim, j.Description)
 		switch {
 		case j.Overheated:
-			about = strong(Bad, "Its machine is too hot: stop its work")
+			about = strong(Bad, "Its machine is hot: stop its work")
 		case !j.Command && j.Phase == view.PhaseRunning: // usual for a seat of dmc lease, so no warning
 			about = say(Dim, "No command is with it: "+j.Description)
 		}
@@ -472,7 +519,7 @@ func (m Model) running(width int, p *plan) [][]Span {
 			since.Text = "Closing"
 		}
 		here := m.Focus == Running && j.ID == m.Selected
-		c := [][]Span{mark(here), row(strong(Text, j.ID)), row(say(Text, j.Name)), row(about), row(say(Text, j.Project)), row(say(Text, cmp.Or(j.Runner, j.Machine))), row(cpu), row(mem), row(since)}
+		c := [][]Span{mark(here), row(strong(Text, j.ID)), row(say(Text, j.Name)), row(about), row(say(Text, j.Project)), row(say(Text, on(&j))), row(cpu), row(mem), row(since)}
 		if narrow {
 			c = slices.Delete(c, 3, 5)
 		}
@@ -516,7 +563,7 @@ func (m Model) waiting(width int, p *plan) [][]Span {
 			important = row(strong(Warn, "!"))
 		}
 		first := ""
-		if all := starts(m.Data, j, narrow); len(all) > 0 {
+		if all := m.starts(j, narrow); len(all) > 0 {
 			first = all[0]
 		}
 		parked := j.Phase == view.PhaseParked
@@ -541,7 +588,7 @@ func (m Model) selected(width int) [][]Span {
 	}
 	j := m.list(Waiting)[at]
 	rows := [][]Span{cut(row(say(Dim, j.Description)), width-4)}
-	if all := starts(m.Data, j, width < full); len(all) > 1 {
+	if all := m.starts(j, width < full); len(all) > 1 {
 		for _, s := range all[1:] {
 			rows = append(rows, cut(row(say(Text, s)), width-4))
 		}
@@ -560,7 +607,7 @@ func (m Model) strays(width int) [][]Span {
 		var quiet []string
 		for i := range m.Data.Machines {
 			if v := &m.Data.Machines[i]; unheard(v) {
-				quiet = append(quiet, runner(m.Data, v.Name))
+				quiet = append(quiet, v.Name)
 			}
 		}
 		if len(quiet) == 1 {
@@ -574,9 +621,9 @@ func (m Model) strays(width int) [][]Span {
 	for _, s := range m.Data.Strays {
 		switch {
 		case text == "":
-			text = runner(m.Data, s.Machine) + ": "
+			text = s.Machine + ": "
 		case s.Machine != last:
-			text += "; " + runner(m.Data, s.Machine) + ": "
+			text += "; " + s.Machine + ": "
 		default:
 			text += ", "
 		}

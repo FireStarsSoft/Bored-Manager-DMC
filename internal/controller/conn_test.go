@@ -68,7 +68,7 @@ func TestALateLineOfTheOlderConnectionIsNotUsed(t *testing.T) {
 		d.agent("linux-1")
 		d.on(d.deciding, func() {
 			body, _ := json.Marshal(round("linux-1"))
-			d.take(k, wire.Line{Kind: wire.KindReport, N: 1, Body: body})
+			d.take(k, wire.Line{Kind: wire.KindReport, N: 1, Body: body}, time.Now())
 		})
 		older.bye(false, "a newer connection")
 		if m := d.owner().queue().Machines[2]; !m.Read.IsZero() {
@@ -88,7 +88,7 @@ func TestTheFirstReport(t *testing.T) {
 		body  any
 		first bool // before it
 	}{{round("win-1"), true}, {round("linux-1"), true}, {round("linux-1"), false}, {round("win-1"), false}, {round("linux-1"), false}} {
-		if ev := c.event(k, round("linux-1")); ev.NewConnection != step.first {
+		if ev := c.event(k, round("linux-1"), time.Now()); ev.NewConnection != step.first {
 			t.Errorf("before report %d: %v", i, ev.NewConnection)
 		}
 		body, _ := json.Marshal(step.body)

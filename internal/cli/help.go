@@ -86,6 +86,9 @@ const moreJob = `The line warning=overheated means: the machine is far too hot, 
 Exit code 76: the machine of the job restarted, look at what was left behind.
 `
 
+const moreMachine = `<machine> is its ID or its name, as in dmc machines.
+`
+
 const moreAgent = `It reads the part [agent] of client.toml. On Windows it also measures WSL, and
 never starts it; inside WSL there is no agent. Run it as a normal user in the
 session of the desktop.

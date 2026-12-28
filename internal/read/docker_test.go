@@ -57,6 +57,40 @@ func TestWhenDockerIsAsked(t *testing.T) {
 	ask("another one", true, false, b)
 }
 
+// Rounds come every second, but nothing asks Docker more often than it has to be.
+func TestDockerInFastRounds(t *testing.T) {
+	a := id("a")
+	for _, x := range []struct {
+		what    string
+		list    string
+		running []string
+		every   time.Duration
+		rounds  int
+		want    int
+	}{
+		// Docker knows nothing of a container for 10 seconds: a new one may be so slow to come. After that there is no reason to ask on.
+		{"the kernel has one more", "[]", []string{a}, time.Second, 40, 11},
+		{"the same, ten times as fast", "[]", []string{a}, 100 * time.Millisecond, 400, 12},
+		{"the same, as slow as before", "[]", []string{a}, 5 * time.Second, 8, 3},
+		// It runs, says Docker, but its cgroup is somewhere else: this goes on for as long as it runs.
+		{"Docker has one more", "[" + container(a, "restarting", `"/x"`, "") + "]", nil, time.Second, 40, 16},
+		{"the same, as slow as before", "[" + container(a, "restarting", `"/x"`, "") + "]", nil, 5 * time.Second, 8, 8},
+	} {
+		f, c := newFakeDocker(t), newClock()
+		f.list = x.list
+		d := newDocker(f.dial)
+		asked := 0
+		for range x.rounds {
+			named(d, c.now(), false, x.running...)
+			asked += len(f.took()) / len(all)
+			c.pass(x.every)
+		}
+		if asked != x.want {
+			t.Errorf("%s: asked %d times, want %d", x.what, asked, x.want)
+		}
+	}
+}
+
 func TestDockerThatDoesNotAnswer(t *testing.T) {
 	f, c := newFakeDocker(t), newClock()
 	d := newDocker(f.dial)

@@ -26,7 +26,7 @@ func TestMain(m *testing.M) {
 				fmt.Printf("PANIC %.20v\r\n", p)
 			}
 		}()
-		err := Run(context.Background(), &helperSource{broken: mode == "panic"}, os.Stdin, os.Stdout)
+		err := Run(context.Background(), &helperSource{broken: mode == "panic"}, os.Stdin, os.Stdout, 0)
 		fmt.Printf("RUN %v\r\n", err)
 	}()
 	fmt.Printf("SAME %v\r\nEND\r\n", modes() == before)
@@ -110,7 +110,7 @@ func TestNoTerminal(t *testing.T) {
 	}
 	defer r.Close()
 	defer w.Close()
-	if err := Run(t.Context(), &helperSource{}, r, w); err == nil || !strings.Contains(err.Error(), "needs a terminal") {
+	if err := Run(t.Context(), &helperSource{}, r, w, 0); err == nil || !strings.Contains(err.Error(), "needs a terminal") {
 		t.Errorf("%v", err)
 	}
 }

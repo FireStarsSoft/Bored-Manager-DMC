@@ -60,6 +60,7 @@ func TestMain(m *testing.M) {
 // that it waits for: a busy computer must not make a test fail.
 const machines = `
 utc_offset = "+07:00"
+refresh_ms = 200
 
 [node.win-1]
 kind    = "windows"
@@ -88,7 +89,7 @@ labels = ["linux", "x64", "docker"]
 ssh    = "linux-1"
 
 [times]
-round       = "200ms"
+end_readings = 2
 beat        = "500ms"
 answer      = "1500ms"
 tick        = "200ms"

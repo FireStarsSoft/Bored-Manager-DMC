@@ -6,6 +6,7 @@
   "started": "2026-12-20T01:14:03Z",
   "machine": "lab-1",
   "utc_offset_s": 25200,
+  "refresh_ms": 1000,
   "times_s": {
    "answer": 20,
    "beat": 30,
@@ -21,7 +22,6 @@
    "load_window": 300,
    "long_run": 14400,
    "long_wait": 259200,
-   "round": 5,
    "stale": 15,
    "tick": 5,
    "warm_agent": 60,

@@ -55,7 +55,7 @@ var drawings = []drawing{
 
 func (d drawing) model(t testing.TB) Model {
 	a := answer(t, "screen-"+d.name)
-	m := Model{Page: d.page, Data: a, Detail: a, Got: here, Now: here, Focus: Waiting, Selected: d.selected, Every: 5 * time.Second}
+	m := Model{Page: d.page, Data: a, Detail: a, Got: here, Now: here, Focus: Waiting, Selected: d.selected, Every: time.Second}
 	if d.selected != "" && find(a.Running, d.selected) >= 0 {
 		m.Focus = Running
 	}

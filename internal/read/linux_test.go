@@ -87,7 +87,7 @@ func TestMachineOfLinux(t *testing.T) {
 	}
 	// Counts that go down a little.
 	f.put("proc/stat", stat("120 0 120 1300 110 10 10 20 80 0"))
-	c.pass(time.Second)
+	c.pass(5 * time.Second)
 	if got := good(t, l); got.Used.CPU != 0 {
 		t.Errorf("CPU %d", got.Used.CPU)
 	}
@@ -157,7 +157,7 @@ func TestContainersOfLinux(t *testing.T) {
 	f.group("sys/fs/cgroup/docker/buildkit", "77", "1000")
 	l, c := newLinux(t, f, d)
 	first(t, l)
-	c.pass(2 * time.Second)
+	c.pass(5 * time.Second)
 	f.put("proc/stat", stat("200 0 200 1100 100 0 0 0 50 0"))
 	f.group(system+"docker-"+a+".scope", "4000000", "1000")
 	f.put(system+"docker-"+a+".scope/memory.max", "4096\n")
@@ -165,9 +165,9 @@ func TestContainersOfLinux(t *testing.T) {
 	f.group("sys/fs/cgroup/docker/"+b, "500000", "250") // new, and less memory than its files
 	got := good(t, l)
 	want := []Container{
-		{ID: a, Name: "shop-j1-db-1", Job: "j1", Compose: "shop-j1", Running: true, Measured: true, Use: view.Amount{CPU: 1500, Mem: 700},
+		{ID: a, Name: "shop-j1-db-1", Job: "j1", Compose: "shop-j1", Running: true, Measured: true, Use: view.Amount{CPU: 600, Mem: 700},
 			Limit: view.Amount{CPU: 1500, Mem: 4096}, OOM: 2},
-		{ID: b, Name: "other", Running: true, Measured: true, Use: view.Amount{CPU: 250}, OOM: 2},
+		{ID: b, Name: "other", Running: true, New: true, Measured: true, Use: view.Amount{CPU: 100}, OOM: 2},
 		{ID: stopped, Name: "old", Compose: "shop"},
 	}
 	if !reflect.DeepEqual(got.Containers, want) {
@@ -175,12 +175,12 @@ func TestContainersOfLinux(t *testing.T) {
 	}
 
 	// Started again under the same ID, and one that cannot have used so much.
-	c.pass(2 * time.Second)
+	c.pass(5 * time.Second)
 	f.put("proc/stat", stat("300 0 300 1200 100 0 0 0 50 0"))
 	f.group(system+"docker-"+a+".scope", "1000000", "1000")
 	f.group("sys/fs/cgroup/docker/"+b, "900500000", "250")
 	got = good(t, l)
-	if a, b := got.Containers[0].Use.CPU, got.Containers[1].Use.CPU; a != 500 || b != 4000 {
+	if a, b := got.Containers[0].Use.CPU, got.Containers[1].Use.CPU; a != 200 || b != 4000 {
 		t.Errorf("CPU %d and %d", a, b)
 	}
 }
@@ -330,7 +330,7 @@ func TestUnits(t *testing.T) {
 	f.put(system+"dmc-chat-j7.service/cgroup.events", "populated 0\n")
 	l, c := newLinux(t, f, newFakeDocker(t))
 	first(t, l)
-	c.pass(time.Second)
+	c.pass(5 * time.Second)
 	f.put("proc/stat", stat("200 0 200 1100 100 0 0 0 50 0"))
 	for i, p := range inside {
 		f.put(p+"/cpu.stat", "usage_usec "+[]string{"150000", "250000", "350000", "450000"}[i]+"\n")
@@ -339,10 +339,10 @@ func TestUnits(t *testing.T) {
 	// Two may have one name. Which of them comes first does not matter.
 	slices.SortFunc(got, func(a, b Unit) int { return int(a.Use.CPU - b.Use.CPU) })
 	want := []Unit{
-		{"dmc-chat-j2.service", view.Amount{CPU: 100, Mem: 700}},
-		{"dmc-chat-j1.scope", view.Amount{CPU: 200, Mem: 700}},
-		{"dmc-chat-j3.scope", view.Amount{CPU: 300, Mem: 700}},
-		{"dmc-chat-j2.service", view.Amount{CPU: 400, Mem: 700}},
+		{"dmc-chat-j2.service", view.Amount{CPU: 20, Mem: 700}},
+		{"dmc-chat-j1.scope", view.Amount{CPU: 40, Mem: 700}},
+		{"dmc-chat-j3.scope", view.Amount{CPU: 60, Mem: 700}},
+		{"dmc-chat-j2.service", view.Amount{CPU: 80, Mem: 700}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
@@ -381,7 +381,7 @@ func TestTemperature(t *testing.T) {
 		l.o.Temp = asked
 		f.machine()
 		first(t, l)
-		c.pass(time.Second)
+		c.pass(5 * time.Second)
 		f.put("proc/stat", stat("200 0 200 1100 100 0 0 0 50 0"))
 		if got := good(t, l).TempC; (got == 33) != asked || (got == 0) == asked {
 			t.Errorf("asked %v: %v", asked, got)

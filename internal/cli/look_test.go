@@ -168,7 +168,7 @@ func TestTheTextOfALook(t *testing.T) {
 		wants []string
 	}{
 		"queue":    {overview, a, []string{"Running: 3 jobs", "On linux-1 after"}},
-		"machines": {machinesText, a, []string{"restarted 2 times", "71 °C, limit 85", "only for demo,", "31/12/2026", "SSH Alias"}},
+		"machines": {machinesText, a, []string{"restarted 2 times", "71 °C, limit 85", "only for demo,", "31/12/2026", "SSH Alias", "refresh every 1000 ms"}},
 		"job":      {jobText, a, []string{"j143 preflight ", "Starts on linux-1 when j142 ends.", "Why Not Now", "Its command was back"}},
 		"mine":     {mineText, &mine, []string{"Ended: 61 jobs", "Waiting: ", "Go on with a parked job", "lost job left behind", "--before j118"}},
 		"history":  {historyText, h, []string{"Ended: 61 jobs", "exit code 3221225786", "win-1 restarted", "not started", "preflight", "12 min to 20 min"}},
@@ -224,5 +224,96 @@ func TestProbeKnowsNoSeats(t *testing.T) {
 	}
 	if got := overview(a, 0); !strings.Contains(got, "e2e (label of j142, which has no seat here)\n") {
 		t.Errorf("dmc queue:\n%s", got)
+	}
+}
+
+func TestWatchFasterThanEachSecond(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		_, a := example(t, "job.json")
+		for text, want := range map[string]string{"500ms": "[0 500 1500 2000]", "100ms": "[0 100 1100 1200]", "1500ms": "[0 1500 3000 4500]", "2s": "[0 2000 4000 6000]", "2": "[0 2000 4000 6000]"} {
+			start, times := time.Now(), []int64{}
+			with(t, func(string, []byte) (wire.Answer, error) {
+				switch times = append(times, time.Since(start).Milliseconds()); len(times) {
+				case 2:
+					return wire.Answer{}, link.ErrAway // without a controller there is no hurry
+				case 4:
+					return wire.Answer{}, link.ErrBye
+				}
+				return pack(a), nil
+			})
+			if main("queue", "--watch", text); fmt.Sprint(times) != want {
+				t.Errorf("--watch %s: looks at %v, want %s", text, times, want)
+			}
+		}
+	})
+}
+
+func TestTheComputersOfDmcMachines(t *testing.T) {
+	_, a := example(t, "job.json")
+	begins := func(what, want string) {
+		t.Helper()
+		if got := machinesText(a, 0); !strings.HasPrefix(got, want) {
+			t.Errorf("%s: got\n%s\nwant\n%s", what, got, want)
+		}
+	}
+	begins("all is known", `Controller: lab-1 (m4, 192.0.2.14), dmc 0.1.0, refresh every 1000 ms, 3 of 3 agents connected
+
+ID  Machine    Host Name  IP Address  Ping    Agent
+m1  win-1      WIN-1      192.0.2.11  0.6 ms  0.1.0, connected
+m2  win-1/wsl                                 inside m1
+m3  linux-1    linux-1    192.0.2.13  0.4 ms  0.1.0, connected
+m4  lab-1      lab-1      192.0.2.14  Here    0.1.0, connected
+
+Machine    Resource `)
+	a.Machines[2].Lost = true
+	if got := machinesText(a, 0); !strings.Contains(got, "192.0.2.13  Lost    0.1.0, silent\n") || !strings.Contains(got, "2 of 3 agents connected") {
+		t.Errorf("half dead:\n%s", got)
+	}
+	m := &a.Machines[2]
+	m.Agent, m.Host, m.Addresses = "", "", nil
+	a.Machines[3].ID, a.Machines[3].Host, a.Machines[3].Address, a.Machines[3].Addresses = "", "", "", nil // an old agent
+	begins("less is known", `Controller: lab-1, dmc 0.1.0, refresh every 1000 ms, 2 of 3 agents connected
+
+ID  Machine    Host Name  IP Address  Ping    Agent
+m1  win-1      WIN-1      192.0.2.11  0.6 ms  0.1.0, connected
+m2  win-1/wsl                                 inside m1
+m3  linux-1    -          192.0.2.13  Lost    not connected
+-   lab-1      -          -           Here    0.1.0, connected
+`)
+	for i := range a.Machines {
+		a.Machines[i].ID, a.Machines[i].Host, a.Machines[i].Address, a.Machines[i].Addresses = "", "", "", nil
+	}
+	a.Machines[3].Ping = nil
+	a.Controller.Refresh, a.Controller.Machine = 0, ""
+	begins("an old controller", `Controller: dmc 0.1.0, 2 of 3 agents connected
+
+Machine    Host Name  IP Address  Ping    Agent
+win-1      -          -           0.6 ms  0.1.0, connected
+win-1/wsl                                 inside win-1
+linux-1    -          -           Lost    not connected
+lab-1      -          -           -       0.1.0, connected
+`)
+}
+
+func TestAnAddressThatAMachineNoLongerHas(t *testing.T) {
+	for _, c := range []struct {
+		address, agent string
+		has            []string
+		says           string
+	}{
+		{"192.0.2.13", "0.1.0", []string{"192.0.2.13"}, ""},
+		{"192.0.2.13", "0.1.0", []string{"198.51.100.7", "192.0.2.13"}, ""},
+		{"192.0.2.13", "0.1.0", []string{"192.0.2.50"}, "its address in machines.toml is 192.0.2.13, but it has 192.0.2.50 now"},
+		{"192.0.2.13", "0.1.0", []string{"192.0.2.50", "198.51.100.7"}, "its address in machines.toml is 192.0.2.13, but it has 192.0.2.50, 198.51.100.7 now"},
+		{"192.0.2.13", "0.1.0", []string{}, "its address in machines.toml is 192.0.2.13, but it has no address now"},
+		{"192.0.2.13", "0.1.0", nil, ""},                                     // an old agent does not say
+		{"192.0.2.13", "", []string{"192.0.2.50"}, ""},                       // not connected
+		{"2001:db8::13", "0.1.0", []string{"192.0.2.50"}, ""},                // agents say only IPv4
+		{"192.0.2.13", "0.1.0", strings.Fields(strings.Repeat("a ", 8)), ""}, // there may be more
+	} {
+		got := strings.Join(facts(view.Machine{Name: "linux-1", Address: c.address, Agent: c.agent, Addresses: c.has}), "\n")
+		if got != c.says {
+			t.Errorf("%+v: %q", c, got)
+		}
 	}
 }

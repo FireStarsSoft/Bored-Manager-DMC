@@ -91,6 +91,7 @@ type source struct {
 	panic bool
 	hang  bool
 	slow  time.Duration
+	every time.Duration // the option --refresh
 	asked int
 	jobs  []string
 }
@@ -141,7 +142,7 @@ func session(t *testing.T, src *source, f func(s *screen, end chan os.Signal, ca
 		go func() {
 			defer close(done)
 			defer func() { panicked = recover() }()
-			err = show(ctx, src, s, None, end)
+			err = show(ctx, src, s, None, end, src.every)
 			if !s.readEnded && !strings.HasPrefix(errText(err), "the terminal is gone") {
 				t.Error("it came back while the reader could still take a key")
 			}
@@ -225,7 +226,7 @@ func errText(err error) string {
 }
 
 func TestShow(t *testing.T) {
-	src := &source{a: answer(t, "job")}
+	src := &source{a: answer(t, "job"), every: 5 * time.Second}
 	session(t, src, func(s *screen, _ chan os.Signal, _ func()) {
 		wait := func(d time.Duration) string {
 			time.Sleep(d)
@@ -284,7 +285,7 @@ func TestShow(t *testing.T) {
 
 // The pace is the one that was chosen, also after a key that asked at once and while the answers take most of it.
 func TestThePaceOfASlowSource(t *testing.T) {
-	src := &source{a: answer(t, "job"), slow: 1500 * time.Millisecond}
+	src := &source{a: answer(t, "job"), slow: 1500 * time.Millisecond, every: 5 * time.Second}
 	session(t, src, func(s *screen, _ chan os.Signal, _ func()) {
 		s.keys <- "+"
 		time.Sleep(10300 * time.Millisecond)
@@ -323,7 +324,7 @@ func TestASignalEndsAStuckScreen(t *testing.T) {
 
 // A source that is slow is asked one question at a time. A key that needs an answer meanwhile is not lost: its question comes next.
 func TestAskAgain(t *testing.T) {
-	src := &source{a: answer(t, "job"), slow: 3 * time.Second}
+	src := &source{a: answer(t, "job"), slow: 3 * time.Second, every: 5 * time.Second}
 	session(t, src, func(s *screen, end chan os.Signal, _ func()) {
 		time.Sleep(6 * time.Second) // answered at 3, asked again at 5
 		s.keys <- "\r"
@@ -338,4 +339,35 @@ func TestAskAgain(t *testing.T) {
 		}
 		end <- os.Interrupt
 	})
+}
+
+// The first answer says how often to ask. Without an answer it is asked neither faster than each second nor slower than every 5.
+func TestHowOftenItAsks(t *testing.T) {
+	for _, c := range []struct {
+		every, says time.Duration
+		away        bool
+		want        int // in 20 seconds
+	}{
+		{0, 250 * time.Millisecond, false, 80},
+		{2 * time.Second, 250 * time.Millisecond, false, 10},
+		{100 * time.Millisecond, time.Second, false, 200},
+		{0, time.Second, false, 20},
+		{100 * time.Millisecond, time.Second, true, 20},
+		{30 * time.Second, time.Second, true, 4},
+		{0, time.Second, true, 20},
+	} {
+		a := answer(t, "job")
+		a.Controller.Refresh = c.says.Milliseconds()
+		src := &source{a: a, every: c.every}
+		if c.away {
+			src.err = errors.New("cut")
+		}
+		session(t, src, func(s *screen, _ chan os.Signal, _ func()) {
+			time.Sleep(20*time.Second - 50*time.Millisecond)
+			if n := src.count(); n != c.want {
+				t.Errorf("%+v: asked %d times", c, n)
+			}
+			s.keys <- "q"
+		})
+	}
 }

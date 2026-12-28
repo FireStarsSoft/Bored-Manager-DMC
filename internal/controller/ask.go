@@ -212,6 +212,7 @@ func (c *Controller) pause(k *conn, l wire.Line) wire.Answer {
 	if problem != "" {
 		return wire.Answer{Code: codeInvalid, Reason: problem}
 	}
+	p.Machine = c.o.Conf.Named(p.Machine)
 	long := time.Duration(p.For) * time.Second
 	_, a, done := c.decide(func(n *board.Now) sched.Event {
 		ev := sched.Pause{Machine: p.Machine, Paused: p.Paused}
@@ -246,6 +247,7 @@ func (c *Controller) allow(k *conn, l wire.Line) wire.Answer {
 	if problem != "" {
 		return wire.Answer{Code: codeInvalid, Reason: problem}
 	}
+	w.Machine = c.o.Conf.Named(w.Machine)
 	some, always := false, true
 	for _, r := range c.o.Conf.Sched.Runners {
 		if r.Machine == w.Machine && r.Exclusive != "" {

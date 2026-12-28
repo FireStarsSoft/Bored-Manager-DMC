@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"errors"
 	"flag"
 	"fmt"
@@ -173,7 +174,7 @@ func TestSmallerWindows(t *testing.T) {
 	for _, c := range []struct {
 		what  string
 		least int
-	}{{"quiet_turing", 30}, {"Not on wsl", 25}, {"All release gates", 24}, {"58 °C", 20}, {"asset-bake", 21}} {
+	}{{"quiet_turing", 30}, {"Not on win-1/wsl", 25}, {"All release gates", 24}, {"58 °C", 20}, {"asset-bake", 21}} {
 		for h := 20; h <= 40; h++ {
 			if got := has(h, c.what); got != (h >= c.least) {
 				t.Errorf("%q at height %d: %v, want from %d on", c.what, h, got, c.least)
@@ -244,7 +245,7 @@ func TestStatesOfMachines(t *testing.T) {
 	a := answer(t, "job")
 	made := a.Made
 	disk := int64(9 << 30)
-	base := view.Machine{Name: "linux-1", Read: made.Add(-2 * time.Second), TempC: 91.4, MaxTempC: 80, Disk: &disk, MinDisk: 15 << 30}
+	base := view.Machine{Name: "linux-1", Agent: "0.1.0", Read: made.Add(-2 * time.Second), TempC: 91.4, MaxTempC: 80, Disk: &disk, MinDisk: 15 << 30}
 	for _, c := range []struct {
 		name   string
 		b      view.Block
@@ -258,7 +259,9 @@ func TestStatesOfMachines(t *testing.T) {
 		{"in trouble for long", view.Block{Kind: "trouble", Why: "linux-1: no Docker"}, func(v *view.Machine) { v.Read = made.Add(-3 * time.Hour) }, []string{"Closed: no Docker", "Numbers of 07:02:15"}, "no Docker"},
 		{"old, and the one around it is not", view.Block{Kind: "hot", Machine: "win-1"}, func(v *view.Machine) { v.Read = made.Add(-16 * time.Second) }, []string{"Closed with win-1", "Numbers of 10:01:59"}, ""},
 		{"silent", view.Block{Kind: "silent"}, func(v *view.Machine) { v.Read = made.Add(-70 * time.Second) }, []string{"Closed: silent 1 min", "Numbers of 10:01:05"}, ""},
-		{"silent since yesterday", view.Block{Kind: "silent"}, func(v *view.Machine) { v.Read = made.Add(-26 * time.Hour) }, []string{"Closed: silent 26 h 00", "Numbers of 26/12 08:02"}, ""},
+		{"lost", view.Block{Kind: "silent"}, func(v *view.Machine) { v.Read, v.Lost = made.Add(-70*time.Second), true }, []string{"Closed: lost 1 min", "Numbers of 10:01:05"}, ""},
+		{"lost with an old controller", view.Block{Kind: "silent"}, func(v *view.Machine) { v.Read, v.Agent = made.Add(-70*time.Second), "" }, []string{"Closed: lost 1 min", "Numbers of 10:01:05"}, ""},
+		{"silent since yesterday", view.Block{Kind: "silent"}, func(v *view.Machine) { v.Read = made.Add(-26 * time.Hour) }, []string{"Silent 26 h 00", "As of 26/12 08:02"}, ""},
 		{"refused", view.Block{Kind: "silent"}, func(v *view.Machine) { v.Read, v.Refused = made.Add(-70*time.Second), "below zero" },
 			[]string{"Closed: silent 1 min", "Report refused", "Numbers of 10:01:05"}, "report refused: below zero"},
 		{"paused", view.Block{Kind: "paused"}, nil, []string{"Paused", "Until dmc resume"}, ""},
@@ -279,6 +282,14 @@ func TestStatesOfMachines(t *testing.T) {
 		v.Closed = &c.b
 		if c.change != nil {
 			c.change(&v)
+		}
+		for narrow, most := range map[bool]int{true: 18, false: 20} {
+			lines, _ := Model{Data: a}.state(&v, narrow)
+			for _, l := range lines {
+				if view.Cells(l.Text) > most && (c.reason == "" || !strings.HasSuffix(l.Text, c.reason)) {
+					t.Errorf("%s, narrow %v: %q does not fit", c.name, narrow, l.Text)
+				}
+			}
 		}
 		lines, reason := Model{Data: a}.state(&v, false)
 		var got []string
@@ -308,9 +319,9 @@ func TestJobsInTheLists(t *testing.T) {
 	a := answer(t, "job")
 	draw := func(width int) string { return Model{Data: a, Got: here, Now: here}.Draw(width, 40).Text() }
 	a.Running[0].Phase, a.Running[1].Phase, a.Running[2].Command = view.PhaseGranted, view.PhaseClosing, false
-	says(t, "phases", draw(120), "Not started", "Closing", "No command is with it: Checkout smo", "!!Its command is gone")
+	says(t, "phases", draw(120), "Not started", "Closing", "No command is with it: Checkout…", "!!Its command is gone")
 	a.Running[2].Overheated = true
-	says(t, "hot", draw(120), "Its machine is too hot: stop its work", "!!No command is with it")
+	says(t, "hot", draw(120), "Its machine is hot: stop its work ", "!!No command is with it")
 	says(t, "hot and narrow", draw(80), "Too hot")
 	a.Machines[2].Free.Mem = -3 << 29
 	says(t, "overdrawn", draw(120), "-1.5")
@@ -319,7 +330,7 @@ func TestJobsInTheLists(t *testing.T) {
 	a.Machines[2].Read = a.Made.Add(-15 * time.Second)
 	says(t, "numbers that are not old yet", draw(120), "9.3 of 16")
 	a.Strays = append(a.Strays, view.Stray{Machine: "win-1/wsl", Name: "backup"})
-	says(t, "strays", draw(120), "quiet_turing 1; wsl: backup\n", "18 containers and 1 service, counted as other load")
+	says(t, "strays", draw(120), "quiet_turing 1; win-1/wsl: backup\n", "18 containers and 1 service, counted as other load")
 	a.Strays = nil
 	says(t, "no strays", draw(120), "─ Nothing\n", "are listed here.\n")
 	a.Waiting = nil
@@ -512,4 +523,169 @@ func TestOrderOfTheAnswers(t *testing.T) {
 		}
 		last = at
 	}
+}
+
+func TestWhatNamesAMachine(t *testing.T) {
+	a := answer(t, "job")
+	draw := func(width int) Screen { return Model{Data: a, Got: here, Now: here}.Draw(width, 40) }
+	for _, width := range []int{80, 120} {
+		says(t, "all is known", draw(width).Text(), "\nm1 win-1         192.0.2.11 ", " 0.6 ms CPU", "\n  m2 win-1/wsl   in m1     ", "\nm3 linux-1       192.0.2.13 ", " Here CPU")
+	}
+	for text, want := range map[string]Tone{"m3 ": Dim, "linux-1": Text, "192.0.2.13": Text, "in m1": Dim, "0.4 ms": Text, "Here": Dim} {
+		if got := tone(t, draw(120), text); got != want {
+			t.Errorf("%q has tone %d, want %d", text, got, want)
+		}
+	}
+	// Runners have names of their own. They are for the choices of a job.
+	for i := range a.Runners {
+		a.Runners[i].Name = "runner-" + a.Runners[i].Name
+	}
+	for i := range a.Running {
+		a.Running[i].Runner = "runner-" + a.Running[i].Runner
+	}
+	for i := range a.Waiting {
+		for k := range a.Waiting[i].Choices {
+			c := &a.Waiting[i].Choices[k]
+			c.Runner = "runner-" + c.Runner
+		}
+	}
+	for _, width := range []int{80, 120} {
+		s := Model{Data: a, Got: here, Now: here, Focus: Waiting, Selected: "j143"}.Draw(width, 40).Text()
+		says(t, "machines, not runners", s, "!!runner-", "  On linux-1 after j142 ends\n", "  On win-1/wsl after j140 or j141 ends\n", "\n  Not on win-1/wsl: other load on win-1 ")
+	}
+	says(t, "the details name runners", Model{Page: Detail, Data: a, Got: here, Now: here, Focus: Waiting, Selected: "j143"}.Draw(120, 40).Text(),
+		"\nrunner-wsl ", "After j142 ends: it holds 12 GiB")
+	for i := range a.Machines {
+		m := &a.Machines[i]
+		m.ID, m.Host, m.Address, m.Addresses = "", "", "", nil
+	}
+	says(t, "an old controller", draw(120).Text(), "\nwin-1        ", "\n  win-1/wsl      in win-1 ", "\nlinux-1 ")
+	for i := range a.Machines {
+		a.Machines[i].Ping = nil
+	}
+	a.Controller.Machine = ""
+	for _, width := range []int{80, 120} {
+		says(t, "an old agent", draw(width).Text(), " ? CPU", "!! ms CPU", "!!Lost", "!!Here")
+	}
+	a.Machines[2].Lost = true
+	if got := tone(t, draw(120), "Lost"); got != Bad {
+		t.Errorf("a lost one has tone %d", got)
+	}
+	says(t, "nobody knows", Model{Data: a, Got: here, Now: here, Away: errors.New("cut")}.Draw(120, 40).Text(), " ? CPU", "!!Lost")
+}
+
+// Of two runners on one machine the list says what helps first, and nothing that would contradict it.
+func TestTwoRunnersOnOneMachine(t *testing.T) {
+	full := view.Block{Kind: "full", Machine: "linux-1", Resource: "memory", Why: "full"}
+	label := view.Block{Kind: "label", Machine: "linux-1", Resource: "gpu", Why: "it lacks the label gpu"}
+	for _, c := range []struct {
+		name string
+		all  []view.Choice
+		want []string
+	}{
+		{"the same", []view.Choice{{Runner: "a", Blocks: []view.Block{full}, After: [][]string{{"j1"}}}, {Runner: "b", Blocks: []view.Block{full}, After: [][]string{{"j1"}}}},
+			[]string{"On linux-1 after j1 ends"}},
+		{"the second is better", []view.Choice{{Runner: "a", Blocks: []view.Block{full}}, {Runner: "b", Blocks: []view.Block{full}, After: [][]string{{"j1"}}}},
+			[]string{"On linux-1 after j1 ends"}},
+		{"the first is better", []view.Choice{{Runner: "a"}, {Runner: "b", Blocks: []view.Block{full}}}, []string{"Fits on linux-1 now"}},
+		{"one can never take it", []view.Choice{{Runner: "a", Never: true, Blocks: []view.Block{label}}, {Runner: "b", Blocks: []view.Block{full}, After: [][]string{{"j1"}}}},
+			[]string{"On linux-1 after j1 ends"}},
+		{"another machine", []view.Choice{{Runner: "a", Blocks: []view.Block{full}, After: [][]string{{"j1"}}}, {Runner: "b", Blocks: []view.Block{full}, After: [][]string{{"j1"}}}, {Runner: "c", Machine: "linux-2"}},
+			[]string{"On linux-1 after j1 ends", "Fits on linux-2 now"}},
+	} {
+		for i := range c.all {
+			c.all[i].Machine = cmp.Or(c.all[i].Machine, "linux-1")
+		}
+		if got := onMachines(&view.Answer{Made: here}, view.Job{Phase: view.PhaseQueued, Choices: c.all}, false); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+		if c.all[0].Runner != "a" {
+			t.Errorf("%s: the answer itself was changed", c.name)
+		}
+	}
+}
+
+// The controller sends no choices for the jobs far behind. Its reason names runners, so the list does not show it.
+func TestAJobWithoutChoices(t *testing.T) {
+	a := answer(t, "screen-main")
+	a.Waiting[0].Choices, a.Waiting[0].Why = nil, "wsl: win-1 memory: 4 GiB free, 8 GiB needed"
+	m := Model{Data: a, Got: here, Now: here}
+	for _, width := range []int{80, 120} {
+		m.Away = nil
+		if s := m.Draw(width, 40).Text(); !strings.Contains(s, " Press Enter to see what it waits for") || strings.Contains(s, "8 GiB needed") {
+			t.Errorf("%d columns:\n%s", width, s)
+		}
+		m.Away = errors.New("gone") // then Enter opens nothing
+		if s := m.Draw(width, 40).Text(); !strings.Contains(s, " Not known now") || strings.Contains(s, "Press Enter") {
+			t.Errorf("away, %d columns:\n%s", width, s)
+		}
+	}
+	m.Away = nil
+	if got := m.starts(view.Job{Phase: view.PhaseParked}, false); len(got) != 1 || !strings.HasPrefix(got[0], "Parked: ") {
+		t.Errorf("%q", got)
+	}
+}
+
+// The longest usual names are whole at every width.
+func TestNamesOf13Cells(t *testing.T) {
+	a := answer(t, "job")
+	for i := range a.Running {
+		a.Running[i].Machine = fmt.Sprintf("build-linux-%d", i+1)
+	}
+	a.Running[0].Phase = view.PhaseGranted
+	for _, width := range []int{80, 119, 120, 200} {
+		s := Model{Data: a, Got: here, Now: here}.Draw(width, 40)
+		right(t, "names", s, width, 40)
+		says(t, fmt.Sprint(width), s.Text(), " build-linux-1 ", " build-linux-2 ", " build-linux-3 ", " Not started\n")
+	}
+}
+
+// The status is the last column: what does not fit there is cut, and with it the unit of a time.
+func TestTheStatusIsNotCut(t *testing.T) {
+	for text, change := range map[string]func(a *view.Answer, v *view.Machine){
+		"Lost 12 min\n": func(a *view.Answer, v *view.Machine) {
+			v.Read, v.Lost, v.Closed.Kind = a.Made.Add(-12*time.Minute), true, "silent"
+		},
+		"Silent 26 h 00\n":    func(a *view.Answer, v *view.Machine) { v.Read, v.Closed.Kind = a.Made.Add(-26*time.Hour), "silent" },
+		"As of 26/12 08:02\n": func(a *view.Answer, v *view.Machine) { v.Read, v.Closed.Kind = a.Made.Add(-26*time.Hour), "silent" },
+		"Disk is full\n":      func(a *view.Answer, v *view.Machine) { v.Closed.Kind = "disk" },
+		"Not running\n":       func(a *view.Answer, v *view.Machine) { v.Closed.Kind = "off" },
+		"No temperature\n":    func(a *view.Answer, v *view.Machine) { v.Closed.Kind = "no-temperature" },
+	} {
+		a := answer(t, "screen-main")
+		v := &a.Machines[2]
+		v.Open, v.Closed = false, &view.Block{Machine: v.Name}
+		change(a, v)
+		says(t, text, Model{Data: a, Got: here, Now: here}.Draw(80, 40).Text(), " "+text)
+	}
+	for gib, want := range map[int64]string{999: "999 GiB", 1000: "1.0 TiB", 1536: "1.5 TiB", 9999: "9.8 TiB", 12 << 10: "12 TiB"} {
+		a := answer(t, "screen-main")
+		*a.Machines[2].Disk = gib << 30
+		says(t, want, Model{Data: a, Got: here, Now: here}.Draw(120, 40).Text(), " "+want+" of disk free\n")
+	}
+}
+
+func TestAMachineWithoutNumbers(t *testing.T) {
+	a := answer(t, "screen-start")
+	for _, width := range []int{120, 200} {
+		says(t, fmt.Sprint(width), Model{Data: a, Got: here, Now: here}.Draw(width, 40).Text(), " No numbers ", "!!No num…", "!!numbers…")
+	}
+}
+
+func TestHowManyAreConnected(t *testing.T) {
+	a := answer(t, "job")
+	m := Model{Data: a, Got: here, Now: here, Every: time.Second}
+	says(t, "all", m.Draw(120, 30).Text(), "  3 of 3 agents connected  Every 1000 ms  27/12 10:02:15 +07\n")
+	says(t, "narrow", m.Draw(119, 30).Text(), "  3 of 3 connected  27/12 10:02:15 +07\n", "!!Every")
+	if got := tone(t, m.Draw(120, 30), "agents connected"); got != Dim {
+		t.Errorf("tone %d", got)
+	}
+	a.Machines[2].Agent = ""
+	a.Machines[1].Agent = "" // the one inside is not counted
+	says(t, "one is missing", m.Draw(120, 30).Text(), "  2 of 3 agents connected  ")
+	if got := tone(t, m.Draw(120, 30), "agents connected"); got != Warn {
+		t.Errorf("tone %d", got)
+	}
+	m.Away = errors.New("cut")
+	says(t, "nobody knows", m.Draw(120, 30).Text(), "  No answer  27/12", "!!connected  ")
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/FireStarsSoft/DevMachinesController/internal/sched"
 	"github.com/FireStarsSoft/DevMachinesController/internal/store"
 	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
 )
 
 // SideFormat is the number of the form of [Side].
@@ -71,6 +72,10 @@ type Live struct {
 type Heard struct {
 	Version string
 	Refused string // why its last report was not used; empty: it was
+	// Computer is what it says of the one that it runs on. nil: it has not said it.
+	Computer *wire.Computer
+	Ping     time.Duration // to the agent and back; 0: not known
+	At       time.Time     // its last report, or when it came
 }
 
 // Past is the history. Work is kept in memory and quick; Each reads files.

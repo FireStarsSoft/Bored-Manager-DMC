@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/netip"
 	"slices"
+	"time"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/board"
 	"github.com/FireStarsSoft/DevMachinesController/internal/sched"
@@ -13,8 +15,8 @@ import (
 	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
 )
 
-// take answers one line in the loop. [Controller.listen] has looked at the role already.
-func (c *Controller) take(k *conn, l wire.Line) {
+// take answers one line in the loop, which has come at that time. [Controller.listen] has looked at the role already.
+func (c *Controller) take(k *conn, l wire.Line, came time.Time) {
 	if !c.conns[k] {
 		return // a newer connection has replaced it while the line was on its way
 	}
@@ -25,6 +27,9 @@ func (c *Controller) take(k *conn, l wire.Line) {
 	c.by = k
 	a := c.handle(k, l)
 	c.by = nil
+	if l.Kind == wire.KindReport {
+		a.Took = max(time.Since(came).Microseconds(), 1)
+	}
 	k.answer(l.N, a)
 	c.settle() // only now: the lines take as long as the state
 }
@@ -99,12 +104,16 @@ func body[T any](l wire.Line) (v T, problem string) {
 func (c *Controller) report(k *conn, l wire.Line) wire.Answer {
 	r, problem := body[wire.Report](l)
 	root := k.gate.Machine
+	computer, ping := known(r.Computer), time.Duration(0)
+	if r.Ping > 0 && r.Ping < time.Hour.Microseconds() { // only shown, as the computer
+		ping = time.Duration(r.Ping) * time.Microsecond
+	}
 	var killed map[string]map[string]int64
 	used := false
 	res, err := c.change(func(n *board.Now) sched.Result {
 		res := sched.Result{Code: sched.CodeInvalid, Reason: problem}
 		if problem == "" {
-			res = apply(n, c.event(k, r))
+			res = apply(n, c.event(k, r, n.Made))
 		}
 		n.Live = copied(n.Live)
 		if used = len(res.Used) > 0; used {
@@ -114,10 +123,20 @@ func (c *Controller) report(k *conn, l wire.Line) wire.Answer {
 			seen(n, r)
 			killed = c.kills(n, r)
 		}
-		n.Live.Agents[root] = board.Heard{Version: k.hello.Version, Refused: res.Reason}
+		if computer == nil {
+			computer = n.Live.Agents[root].Computer
+		}
+		n.Live.Agents[root] = board.Heard{Version: k.hello.Version, Refused: res.Reason, Computer: computer, Ping: ping, At: n.Made}
 		return res
 	})
 	if err != nil {
+		// Nothing of it counts, but the agent is there: for as long as nothing can be stored it would look lost.
+		n := *c.now.Load()
+		n.Live = copied(n.Live)
+		h := n.Live.Agents[root]
+		h.Ping, h.At = ping, c.o.Now()
+		n.Live.Agents[root] = h
+		c.now.Store(&n)
 		return unstored(err)
 	}
 	if used {
@@ -130,9 +149,55 @@ func (c *Controller) report(k *conn, l wire.Line) wire.Answer {
 	return wire.Answer{Code: int(res.Code), Reason: res.Reason}
 }
 
+// known takes from an agent what it says of its computer. It is only shown, so what makes no sense is left out and refuses nothing.
+func known(said *wire.Computer) *wire.Computer {
+	if said == nil {
+		return nil
+	}
+	out := &wire.Computer{Addresses: []string{}}
+	if len(said.Host) <= longestHost {
+		out.Host = said.Host
+	}
+	for _, text := range said.Addresses[:min(len(said.Addresses), wire.MostAddresses)] {
+		if a, err := netip.ParseAddr(text); err == nil && a.Zone() == "" { // a zone can be any text
+			out.Addresses = append(out.Addresses, a.String())
+		}
+	}
+	return out
+}
+
+// longestHost is that of a name in DNS.
+const longestHost = 253
+
+// offFor is how long a machine has to be seen off before its jobs are over.
+const offFor = 5 * time.Second
+
+// offNow tells whether package sched shall hear that a machine is off. It ends the jobs there with the second report of it in a row,
+// and with a short refresh time those two can lie in one hiccup. So the first ones become a trouble, which closes the machine too, until
+// the second one falls at the end of offFor.
+func (c *Controller) offNow(k *conn, machine string, at time.Time) bool {
+	since, before := k.off[machine]
+	if !before {
+		if k.off == nil {
+			k.off = map[string]time.Time{}
+		}
+		k.off[machine], since = at, at
+	}
+	return at.Sub(since) >= offFor-c.o.Conf.Timing.Refresh
+}
+
 // event makes the report that package sched knows. That one refuses it when it names a machine of another agent.
-func (c *Controller) event(k *conn, r wire.Report) sched.Report {
-	ev := sched.Report{Machine: k.gate.Machine, NewConnection: !k.reported, NotRunning: r.NotRunning}
+func (c *Controller) event(k *conn, r wire.Report, at time.Time) sched.Report {
+	maps.DeleteFunc(k.off, func(m string, _ time.Time) bool { return !slices.Contains(r.NotRunning, m) })
+	off, notYet := []string(nil), []string(nil)
+	for _, m := range r.NotRunning {
+		if c.offNow(k, m, at) {
+			off = append(off, m)
+		} else {
+			notYet = append(notYet, m)
+		}
+	}
+	ev := sched.Report{Machine: k.gate.Machine, NewConnection: !k.reported, NotRunning: off}
 	for _, in := range r.Readings {
 		ev.Readings = append(ev.Readings, sched.Reading{Machine: in.Machine, Boot: in.Boot, Docker: in.Docker,
 			Total: sched.Level(in.Total), Used: sched.Level(in.Used), FreeDisk: in.Disk, TempC: in.TempC})
@@ -147,6 +212,9 @@ func (c *Controller) event(k *conn, r wire.Report) sched.Report {
 				ev.Troubles = append(ev.Troubles, sched.Trouble{Machine: w.Name, Reason: "its agent needs an update"})
 			}
 		}
+	}
+	for _, m := range notYet {
+		ev.Troubles = append(ev.Troubles, sched.Trouble{Machine: m, Reason: "it does not run"})
 	}
 	for _, w := range r.Works {
 		j := sched.JobReading{ID: w.ID, Use: sched.Amount(w.Use)}

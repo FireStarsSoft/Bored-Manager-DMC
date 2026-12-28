@@ -49,6 +49,7 @@ type Model struct {
 	Selected string // ID of a job in the list Focus; by ID, so the mark goes with it when the order changes
 	Top      [2]int // for each List: the first row that is shown when not all fit
 	Every    time.Duration
+	Chosen   bool // Every was set by hand: that of the controller does not count
 
 	// The rest is about the size of the window: fit sets it, so that a key can move by what is on the screen.
 	Rows    [2]int // for each List: the rows that are shown
@@ -57,8 +58,15 @@ type Model struct {
 	Missing error  // why there are no details of the job, although the controller answers
 }
 
-// Paces are the values that Every goes through with + and -. The usual one is 5 seconds.
-var Paces = []time.Duration{2 * time.Second, 5 * time.Second, 10 * time.Second, 30 * time.Second}
+// Paces are the values that Every goes through with + and -.
+var Paces = []time.Duration{100 * time.Millisecond, 250 * time.Millisecond, 500 * time.Millisecond, time.Second, 2 * time.Second, 5 * time.Second,
+	10 * time.Second, 30 * time.Second}
+
+// usual is Every until the controller has said how often its agents report. Fastest is the least that Run takes.
+const (
+	usual   = time.Second
+	Fastest = 100 * time.Millisecond
+)
 
 // Do is what has to be done after a key.
 type Do int

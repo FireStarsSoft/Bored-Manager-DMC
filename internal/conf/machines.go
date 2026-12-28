@@ -2,6 +2,8 @@ package conf
 
 import (
 	"fmt"
+	"net/netip"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -24,10 +26,12 @@ func LoadMachines(path string) (*Machines, error) {
 	}
 	m := &Machines{Timing: DefaultTiming()}
 	m.Sched.Times = sched.DefaultTimes()
-	t.only("here", "utc_offset", "node", "runner", "times")
+	t.only("here", "utc_offset", "refresh_ms", "node", "runner", "times")
 	m.nodes(t.table("node"))
 	m.runners(t.table("runner"))
+	m.refresh(t)
 	m.times(t.table("times"))
+	m.refreshFits(t)
 	m.here(t)
 	m.offset(t)
 	if t.file.err != nil {
@@ -42,7 +46,7 @@ func LoadMachines(path string) (*Machines, error) {
 func (m *Machines) nodes(all table) {
 	for _, name := range all.names() {
 		t := all.table(name)
-		t.only("kind", "parent", "reserve", "min_disk_gib", "max_temp_c")
+		t.only("id", "address", "kind", "parent", "reserve", "min_disk_gib", "max_temp_c")
 		kind := t.text("kind")
 		switch kind {
 		case kindLinux, kindWindows, kindWSL:
@@ -53,6 +57,7 @@ func (m *Machines) nodes(all table) {
 		}
 		windows := kind == kindWindows
 		m.Kinds = append(m.Kinds, kind)
+		m.Labels = append(m.Labels, label(t, kind))
 		m.Sched.Machines = append(m.Sched.Machines, sched.MachineConfig{
 			Name:        name,
 			Parent:      t.text("parent"),
@@ -72,6 +77,13 @@ func (m *Machines) nodes(all table) {
 			// On its own it would be given memory that Windows has given away already, and nobody would read it.
 			t.fail("parent", `a machine of kind "wsl-vm" needs the node of its Windows here`)
 		}
+		if id := m.Labels[i].ID; id == "" {
+			continue
+		} else if m.node(id) >= 0 {
+			t.fail("id", "%q is the name of a node: a command could mean either", id)
+		} else if first := slices.IndexFunc(m.Labels, func(l Label) bool { return l.ID == id }); first < i {
+			t.fail("id", "%q is the ID of %s already", id, m.Sched.Machines[first].Name)
+		}
 	}
 	for _, c := range m.Sched.Machines {
 		up := m.node(c.Parent)
@@ -85,6 +97,26 @@ func (m *Machines) nodes(all table) {
 			up = m.node(m.Sched.Machines[up].Parent)
 		}
 	}
+}
+
+var shortID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,7}$`)
+
+// label reads what people know a machine by.
+func label(t table, kind string) Label {
+	l := Label{ID: t.text("id"), Address: t.text("address")}
+	if t.has("id") && !shortID.MatchString(l.ID) {
+		t.fail("id", "%q is no ID: a small letter, then at most 7 of a-z, 0-9 and -", l.ID)
+	}
+	if !t.has("address") {
+		return l
+	}
+	if kind == kindWSL {
+		t.fail("address", `a machine of kind "wsl-vm" has none of its own: it is reached through its parent`)
+	}
+	if _, err := netip.ParseAddr(l.Address); err != nil {
+		t.fail("address", "expected an IP address such as \"192.0.2.10\", found %q", l.Address)
+	}
+	return l
 }
 
 // reserve wants every amount in writing: one that is left out would give jobs all that the machine has.
@@ -130,7 +162,42 @@ func (m *Machines) runners(all table) {
 // shortest is the least that a time can be: below it a computer does nothing but look at the clock.
 const shortest = 100 * time.Millisecond
 
+// refresh reads how often everything is looked at.
+func (m *Machines) refresh(t table) {
+	if !t.has("refresh_ms") {
+		return
+	}
+	n := t.number("refresh_ms")
+	m.Timing.Refresh = time.Duration(n) * time.Millisecond
+	if n != float64(int64(n)) || m.Timing.Refresh < shortest {
+		t.fail("refresh_ms", "expected a whole number of milliseconds from %d on, found %v", shortest.Milliseconds(), n)
+	}
+}
+
+// refreshFits looks at what depends on that time.
+func (m *Machines) refreshFits(t table) {
+	s, every := m.Sched.Times, m.Timing.Refresh
+	// Two times, so that one that comes late does no harm. Halved, because the double of a very long time would run over.
+	if every >= s.Stale-s.Stale/2 {
+		t.fail("refresh_ms", "stale %v must be more than two times %d ms, or a machine closes when one report is late", s.Stale, every.Milliseconds())
+	}
+	if every >= s.HolderLost-s.HolderLost/2 {
+		t.fail("refresh_ms", "holder_lost %v must be more than two times %d ms, or the controller ends the connection of an agent between two reports", s.HolderLost, every.Milliseconds())
+	}
+}
+
+// endAfter is how long no work must be seen before it counts as ended, when the file does not say in how many readings.
+const endAfter = 10 * time.Second
+
+// endReadings is how many readings that takes. One alone is never enough.
+func endReadings(every time.Duration) int { return max(2, int((endAfter+every-1)/every)) }
+
 func (m *Machines) times(t table) {
+	for _, name := range []string{"round", "refresh_ms"} {
+		if t.has(name) {
+			t.fail(name, "write refresh_ms = 1000, in milliseconds, above the first [table] of the file")
+		}
+	}
 	s, own := &m.Sched.Times, &m.Timing
 	limits := []struct {
 		name string
@@ -151,7 +218,6 @@ func (m *Machines) times(t table) {
 		{"long_wait", &s.LongWait},
 		{"closed_door", &s.ClosedDoor},
 		{"keep_finished", &s.KeepFinished},
-		{"round", &own.Round},
 		{"beat", &own.Beat},
 		{"answer", &own.Answer},
 		{"tick", &own.Tick},
@@ -168,6 +234,7 @@ func (m *Machines) times(t table) {
 			t.fail(l.name, "%v is below %v", *l.d, shortest)
 		}
 	}
+	s.EndReadings = endReadings(max(own.Refresh, shortest)) // one that is shorter has been refused already
 	if t.has("end_readings") {
 		n := t.number("end_readings")
 		s.EndReadings = int(n)
@@ -179,13 +246,6 @@ func (m *Machines) times(t table) {
 	if left := s.HolderLost - own.Beat; left <= 0 || left-own.Answer <= 0 || left-own.Answer-own.Late <= 0 {
 		t.fail("late", "beat %v, answer %v and late %v together must stay below holder_lost %v, or commands that are still there count as gone",
 			own.Beat, own.Answer, own.Late, s.HolderLost)
-	}
-	// Two times, so that one that comes late does no harm. Halved, because the double of a very long time would run over.
-	if own.Round >= s.Stale-s.Stale/2 {
-		t.fail("round", "stale %v must be more than two times round %v, or a machine closes when one report is late", s.Stale, own.Round)
-	}
-	if own.Round >= s.HolderLost-s.HolderLost/2 {
-		t.fail("round", "holder_lost %v must be more than two times round %v, or the controller ends the connection of an agent between two reports", s.HolderLost, own.Round)
 	}
 	if own.Tick >= own.Late-own.Late/2 {
 		t.fail("tick", "late %v must be more than two times tick %v, or the controller goes on as after a restart again and again", own.Late, own.Tick)

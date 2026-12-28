@@ -42,8 +42,16 @@ func office() *conf.Machines {
 			Times: sched.DefaultTimes(),
 		},
 		Kinds:  []string{view.KindWindows, view.KindWSL, view.KindLinux, view.KindLinux},
-		Timing: conf.DefaultTiming(),
+		Labels: []conf.Label{{ID: "m1"}, {ID: "m2"}, {ID: "m3", Address: "192.0.2.13"}, {ID: "m4"}},
+		Timing: timing(),
 	}
+}
+
+// timing goes with sched.DefaultTimes, and with the agents of these tests: they report every 5 seconds.
+func timing() conf.Timing {
+	t := conf.DefaultTiming()
+	t.Refresh = 5 * time.Second
+	return t
 }
 
 // folder is a Store in memory. mu guards it: the loop writes and the test looks.

@@ -20,6 +20,9 @@ var noGate = wire.Gate{}
 // oldest is the oldest language that the controller speaks: the one before its own. The first one is 1.
 const oldest = max(wire.Proto-1, 1)
 
+// leastRound is the least that an agent is told as Round, see wire.Welcome.
+const leastRound = 5 * time.Second
+
 // listen reads a connection to its end. Every line passes here, so this is where the rights of the role are looked at.
 func (c *Controller) listen(k *conn) {
 	defer c.on(c.deciding, func() { c.leave(k) })
@@ -66,6 +69,7 @@ func (c *Controller) listen(k *conn) {
 
 	for {
 		l, err := next()
+		came := time.Now()
 		switch {
 		case errors.Is(err, wire.ErrForm):
 			k.answer(l.N, wire.Answer{Code: codeInvalid, Reason: "this line is not a message"})
@@ -80,7 +84,7 @@ func (c *Controller) listen(k *conn) {
 		case l.Kind == wire.KindRead:
 			c.on(c.reading, func() { c.look(k, l) })
 		default:
-			c.on(c.deciding, func() { c.take(k, l) })
+			c.on(c.deciding, func() { c.take(k, l, came) })
 		}
 	}
 }
@@ -184,15 +188,16 @@ func (c *Controller) join(k *conn) error {
 	c.conns[k] = true
 
 	t := c.o.Conf.Timing
-	w := wire.Welcome{Proto: wire.Proto, Version: c.o.Version, Beat: t.Beat.Milliseconds(), Answer: t.Answer.Milliseconds(), Round: t.Round.Milliseconds(), Offset: c.o.Conf.Offset}
+	w := wire.Welcome{Proto: wire.Proto, Version: c.o.Version, Beat: t.Beat.Milliseconds(), Answer: t.Answer.Milliseconds(), Round: t.Refresh.Milliseconds(), Offset: c.o.Conf.Offset}
 	if !agent {
 		k.say(wire.KindWelcome, 0, w)
 		return nil
 	}
+	w.Round, w.Refresh = max(leastRound, t.Refresh).Milliseconds(), t.Refresh.Milliseconds()
 	w.Watch = c.watched(h.Machine)
 	k.say(wire.KindWelcome, 0, w)
 	c.show(k) // also when there is none: the agent does not report before
-	c.agents(func(a map[string]board.Heard) { a[h.Machine] = board.Heard{Version: h.Version} })
+	c.agents(func(a map[string]board.Heard) { a[h.Machine] = board.Heard{Version: h.Version, At: c.o.Now()} })
 	c.owe(store.Event{Time: c.now.Load().Made.UTC().Round(0), What: "agent", Machine: h.Machine, Text: h.Version})
 	c.settle()
 	c.o.Log(fmt.Sprintf("the agent on %s is here, version %s", h.Machine, h.Version))

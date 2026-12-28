@@ -23,7 +23,7 @@ func TestThread(t *testing.T) {
 	d := newDesk(t)
 	first := d.controller()
 	win, lin := d.agent("win-1"), d.agent("linux-1")
-	if w := <-win.Up(); len(w.Watch) != 2 || w.Round != 200 || w.Answer != 1500 {
+	if w := <-win.Up(); len(w.Watch) != 2 || w.Round != 5000 || w.Refresh != 200 || w.Answer != 1500 {
 		t.Errorf("the welcome of win-1 is %+v", w)
 	}
 	for name, c := range map[string]<-chan wire.Line{"win-1": win.Lines(), "linux-1": lin.Lines()} {

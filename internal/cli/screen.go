@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/link"
@@ -13,9 +14,20 @@ import (
 	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
 )
 
+// show is tui.Run, or what a test puts in its place.
+var show = tui.Run
+
 // screen is dmc screen, and the program under the name devmachinescontroller.
 func screen(c command, args []string, s streams) int {
-	if _, code, ok := c.parse(newFlags(c.name), args, s); !ok {
+	f, refresh := newFlags(c.name), time.Duration(0)
+	f.Func("refresh", "get new numbers every so many `milliseconds`; without it as often as the agents report, see refresh_ms in machines.toml", func(text string) error {
+		ms, err := strconv.Atoi(text)
+		if refresh = time.Duration(ms) * time.Millisecond; err != nil || refresh < tui.Fastest || ms > 60*60*1000 {
+			return errors.New("write whole milliseconds, from 100 to 3600000")
+		}
+		return nil
+	})
+	if _, code, ok := c.parse(f, args, s); !ok {
 		return code
 	}
 	in, isFile := s.in.(*os.File)
@@ -29,7 +41,7 @@ func screen(c command, args []string, s streams) int {
 		return s.fail(err)
 	}
 	defer d.close()
-	if err := tui.Run(context.Background(), source{d.link()}, in, out); err != nil {
+	if err := show(context.Background(), source{d.link()}, in, out, refresh); err != nil {
 		s.say("%v", err)
 		return codeWrong
 	}

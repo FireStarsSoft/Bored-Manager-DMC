@@ -3,12 +3,14 @@ package cli
 import (
 	"cmp"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/tui"
 	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
 )
 
 // full is the width from which on a table has all its columns, as on the screen.
@@ -48,7 +50,62 @@ func machinesText(a *view.Answer, width int) string {
 		}
 		t = append(t, row)
 	}
-	return trouble(a) + machineTable(a, true, narrow(width)).fit(width) + "\n" + t.fit(width) + strayTable(a.Strays, width)
+	return trouble(a) + table{{controllerLine(a)}}.fit(width) + "\n" + computerTable(a).fit(width) + "\n" + machineTable(a, true, narrow(width)).fit(width) + "\n" +
+		t.fit(width) + strayTable(a.Strays, width)
+}
+
+// controllerLine says where the controller runs and how many agents have a connection to it.
+func controllerLine(a *view.Answer) string {
+	var facts []string
+	c := a.Controller
+	if c.Machine != "" {
+		var known []string
+		if i := slices.IndexFunc(a.Machines, func(m view.Machine) bool { return m.Name == c.Machine }); i >= 0 {
+			known = slices.DeleteFunc([]string{a.Machines[i].ID, a.Machines[i].Address}, func(s string) bool { return s == "" })
+		}
+		where := c.Machine
+		if len(known) > 0 {
+			where += " (" + strings.Join(known, ", ") + ")"
+		}
+		facts = append(facts, where)
+	}
+	if c.Version != "" {
+		facts = append(facts, "dmc "+c.Version)
+	}
+	if c.Refresh > 0 {
+		facts = append(facts, fmt.Sprintf("refresh every %d ms", c.Refresh))
+	}
+	up, all := a.Agents()
+	return "Controller: " + strings.Join(append(facts, fmt.Sprintf("%d of %d agents connected", up, all)), ", ")
+}
+
+// computerTable says what each machine is called, where it is, and whether its agent is connected.
+func computerTable(a *view.Answer) table {
+	t := table{{"ID", "Machine", "Host Name", "IP Address", "Ping", "Agent"}}
+	ids := false
+	for i := range a.Machines {
+		m := &a.Machines[i]
+		ids = ids || m.ID != ""
+		row := []string{cmp.Or(m.ID, "-"), m.Name, cmp.Or(m.Host, "-"), cmp.Or(m.Address, "-"), cmp.Or(a.Reach(m), "-"), "not connected"}
+		switch {
+		case m.Parent != "":
+			row[2], row[3], row[4], row[5] = "", "", "", "inside "+m.Parent
+			if i := slices.IndexFunc(a.Machines, func(o view.Machine) bool { return o.Name == m.Parent }); i >= 0 {
+				row[5] = "inside " + cmp.Or(a.Machines[i].ID, m.Parent)
+			}
+		case !m.Gone():
+			row[5] = m.Agent + ", connected"
+		case m.Agent != "":
+			row[5] = m.Agent + ", silent"
+		}
+		t = append(t, row)
+	}
+	if !ids {
+		for i := range t {
+			t[i] = t[i][1:]
+		}
+	}
+	return t
 }
 
 // jobText is the text of dmc job: the page of the screen, without its first row and its keys. So both say the same.
@@ -296,6 +353,14 @@ func machineTable(a *view.Answer, more, narrow bool) table {
 	return t
 }
 
+// moved: the machine does not have the address of the configuration now. An agent says only its first IPv4 addresses, so for another
+// one nobody knows, and an old agent says none.
+func moved(m view.Machine) bool {
+	ip, err := netip.ParseAddr(m.Address)
+	return err == nil && ip.Unmap().Is4() && m.Agent != "" && m.Addresses != nil && len(m.Addresses) < wire.MostAddresses &&
+		!slices.Contains(m.Addresses, ip.Unmap().String())
+}
+
 // facts are what closes a machine when it goes too far, and how often it restarted.
 func facts(m view.Machine) (out []string) {
 	if m.TempC > 0 || m.MaxTempC > 0 {
@@ -314,6 +379,10 @@ func facts(m view.Machine) (out []string) {
 			text += fmt.Sprintf(", %d needed", m.MinDisk>>30)
 		}
 		out = append(out, text)
+	}
+	if moved(m) {
+		has := cmp.Or(strings.Join(m.Addresses, ", "), "no address")
+		out = append(out, "its address in machines.toml is "+m.Address+", but it has "+has+" now")
 	}
 	if m.Paused && (m.Closed == nil || m.Closed.Kind != "paused") {
 		out = append(out, "paused too")
@@ -350,8 +419,8 @@ func lasted(j view.Job) string {
 	return ago(j.Ran)
 }
 
-// starts are the sentences of view.StartsAt as the screen has them: times of day in the zone of the controller's configuration, and
-// for a silent machine since when it is silent.
+// starts are the sentences of view.StartsAt as the details on the screen have them: times of day in the zone of the controller's
+// configuration, and for a silent machine since when it is silent.
 func starts(a *view.Answer, j view.Job, narrow bool) []string {
 	at := zone(a)
 	j.Expires = j.Expires.In(at)

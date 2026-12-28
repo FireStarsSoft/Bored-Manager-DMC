@@ -2,6 +2,8 @@
 package agent
 
 import (
+	"time"
+
 	"github.com/FireStarsSoft/DevMachinesController/internal/link"
 	"github.com/FireStarsSoft/DevMachinesController/internal/read"
 	"github.com/FireStarsSoft/DevMachinesController/internal/view"
@@ -14,6 +16,10 @@ type Options struct {
 	// Open starts the reader of a machine. The caller adds what stands in the configuration of this computer.
 	Open func(w wire.Watched) (read.Reader, error)
 	Log  func(text string)
+	// Computer looks up what the computer is called and its addresses. nil: from the system.
+	Computer func() wire.Computer
+	// Clock counts from any time on, finely enough for a ping. nil: that of the system.
+	Clock func() time.Duration
 }
 
 // Found is what is made of one round on one machine.

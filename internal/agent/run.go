@@ -31,6 +31,12 @@ func Run(ctx context.Context, o Options) error {
 			m.close()
 		}
 	}()
+	if o.Computer == nil {
+		a.o.Computer = computer
+	}
+	if o.Clock == nil {
+		a.o.Clock = read.Clock
+	}
 	tick := time.NewTicker(a.every)
 	defer tick.Stop()
 	for ctx.Err() == nil && a.end == nil {
@@ -48,6 +54,10 @@ func Run(ctx context.Context, o Options) error {
 				continue
 			}
 			a.round(ctx)
+			select {
+			case <-tick.C: // it fell into this round. The next one comes at its own time, or a slow machine would be read without a pause
+			default:
+			}
 		}
 		if a.begin && ctx.Err() == nil && a.end == nil {
 			// CPU needs two rounds. The first one now saves the time of a whole one.
@@ -70,7 +80,8 @@ const notStored = 69
 
 type agent struct {
 	o        Options
-	every    time.Duration // between two rounds, and the longest that a reader may take
+	every    time.Duration // between two rounds
+	home     home
 	patience time.Duration // for an answer
 	machines []*machine
 	memory   map[string]*memory // by the name of the machine
@@ -85,6 +96,7 @@ type agent struct {
 	changes int  // counts the lines about seats and the new connections
 
 	notes   []*note
+	ping    time.Duration // of the last report over the connection that is there now; 0: not known
 	sending bool
 	sent    chan batch
 	refused string // why the last report was not used
@@ -127,7 +139,8 @@ type batch struct {
 	notes   []*note
 	told    []*note // those of the notes that were answered
 	used    bool    // the report has arrived and counts
-	refused string  // the report was not used: why
+	ping    time.Duration
+	refused string // the report was not used: why
 	err     error
 }
 
@@ -137,10 +150,10 @@ func (a *agent) up(w wire.Welcome, ok bool) {
 		a.end = closed(a.o.Link)
 		return
 	}
-	a.known = false
+	a.known, a.ping = false, 0
 	a.changes++
 	a.patience = millis(w.Answer, defaultAnswer)
-	if every := millis(w.Round, defaultRound); every != a.every {
+	if every := millis(w.Refresh, millis(w.Round, defaultRound)); every != a.every {
 		a.every, a.begin = every, true
 	}
 	var next []*machine
@@ -245,6 +258,9 @@ func (a *agent) drain() {
 	}
 }
 
+// readMost is the least that one reader may take, however short the time between two rounds is: Docker and WSL need it.
+const readMost = 5 * time.Second
+
 // round reads all machines, one after the other, and tells the controller.
 func (a *agent) round(ctx context.Context) {
 	type result struct {
@@ -259,8 +275,14 @@ func (a *agent) round(ctx context.Context) {
 	for _, m := range a.machines {
 		// To look for older containers Docker has to be asked: a stopped one shows nowhere else. And before a seat ends because nothing
 		// of it runs: a container whose cgroup is not in the usual place shows only there too.
-		fresh := slices.ContainsFunc(a.seats, func(s *seat) bool { return (s.asked || !s.busy) && s.Machine == m.Name })
-		r, err := m.read(ctx, a.o.Open, a.every, fresh)
+		// The first has to be known now, once for each seat; for the second it is enough every few seconds.
+		now := time.Now()
+		quiet := now.Sub(m.fresh) >= read.Usual-read.Jitter
+		fresh := slices.ContainsFunc(a.seats, func(s *seat) bool { return (s.asked || !s.busy && quiet) && s.Machine == m.Name })
+		if fresh {
+			m.fresh = now
+		}
+		r, err := m.read(ctx, a.o.Open, max(readMost, a.every), fresh)
 		results = append(results, result{m, r, err})
 	}
 	// Seats that came meanwhile count from here on. What the round before has seen is older than they are.
@@ -269,7 +291,7 @@ func (a *agent) round(ctx context.Context) {
 		return
 	}
 
-	rep := &wire.Report{Works: []wire.Work{}, Strays: []view.Stray{}}
+	rep := &wire.Report{Computer: a.home.get(a.o.Computer, time.Now()), Ping: a.ping.Microseconds(), Works: []wire.Work{}, Strays: []view.Stray{}}
 	type task struct {
 		m       *machine
 		r       read.Round
@@ -336,7 +358,7 @@ func (a *agent) round(ctx context.Context) {
 	a.send(ctx, rep)
 	// Only now, and with one deadline for all: a slow Docker must not hold up what the controller hears of every machine. What comes of
 	// it goes with the next report.
-	ctx, cancel := context.WithTimeout(ctx, min(limitMost, a.every/2))
+	ctx, cancel := context.WithTimeout(ctx, limitMost)
 	defer cancel()
 	for _, x := range later {
 		for _, k := range x.stopped {
@@ -437,18 +459,22 @@ func (a *agent) send(ctx context.Context, rep *wire.Report) {
 		return
 	}
 	a.sending = true
-	go func(patience time.Duration) { a.sent <- deliver(ctx, a.o.Link, patience, b) }(a.patience)
+	go func(patience time.Duration) { a.sent <- deliver(ctx, a.o.Link, a.o.Clock, patience, b) }(a.patience)
 }
 
 // deliver sends a batch, one line after the other. It stops when the connection is gone.
-func deliver(ctx context.Context, l link.Link, patience time.Duration, b batch) batch {
+func deliver(ctx context.Context, l link.Link, clock func() time.Duration, patience time.Duration, b batch) batch {
 	ask := func(kind string, body any) (wire.Answer, error) {
 		ctx, cancel := context.WithTimeout(ctx, patience)
 		defer cancel()
 		return l.Ask(ctx, kind, body)
 	}
 	if b.report != nil {
+		began := clock()
 		ans, err := ask(wire.KindReport, b.report)
+		if took := time.Duration(ans.Took) * time.Microsecond; took > 0 { // else there was no answer, or an old controller does not say it
+			b.ping = max(clock()-began-took, time.Microsecond)
+		}
 		switch {
 		case errors.Is(err, link.ErrLong):
 			b.refused = err.Error()
@@ -481,6 +507,9 @@ func deliver(ctx context.Context, l link.Link, patience time.Duration, b batch) 
 // answered takes a batch back.
 func (a *agent) answered(b batch) {
 	a.sending = false
+	if b.report != nil {
+		a.ping = b.ping
+	}
 	for _, n := range b.told {
 		n.told = true
 	}

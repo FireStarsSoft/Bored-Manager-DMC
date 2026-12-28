@@ -2,6 +2,7 @@
 package conf
 
 import (
+	"slices"
 	"time"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/sched"
@@ -11,6 +12,7 @@ import (
 //
 //	here       = "lab-1"      # the machine of the controller, when it is one of the nodes: it is then read without another agent
 //	utc_offset = "+07:00"
+//	refresh_ms = 1000         # agents read and report this often, and the screen begins with it
 //
 //	[node.win-1]
 //	kind    = "windows"
@@ -22,6 +24,8 @@ import (
 //	reserve = { cpu = 2, ram = 2 }
 //
 //	[node.linux-1]
+//	id           = "m3"          # a short name, for the screen and for commands
+//	address      = "192.0.2.13"  # shown in place of the first one that its agent reports
 //	kind         = "linux"
 //	reserve      = { cpu = 2, ram = 2 }
 //	min_disk_gib = 15
@@ -37,17 +41,40 @@ import (
 type Machines struct {
 	Sched  sched.Config // in the order of the file
 	Kinds  []string     // likewise, one for each machine: see view.KindLinux
+	Labels []Label      // likewise
 	Here   string       // empty: the controller reads no machine itself
 	Offset int          // in seconds: only for showing times of day
 	Timing Timing
 }
 
-// Timing is the part of [times] that package sched does not know.
+// Label is what people know a machine by, beside its name. Both parts can be empty.
+type Label struct {
+	ID      string
+	Address string
+}
+
+// Label returns that of the machine with this index.
+func (m *Machines) Label(i int) Label {
+	if i < 0 || i >= len(m.Labels) {
+		return Label{}
+	}
+	return m.Labels[i]
+}
+
+// Named returns the name of the machine that a person calls so: by its ID, or by its name. Anything else comes back as it is.
+func (m *Machines) Named(name string) string {
+	if i := slices.IndexFunc(m.Labels, func(l Label) bool { return l.ID != "" && l.ID == name }); i >= 0 {
+		return m.Sched.Machines[i].Name
+	}
+	return name
+}
+
+// Timing is refresh_ms and the part of [times] that package sched does not know.
 type Timing struct {
-	Round  time.Duration // agents read and report
-	Beat   time.Duration // commands send a sign
-	Answer time.Duration // without an answer the connection counts as cut
-	Tick   time.Duration // the controller lets time pass
+	Refresh time.Duration // agents read and report
+	Beat    time.Duration // commands send a sign
+	Answer  time.Duration // without an answer the connection counts as cut
+	Tick    time.Duration // the controller lets time pass
 	// Late: when the last event that was taken in is older than this, the controller goes on as after a restart. The last sign of a
 	// command can be Beat and Answer old already, and with Late it must not come to sched.Times.HolderLost: the first event would
 	// count commands as gone whose signs wait to be read. A file in which it does is refused.
@@ -56,7 +83,7 @@ type Timing struct {
 
 // DefaultTiming returns the usual ones.
 func DefaultTiming() Timing {
-	return Timing{Round: 5 * time.Second, Beat: 30 * time.Second, Answer: 20 * time.Second, Tick: 5 * time.Second, Late: 35 * time.Second}
+	return Timing{Refresh: time.Second, Beat: 30 * time.Second, Answer: 20 * time.Second, Tick: 5 * time.Second, Late: 35 * time.Second}
 }
 
 // Client is client.toml: how the commands and the agent on this computer reach the controller. $DMC_CONFIG names another file.

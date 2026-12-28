@@ -64,20 +64,39 @@ func (m Model) now() time.Time {
 }
 
 func (m Model) header(width int) []Span {
-	name, note := say(Text, "Overview"), say(Dim, fmt.Sprintf("Every %d s", m.every()/time.Second))
+	name := say(Text, "Overview")
 	if m.Page != Overview {
 		name.Tone = Held // Esc leads back there
 	}
 	now := m.now()
 	right := row(say(Text, now.Format("02/01 15:04:05 ")+strings.TrimSuffix(now.Format("-07:00"), ":00")))
-	if m.Away != nil {
-		note = strong(Bad, "No answer")
-	}
-	if width >= full || m.Away != nil {
-		right = append(row(note, space(2)), right...)
+	switch {
+	case m.Away != nil:
+		right = append(row(strong(Bad, "No answer"), space(2)), right...)
+	case width >= full:
+		right = append(row(say(Dim, fmt.Sprintf("Every %d ms", m.every().Milliseconds())), space(2)), right...)
+		right = append(m.connected("agents connected"), right...)
+	default:
+		right = append(m.connected("connected"), right...)
 	}
 	left := row(strong(Text, "Dev Machines"), space(2), name)
 	return append(fill(left, width-cells(right)), right...)
+}
+
+// connected says on how many computers an agent has a connection to the controller.
+func (m Model) connected(what string) []Span {
+	if m.Data == nil {
+		return nil
+	}
+	up, all := m.Data.Agents()
+	tone := Dim
+	switch {
+	case all == 0:
+		return nil
+	case up < all:
+		tone = Warn
+	}
+	return row(say(tone, fmt.Sprintf("%d of %d %s", up, all, what)), space(2))
 }
 
 // page draws a page of text: the header, what fits of the text, and the keys.

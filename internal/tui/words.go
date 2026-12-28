@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -116,15 +117,16 @@ func machine(a *view.Answer, name string) *view.Machine {
 	return nil
 }
 
-// runner is what people call a machine: the name of the runner on it.
-func runner(a *view.Answer, name string) string {
-	for _, r := range a.Runners {
-		if r.Machine == name {
-			return r.Name
-		}
+// called is what a machine is called where another one is meant only in passing: its ID, or its name when it has none.
+func called(a *view.Answer, name string) string {
+	if v := machine(a, name); v != nil && v.ID != "" {
+		return v.ID
 	}
 	return name
 }
+
+// on is the machine of a job.
+func on(j *view.Job) string { return cmp.Or(j.Machine, j.Runner) }
 
 // old: the last numbers of the machine are from too long ago to say something about now.
 func old(a *view.Answer, m *view.Machine) bool {
@@ -158,6 +160,40 @@ func starts(a *view.Answer, j view.Job, narrow bool) []string {
 		j.Choices[i].Blocks = blocks
 	}
 	return view.StartsAt(j, a.Made, narrow)
+}
+
+// starts are the sentences about a waiting job in the lists. The controller sends choices only for the first jobs of a long queue; the
+// details have them for each. Its reason would name runners.
+func (m Model) starts(j view.Job, narrow bool) []string {
+	switch {
+	case len(j.Choices) > 0 || j.Phase != view.PhaseQueued:
+		return onMachines(m.Data, j, narrow)
+	case m.Away != nil: // then Enter opens nothing
+		return []string{"Not known now"}
+	}
+	return []string{"Press Enter to see what it waits for"}
+}
+
+// onMachines are the sentences of starts with the names of machines in place of those of runners. Each machine has one sentence: of two
+// runners on it the one that helps first counts, because the other sentence would contradict it.
+func onMachines(a *view.Answer, j view.Job, narrow bool) []string {
+	first := func(all ...view.Choice) string {
+		one := j
+		one.Choices = all
+		return append(starts(a, one, narrow), "")[0]
+	}
+	var each []view.Choice
+	for _, c := range j.Choices {
+		c.Runner = cmp.Or(c.Machine, c.Runner)
+		i := slices.IndexFunc(each, func(e view.Choice) bool { return e.Runner == c.Runner })
+		if i < 0 {
+			each = append(each, c)
+		} else if first(each[i], c) != first(each[i]) {
+			each[i] = c
+		}
+	}
+	j.Choices = each
+	return starts(a, j, narrow)
 }
 
 func inZone(t time.Time, at *time.Location) time.Time {

@@ -97,6 +97,7 @@ type fakeReader struct {
 	why     []string        // the containers that it was asked about
 	onLimit func()
 	slow    time.Duration // of a limit
+	takes   time.Duration // to read
 	closed  bool
 }
 
@@ -105,8 +106,15 @@ type limited struct {
 	to view.Amount
 }
 
-func (r *fakeReader) Read(_ context.Context, fresh bool) (read.Round, error) {
+func (r *fakeReader) Read(ctx context.Context, fresh bool) (read.Round, error) {
 	r.reads++
+	if r.takes > 0 {
+		select {
+		case <-ctx.Done():
+			return read.Round{}, ctx.Err()
+		case <-time.After(r.takes):
+		}
+	}
 	r.fresh = append(r.fresh, fresh)
 	if r.during != nil {
 		r.during()
@@ -149,6 +157,9 @@ type desk struct {
 	readers map[string]*fakeReader
 	open    error
 	logs    []string
+	host    wire.Computer
+	lookups int // of host
+	clock   func() time.Duration
 	stop    context.CancelFunc
 	end     chan error
 }
@@ -163,9 +174,12 @@ func inBubble(t *testing.T, f func(t *testing.T, d *desk)) {
 		for _, name := range []string{"linux-1", "win-1", "win-1/wsl"} {
 			d.readers[name] = &fakeReader{round: read.Round{Boot: "boot-" + name, Docker: "docker", Total: view.Level{CPU: 8000, Mem: 32 << 30}}}
 		}
+		begun := time.Now()
+		d.clock = func() time.Duration { return time.Since(begun) }
 		open := func(w wire.Watched) (read.Reader, error) { return d.readers[w.Name], d.open }
 		go func() {
-			d.end <- Run(ctx, Options{Link: d.link, Open: open, Log: func(s string) { d.logs = append(d.logs, s) }})
+			d.end <- Run(ctx, Options{Link: d.link, Open: open, Log: func(s string) { d.logs = append(d.logs, s) },
+				Computer: func() wire.Computer { d.lookups++; return d.host }, Clock: d.clock})
 		}()
 		f(t, d)
 		stop()

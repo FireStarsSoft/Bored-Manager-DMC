@@ -30,8 +30,9 @@ type conn struct {
 	once  sync.Once
 
 	// Of the loop.
-	outdated bool // an agent that speaks an older language: its machines take no new job
-	reported bool // a report has been used
+	outdated bool                 // an agent that speaks an older language: its machines take no new job
+	reported bool                 // a report has been used
+	off      map[string]time.Time // an agent: since when each machine is off, without a break
 
 	shown string    // an agent: the seats that it has, as they were sent
 	job   string    // a command: the one that it waits for or works in

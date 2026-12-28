@@ -36,8 +36,9 @@ const (
 const patience = 2 * time.Second
 
 // Run shows the screen until the user leaves it, ctx ends or the program is told to end. It gives the terminal back as it was, also
-// after a panic, but not after one in a goroutine that s has started itself. Methods of s are called from two goroutines.
-func Run(ctx context.Context, s Source, in, out *os.File) error {
+// after a panic, but not after one in a goroutine that s has started itself. Methods of s are called from two goroutines. It asks
+// for new numbers each time that refresh has passed; with 0, as often as the controller gets them from its agents.
+func Run(ctx context.Context, s Source, in, out *os.File, refresh time.Duration) error {
 	// From before raw mode on, so that a signal never ends the program in the middle.
 	signals, end, over := make(chan os.Signal, 1), make(chan os.Signal, 1), make(chan struct{})
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
@@ -51,7 +52,7 @@ func Run(ctx context.Context, s Source, in, out *os.File) error {
 		t.restore()
 		os.Exit(1)
 	})
-	return show(ctx, s, t, colours(os.Getenv), end)
+	return show(ctx, s, t, colours(os.Getenv), end, refresh)
 }
 
 // pass gives show the first signal. When show has not ended soon after it, it hangs in a terminal that takes no more output, and only
@@ -93,7 +94,7 @@ func ask(ctx context.Context, s Source, id string) news {
 
 // show owns the model and the terminal. Two more goroutines only send to it: one reads keys, one asks the source. A panic in them
 // comes here, because only here the terminal can be given back.
-func show(ctx context.Context, s Source, t terminal, c Colours, end <-chan os.Signal) error {
+func show(ctx context.Context, s Source, t terminal, c Colours, end <-chan os.Signal, refresh time.Duration) error {
 	ctx, cancel := context.WithCancel(ctx)
 	broken, typed, answers := make(chan string, 2), make(chan Key), make(chan news, 1)
 	readEnd := make(chan error, 1)
@@ -121,7 +122,7 @@ func show(ctx context.Context, s Source, t terminal, c Colours, end <-chan os.Si
 		return fmt.Errorf("cannot write to the terminal: %w", err)
 	}
 
-	m := Model{Focus: Waiting, Every: Paces[1]}
+	m := Model{Focus: Waiting, Every: refresh, Chosen: refresh > 0}
 	var width, height int
 	draw := func() error {
 		width, height = t.size()
@@ -140,10 +141,10 @@ func show(ctx context.Context, s Source, t terminal, c Colours, end <-chan os.Si
 	busy, again := false, false
 	poll := time.NewTimer(time.Hour)
 	defer poll.Stop()
-	plan := func() { // when to ask next. Without an answer it is worth asking often: that is how a new connection is seen
+	plan := func() { // when to ask next. Without an answer it is worth asking often, whatever was chosen: that is how a new connection is seen
 		every := m.every()
 		if m.Away != nil {
-			every = min(every, Paces[1])
+			every = min(max(every, time.Second), 5*time.Second)
 		}
 		poll.Reset(max(0, time.Until(asked.Add(every))))
 	}

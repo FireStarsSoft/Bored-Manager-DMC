@@ -1,4 +1,4 @@
-Dev Machines  Overview                                                                     Every 5 s  27/12 10:02:15 +07
+Dev Machines  Overview                                        3 of 3 agents connected  Every 1000 ms  27/12 10:02:15 +07
 
 j142 e2e-smoke ─────────────────────────────────────────────────────────────────────────── Running on linux-1 for 14 min
 Checkout smoke test in three containers: starts the shop, its database and a browser runner, then buys one article

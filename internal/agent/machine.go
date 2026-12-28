@@ -14,6 +14,7 @@ type machine struct {
 	wire.Watched
 	*memory
 	reader  read.Reader // nil: not opened yet
+	fresh   time.Time   // when the reader was last told to ask Docker
 	listed  bool        // Docker has said its containers since the machine is watched in this way
 	trouble string      // of the last round
 }
@@ -32,7 +33,9 @@ type memory struct {
 type attempt struct {
 	done bool        // set, or given up: once each
 	late int         // how often Docker did not answer in time
+	from time.Time   // the first of these times
 	to   view.Amount // what it was asked for then
+	set  view.Amount // before the last one
 }
 
 // read takes one round. It opens the reader when there is none, and tries that again each time.

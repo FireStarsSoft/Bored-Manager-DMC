@@ -1,18 +1,18 @@
-Dev Machines  Overview                                                                     Every 5 s  27/12 10:02:15 +07
+Dev Machines  Overview                                        2 of 3 agents connected  Every 1000 ms  27/12 10:02:15 +07
 
 The controller restarted 20 seconds ago. A machine opens when it has reported for a minute.
 
 Machines ────────────────────────────────────────────────────── /// Reserved  ▒▒▒ Other Load  ███ Held by Jobs  ··· Free
-Machine     Resource         Free   Total                             Reserved  Other Load   Held  Status
-win-1       CPU (Threads)    None    24.0 //▒▒▒▒▒▒··················       2.0         5.2    0.0  Opens in 40 s
-            RAM (GiB)        None    96.0 ///▒▒▒▒▒▒▒▒▒▒▒▒▒▒·········      10.0        51.0    0.0
-            Commit (GiB)     None   112.0 //▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒·····      10.0        82.0    0.0
-  wsl       CPU (Threads)    None    24.0 //▒▒······················       2.0         2.1    0.0  Opens in 40 s
-  in win-1  RAM (GiB)        None    48.0 /▒▒▒▒▒▒···················       2.0        11.5    0.0
-linux-1     CPU (Threads)    None       ? No numbers yet                   2.0           ?    0.0  No report yet
-            RAM (GiB)        None       ? No numbers yet                   2.0           ?    0.0
-lab-1       CPU (Threads)    None     8.0 ///////▒▒·················       2.0         0.7    0.0  Opens in 40 s
-            RAM (GiB)        None    16.0 ///▒▒▒▒···················       2.0         2.3    0.0
+Machine          IP Address         Ping Resource         Free  Total              Other Load  Held Status
+m1 win-1         192.0.2.11       0.6 ms CPU (Threads)    None   24.0 /▒▒▒········        5.2   0.0 Opens in 40 s
+                                         RAM (GiB)        None   96.0 /▒▒▒▒▒▒▒····       51.0   0.0
+                                         Commit (GiB)     None  112.0 /▒▒▒▒▒▒▒▒▒··       82.0   0.0
+  m2 win-1/wsl   in m1                   CPU (Threads)    None   24.0 /▒··········        2.1   0.0 Opens in 40 s
+                                         RAM (GiB)        None   48.0 /▒▒▒········       11.5   0.0
+m3 linux-1       192.0.2.13         Lost CPU (Threads)    None      ? No numbers            ?   0.0 No report yet
+                                         RAM (GiB)        None      ? No numbers            ?   0.0
+m4 lab-1         192.0.2.14         Here CPU (Threads)    None    8.0 ///▒········        0.7   0.0 Opens in 40 s
+                                         RAM (GiB)        None   16.0 //▒▒········        2.3   0.0
 
 Running ───────────────────────────────────────────────────────────────────────────────────────────────────────── No job
 No job holds a seat.

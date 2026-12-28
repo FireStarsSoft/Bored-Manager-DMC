@@ -22,7 +22,7 @@ func press(m Model, width, height int, keys ...Key) (Model, Do) {
 }
 
 func start(t testing.TB, name string) Model {
-	return Model{Focus: Waiting, Every: Paces[1], Now: here}.take(answer(t, name), here)
+	return Model{Focus: Waiting, Now: here}.take(answer(t, name), here)
 }
 
 func TestKeysMoveTheMark(t *testing.T) {
@@ -98,14 +98,48 @@ func TestPages(t *testing.T) {
 }
 
 func TestPace(t *testing.T) {
-	m := Model{}
 	for _, c := range []struct {
+		from int64
 		k    Key
-		want time.Duration
-	}{{KeyFaster, 2}, {KeyFaster, 2}, {KeySlower, 5}, {KeySlower, 10}, {KeySlower, 30}, {KeySlower, 30}, {KeyFaster, 10}} {
-		if m, _ = m.Press(c.k); m.Every != c.want*time.Second {
-			t.Fatalf("%q: %v, want %d s", c.k, m.Every, c.want)
+		want []int64
+	}{
+		{0, KeyFaster, []int64{500, 250, 100, 100}},
+		{0, KeySlower, []int64{2000, 5000, 10000, 30000, 30000}},
+		{700, KeyFaster, []int64{500}},
+		{700, KeySlower, []int64{1000}},
+		{40000, KeySlower, []int64{40000}},
+		{40000, KeyFaster, []int64{30000}},
+	} {
+		m := Model{Every: time.Duration(c.from) * time.Millisecond}
+		for i, want := range c.want {
+			if m, _ = m.Press(c.k); m.Every.Milliseconds() != want {
+				t.Errorf("from %d, %q %d times: %v, want %d ms", c.from, c.k, i+1, m.Every, want)
+			}
 		}
+	}
+}
+
+// The pace is that of the controller until somebody chooses another one.
+func TestWhoSaysThePace(t *testing.T) {
+	said := func(ms int64) *view.Answer {
+		a := answer(t, "job")
+		a.Controller.Refresh = ms
+		return a
+	}
+	m := Model{Now: here}
+	says(t, "before the first answer", m.Draw(120, 30).Text(), "  Every 1000 ms  ")
+	says(t, "that of the controller", m.take(said(250), here).Draw(120, 30).Text(), "  Every 250 ms  ")
+	says(t, "in milliseconds, however long", m.take(said(15000), here).Draw(120, 30).Text(), "  Every 15000 ms  ")
+	says(t, "an old controller does not say it", m.take(said(0), here).Draw(120, 30).Text(), "  Every 1000 ms  ")
+	says(t, "without sense", m.take(said(1), here).Draw(120, 30).Text(), "  Every 100 ms  ")
+	says(t, "without sense", m.take(said(1<<62), here).Draw(120, 30).Text(), "  Every 1000 ms  ")
+	m, _ = m.take(said(5000), here).Press(KeyFaster)
+	if m = m.take(said(5000), here); m.Every != 2*time.Second {
+		t.Errorf("an answer takes back what + has set: %v", m.Every)
+	}
+	m = Model{Every: 300 * time.Millisecond, Chosen: true}
+	if m = m.take(said(5000), here); m.Every != 300*time.Millisecond {
+		t.Errorf("the option does not win: %v", m.Every)
 	}
 }
 

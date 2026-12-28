@@ -64,7 +64,7 @@ func TestAReportIsSeenByAReader(t *testing.T) {
 	work(t, nil, func(d *desk) {
 		a := d.enter(wire.Gate{Role: wire.Agent, Machine: "win-1"}, hello("win-1"))
 		w := decode[wire.Welcome](t, a.expect(wire.KindWelcome))
-		if w.Proto != wire.Proto || w.Version != "0.2.0" || w.Beat != 30000 || w.Answer != 20000 || w.Round != 5000 {
+		if w.Proto != wire.Proto || w.Version != "0.2.0" || w.Beat != 30000 || w.Answer != 20000 || w.Round != 5000 || w.Refresh != 5000 {
 			t.Errorf("the welcome is %+v", w)
 		}
 		if want := []wire.Watched{{Name: "win-1", Kind: "windows"}, {Name: "win-1/wsl", Kind: "wsl-vm", Docker: true}}; !slices.Equal(w.Watch, want) {
@@ -116,6 +116,26 @@ func TestTheWelcomeHasTheOffset(t *testing.T) {
 			}
 		}
 	})
+}
+
+// An agent of 0.1.0 takes round_ms for the longest time of a reader too, so it never gets less than 5 seconds. A command makes from it
+// how long a look can take.
+func TestTheWelcomeHasThePace(t *testing.T) {
+	for _, c := range []struct{ refresh, agent, command int64 }{{100, 5000, 100}, {1000, 5000, 1000}, {5000, 5000, 5000}, {7000, 7000, 7000}} {
+		synctest.Test(t, func(t *testing.T) {
+			d := start(t, &folder{}, func(o *Options) { o.Conf.Timing.Refresh = time.Duration(c.refresh) * time.Millisecond })
+			defer d.close()
+			for _, g := range []wire.Gate{{Role: wire.Owner}, {Role: wire.View}, {Role: wire.CI, Machine: "win-1"}, {Role: wire.Agent, Machine: "win-1"}} {
+				round, refresh := c.command, int64(0)
+				if g.Role == wire.Agent {
+					round, refresh = c.agent, c.refresh
+				}
+				if w := decode[wire.Welcome](t, d.enter(g, hello("win-1")).expect(wire.KindWelcome)); w.Round != round || w.Refresh != refresh {
+					t.Errorf("every %d ms, %s is told round_ms %d and refresh_ms %d, want %d and %d", c.refresh, g.Role, w.Round, w.Refresh, round, refresh)
+				}
+			}
+		})
+	}
 }
 
 // While the disk works nobody sees what it has not taken yet, and those who only look do not wait for it.

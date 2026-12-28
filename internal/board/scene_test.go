@@ -121,8 +121,9 @@ func office() *conf.Machines {
 				{Name: "linux-1", Machine: "linux-1", Labels: []string{"linux", "x64", "docker", "kvm"}, SSH: "linux-1"},
 				{Name: "lab-1", Machine: "lab-1", Labels: []string{"linux", "x64", "docker", "lab"}, SSH: "lab-1", Exclusive: "lab", Allow: []string{"demo"}},
 			}},
-		Kinds: []string{view.KindWindows, view.KindWSL, view.KindLinux, view.KindLinux},
-		Here:  "lab-1", Offset: 7 * 3600, Timing: conf.DefaultTiming(),
+		Kinds:  []string{view.KindWindows, view.KindWSL, view.KindLinux, view.KindLinux},
+		Labels: []conf.Label{{ID: "m1", Address: "192.0.2.11"}, {ID: "m2"}, {ID: "m3", Address: "192.0.2.13"}, {ID: "m4"}},
+		Here:   "lab-1", Offset: 7 * 3600, Timing: conf.DefaultTiming(),
 	}
 }
 
@@ -203,7 +204,9 @@ func replay(t *testing.T, want view.Answer, before ...view.Job) *desk {
 	}
 	for _, root := range []string{"win-1", "linux-1", "lab-1"} {
 		round := 0
-		d.Live.Agents[root] = Heard{Version: "0.1.0"}
+		at := slices.IndexFunc(want.Machines, func(m view.Machine) bool { return m.Name == root })
+		d.Live.Agents[root] = Heard{Version: "0.1.0", Computer: &wire.Computer{Host: want.Machines[at].Host, Addresses: want.Machines[at].Addresses},
+			Ping: time.Duration(*want.Machines[at].Ping * float64(time.Millisecond)), At: want.Made}
 		for at := start.Add(3 * time.Second); !at.After(want.Made); at = at.Add(5 * time.Second) {
 			add(at, func(at time.Time) { d.do(at, report(want, jobs, root, at, round)); round++ })
 		}

@@ -17,7 +17,7 @@ const queueEvery = 5 * time.Second // a command hears of its place at most so of
 
 // lookTime is how long a seat with a fixed name waits until an agent has looked for older containers: two rounds, and never less than
 // 10 seconds.
-func (c *Controller) lookTime() time.Duration { return max(10*time.Second, 2*c.o.Conf.Timing.Round) }
+func (c *Controller) lookTime() time.Duration { return max(10*time.Second, 2*c.o.Conf.Timing.Refresh) }
 
 // follow brings everything that hangs on the state up to the new one, and tells those whom it concerns. All that is said here only
 // makes a wait shorter: the next answer says the same.
