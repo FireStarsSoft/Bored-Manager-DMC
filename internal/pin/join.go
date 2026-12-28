@@ -2,6 +2,7 @@ package pin
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
@@ -23,6 +24,25 @@ func (Secret) Format(f fmt.State, _ rune) { io.WriteString(f, "(secret)") }
 func (Secret) MarshalText() ([]byte, error) {
 	return nil, errors.New("the secret of a join code is not written out on its own")
 }
+
+// Text is how a secret goes to the door, inside the connection and only there: base64url without padding, 22 characters.
+func (s Secret) Text() string { return codeText.EncodeToString(s[:]) }
+
+// ParseSecret takes only what Text writes. Its error does not repeat the text.
+func ParseSecret(text string) (s Secret, _ error) {
+	// The decoder skips the ends of lines, so the length alone does not say that there are none.
+	if len(text) == codeText.EncodedLen(len(s)) && !strings.ContainsFunc(text, notInCode) {
+		if b, err := codeText.DecodeString(text); err == nil {
+			copy(s[:], b)
+			return s, nil
+		}
+	}
+	return Secret{}, errors.New("this is not the secret of a join code")
+}
+
+// Hash is what may be kept of a secret: the SHA-256 of its 16 bytes, written like a fingerprint. The door knows an open code by it, and an
+// agent the code that it has joined with. Nobody finds 128 random bits by trying, so it needs nothing against that.
+func (s Secret) Hash() string { return Fingerprint(sha256.Sum256(s[:])).String() }
 
 // Join is what a join code says.
 type Join struct {

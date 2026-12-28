@@ -206,6 +206,12 @@ func (d *desk) startAs(config string, args ...string) *process {
 	d.Helper()
 	p := &process{d: d, ended: make(chan struct{})}
 	p.cmd = d.command(context.Background(), config, args...)
+	return d.watch(p)
+}
+
+// watch starts a process and keeps what it says.
+func (d *desk) watch(p *process) *process {
+	d.Helper()
 	p.cmd.Stdout, p.cmd.Stderr = &p.out, &p.errs
 	if err := p.cmd.Start(); err != nil {
 		d.Fatal(err)
@@ -217,7 +223,7 @@ func (d *desk) startAs(config string, args ...string) *process {
 	d.Cleanup(func() {
 		p.kill()
 		if d.Failed() {
-			d.Logf("dmc %s said:\n%s%s", args[0], p.out.String(), p.text())
+			d.Logf("dmc %s said:\n%s%s", p.cmd.Args[1], p.out.String(), p.text())
 		}
 	})
 	return p

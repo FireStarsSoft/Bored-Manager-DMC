@@ -1,0 +1,71 @@
+package wire
+
+import "time"
+
+// What an agent and the door of the controller say to each other before the lines of this language begin: one line from the agent, and
+// one from the door. Each is a JSON object. A field that is not known is skipped.
+//
+//	agent  {"want":"report"}
+//	door   {"ok":true,"machine":"win-2"}
+//
+// What comes after them depends on what the agent wants:
+//
+//	report  its Hello, as behind a gateway. The [Gate] is written by the door
+//	stand   a [DoorLine] now and then, both ways, for as long as both live
+//	carry   bytes of somebody else, both ways. Each side can end what it says and still hear the other
+//	speed   not known yet: there is no more than the name
+//	check   nothing. It asks what a join code is good for, and does not use it up
+//	join    nothing. From now on the key of this connection is that of the machine for which the code was made
+
+// DoorAsk is the line of the agent. It does not say which machine it is of: the door knows that by the key.
+type DoorAsk struct {
+	Want   string `json:"want"`
+	Yield  bool   `json:"yield,omitempty"`  // report, stand: only when no other agent of this machine does the same
+	Token  string `json:"token,omitempty"`  // carry: from the call
+	Secret string `json:"secret,omitempty"` // check, join: of the join code, as pin.Secret.Text writes it
+	User   string `json:"user,omitempty"`   // join: the account that jobs log in to
+}
+
+// What an agent may want.
+const (
+	WantReport = "report"
+	WantStand  = "stand"
+	WantCarry  = "carry"
+	WantSpeed  = "speed"
+	WantCheck  = "check"
+	WantJoin   = "join"
+)
+
+// DoorAnswer is the line of the door. Without OK it says why not, ends the connection, and may think otherwise later.
+type DoorAnswer struct {
+	OK      bool   `json:"ok"`
+	Machine string `json:"machine,omitempty"` // as the controller calls the one of this key
+	Why     string `json:"why,omitempty"`
+}
+
+// DoorCheck is the answer to check when the code is good.
+type DoorCheck struct {
+	DoorAnswer
+	LeftS      int64     `json:"left_s"`  // seconds until the code ends
+	Version    string    `json:"version"` // of the door
+	Now        time.Time `json:"now"`
+	Controller bool      `json:"controller"` // it runs
+}
+
+// DoorLine is a line on the way of an agent that stands. One with nothing in it that the other side knows is skipped, and still shows that
+// somebody is there.
+//
+//	door   {"do":"carry","machine":"win-2","token":"..."}  connect again, with this token
+//	agent  {"no":"why not","token":"..."}                  in place of that
+//	door   {"no":"another agent of win-2 has ..."}         its last line: who comes back now without yield takes the place from that one
+//	both   {"ping":1}
+type DoorLine struct {
+	Do      string `json:"do,omitempty"`
+	Machine string `json:"machine,omitempty"`
+	Token   string `json:"token,omitempty"` // good once, for a short time, and only with the key of the agent that got it
+	No      string `json:"no,omitempty"`
+	Ping    int    `json:"ping,omitempty"`
+}
+
+// DoCarry is what the door calls an agent for. To anything else that stands in Do the agent says no.
+const DoCarry = "carry"

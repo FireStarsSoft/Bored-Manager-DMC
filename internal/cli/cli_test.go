@@ -30,7 +30,7 @@ func TestTheCommandLine(t *testing.T) {
 	}{
 		{"", 2, "", "Usage: dmc <command>"},
 		{"help", 0, "dmc run --project shop", ""},
-		{"--help", 0, "agent, gateway", ""},
+		{"--help", 0, "controller, door, agent, gateway", ""},
 		{"queu", 2, "", "there is no command \"queu\"; did you mean queue?"},
 		{"nonsense", 2, "", "dmc help lists them"},
 		{"queue --help", 0, "  --project name         also say", ""},
@@ -69,6 +69,8 @@ func TestTheCommandLine(t *testing.T) {
 		{"agent --bot", 2, "", "there is no flag --bot"},
 		{"queue j1", 2, "", "\"j1\" is one word too many"},
 		{"queue", 2, "", "dmc: open "},
+		{"door --help", 0, "  --dir folder", ""},
+		{"door --config none.toml", 2, "", "listen = \"192.0.2.10:7443\""},
 		{"gateway --socket s --role agent", 69, "", "the role agent needs --machine"},
 		{"gateway --socket s --machine linux-1", 2, "", "--machine needs --role"}, // not the owner
 		{"gateway --socket s --role root", 69, "", "there is no role \"root\""},
@@ -109,17 +111,19 @@ func TestAControllerThatCannotStart(t *testing.T) {
 }
 
 func TestThePlaces(t *testing.T) {
-	config, dir, socket := "", "", ""
-	if err := places(&config, &dir, &socket); err != nil {
-		t.Skip(err) // no home here
-	}
-	for got, end := range map[string]string{config: "dmc/machines.toml", dir: ".local/share/dmc", socket: "dmc/control.sock"} {
-		if !filepath.IsAbs(got) || !strings.HasSuffix(filepath.ToSlash(got), end) {
-			t.Errorf("%s does not end with %s", got, end)
+	for file, folder := range map[string]string{"machines.toml": "dmc", "door.toml": "dmc-door"} {
+		config, dir, socket := "", "", ""
+		if err := places(file, folder, &config, &dir, &socket); err != nil {
+			t.Skip(err) // no home here
+		}
+		for got, end := range map[string]string{config: "dmc/" + file, dir: ".local/share/" + folder, socket: "dmc/control.sock"} {
+			if !filepath.IsAbs(got) || !strings.HasSuffix(filepath.ToSlash(got), end) {
+				t.Errorf("%s does not end with %s", got, end)
+			}
 		}
 	}
-	config, dir, socket = "a", "b", "c"
-	if err := places(&config, &dir, &socket); err != nil || config+dir+socket != "abc" {
+	config, dir, socket := "a", "b", "c"
+	if err := places("x", "y", &config, &dir, &socket); err != nil || config+dir+socket != "abc" {
 		t.Errorf("those that were given: %s %s %s, %v", config, dir, socket, err)
 	}
 }

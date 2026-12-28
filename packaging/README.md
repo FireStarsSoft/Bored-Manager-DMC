@@ -5,6 +5,7 @@ Nothing here installs anything. Copy what you need, and read it before you do: t
 | File | Goes to |
 |---|---|
 | `dmc-controller.service` | `~/.config/systemd/user/` on the Linux machine of the controller |
+| `dmc-door.service` | optional: `~/.config/systemd/user/` on the machine of the controller, for agents that do not come over SSH. It needs `~/.config/dmc/door.toml`, with one line such as `listen = "192.0.2.10:7443"` |
 | `dmc-agent.service` | `~/.config/systemd/user/` on each other Linux machine that is measured |
 | `machines.example.toml` | `~/.config/dmc/machines.toml` on the controller |
 | parts `[node.x]` and `[runner.x]` like those in it | optional: `~/.config/dmc/machines.d/x.toml` on the controller, a file for each machine |

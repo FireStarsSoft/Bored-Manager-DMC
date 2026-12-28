@@ -30,7 +30,7 @@ func controllerMain(cmd command, args []string, s streams) int {
 	if _, code, ok := cmd.parse(f, args, s); !ok {
 		return code
 	}
-	if err := places(config, dir, socket); err != nil {
+	if err := places("machines.toml", "dmc", config, dir, socket); err != nil {
 		s.say("%v", err)
 		return codeWrong
 	}
@@ -109,21 +109,21 @@ func ownConf() (machine string, c conf.Agent, err error) {
 	return client.Machine, client.Agent, nil
 }
 
-// places fills in the paths that were not given.
-func places(config, dir, socket *string) error {
+// places fills in the paths that were not given: of the file with the configuration, of the folder for what is kept, and of the socket.
+func places(file, folder string, config, dir, socket *string) error {
 	if *config == "" {
 		base, err := os.UserConfigDir()
 		if err != nil {
 			return err
 		}
-		*config = filepath.Join(base, "dmc", "machines.toml")
+		*config = filepath.Join(base, "dmc", file)
 	}
 	if *dir == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return err
 		}
-		*dir = filepath.Join(home, ".local", "share", "dmc")
+		*dir = filepath.Join(home, ".local", "share", folder)
 	}
 	path, err := socketPath(*socket)
 	*socket = path

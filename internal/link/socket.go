@@ -48,9 +48,10 @@ func dialSocket(ctx context.Context, path string) (net.Conn, error) {
 	return nil, err
 }
 
-// Listen makes the socket, and its folder when it is not there. Only this user can open it. What a controller that was killed has
-// left there is replaced; one that answers is not. Two that start in the same moment are told apart by the lock of the store, which
-// the controller has to take first.
+// Listen makes the socket of a controller or of a door, and its folder when it is not there. Only this user can open it. What one that was
+// killed has left there is replaced; one that answers is not. Two controllers that start in the same moment are told apart by the lock of
+// the store, which the controller has to take first. A door has no such lock: this keeps two apart only when they have the same path and the
+// first one listens already.
 func Listen(path string) (net.Listener, error) {
 	path, err := place(path)
 	if err != nil {
@@ -100,10 +101,10 @@ func clear(path string) error {
 	conn, err := net.Dial("unix", path)
 	if err == nil {
 		conn.Close()
-		return fmt.Errorf("another controller answers on %s", path)
+		return fmt.Errorf("another dmc answers on %s", path)
 	}
 	if !errors.Is(err, refused) {
-		return fmt.Errorf("cannot tell whether a controller answers on %s: %w", path, err)
+		return fmt.Errorf("cannot tell whether another dmc answers on %s: %w", path, err)
 	}
 	return os.Remove(path)
 }

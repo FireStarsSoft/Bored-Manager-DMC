@@ -97,6 +97,7 @@ var commands = []command{
 	{"drop", "<id>", "for the owner: remove a job that is stuck, whatever still runs", "", drop},
 
 	{"controller", "", "decide which job starts when; one on the whole network", "", controllerMain},
+	{"door", "", "let agents of the network in to the controller on this machine", moreDoor, doorMain},
 	{"agent", "", "measure this computer for the controller; one on each computer", moreAgent, agentMain},
 	{"gateway", "", "connect stdin and stdout with the controller on this machine; ssh starts it", "", gateway},
 }

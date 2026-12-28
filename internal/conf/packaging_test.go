@@ -34,7 +34,7 @@ func TestTheExamples(t *testing.T) {
 	if len(places) != strings.Count(keys, "\nrestrict,") {
 		t.Errorf("not every key has a command: %q", places)
 	}
-	for _, unit := range []string{"dmc-controller.service", "dmc-agent.service"} { // %h is the home of the user
+	for _, unit := range []string{"dmc-controller.service", "dmc-door.service", "dmc-agent.service"} { // %h is the home of the user
 		places = append(places, strings.ReplaceAll(strings.Join(first(`(?m)^ExecStart=(\S+) `, text(unit)), " "), "%h", "~"))
 	}
 	m, err := LoadMachines(filepath.Join(dir, "machines.example.toml"))

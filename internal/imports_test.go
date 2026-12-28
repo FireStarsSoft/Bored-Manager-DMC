@@ -24,6 +24,7 @@ var may = map[string][]string{
 	"internal/store":      {"internal/view", "golang.org/x/sys"},
 	"internal/read":       {"internal/view", "golang.org/x/sys"},
 	"internal/link":       {"internal/wire", "internal/conf", "golang.org/x/sys"},
+	"internal/door":       {"internal/pin", "internal/link", "internal/wire"},
 	"internal/agent":      {"internal/read", "internal/wire", "internal/view", "internal/link"},
 	"internal/host":       {"internal/agent", "internal/read", "internal/wire", "internal/view", "internal/link", "internal/conf", "golang.org/x/sys"},
 	"internal/board":      {"internal/sched", "internal/view", "internal/wire", "internal/conf", "internal/store"},
@@ -89,7 +90,7 @@ func TestWhatHostBringsWithIt(t *testing.T) {
 	if !seen["internal/agent"] {
 		t.Fatal("host is not in the list")
 	}
-	for _, p := range []string{"internal/cli", "internal/controller", "internal/board", "internal/store", "internal/tui", "internal/run"} {
+	for _, p := range []string{"internal/cli", "internal/controller", "internal/door", "internal/board", "internal/store", "internal/tui", "internal/run"} {
 		if seen[p] {
 			t.Errorf("host brings %s with it", p)
 		}

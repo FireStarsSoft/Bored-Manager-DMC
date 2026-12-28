@@ -1,0 +1,21 @@
+# The door of dmc, on the machine of the controller, as a service of a normal user: agents of the network come in here. It listens only
+# on the address in ~/.config/dmc/door.toml. It is not part of the controller, so that each can restart without the other.
+[Unit]
+Description=dmc door: lets the agents of the network in
+# It is tried again for as long as it takes. After a power cut this machine can be up before it has its address, and a user service
+# cannot wait for the network.
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=%h/.local/bin/dmc door
+Restart=always
+RestartSec=5
+# Strangers can connect here. What they do must not take memory or processes away from the rest of the machine.
+MemoryMax=128M
+TasksMax=256
+Environment=GOMEMLIMIT=48MiB
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

@@ -20,18 +20,12 @@ var lastWords = 10 * time.Second
 // It ends with ctx, when the controller has closed and all that it said is out, and [lastWords] after in has ended or the controller
 // did not take something. A Read of in or a Write to out can then still wait, so the program has to end too.
 func Gateway(ctx context.Context, path string, g wire.Gate, in io.Reader, out io.Writer) error {
-	if err := usable(g); err != nil {
-		return err
-	}
-	conn, err := dialSocket(ctx, path)
+	conn, err := Enter(ctx, path, g)
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
 	defer context.AfterFunc(ctx, func() { conn.Close() })()
-	if err := wire.Write(conn, wire.KindGate, 0, g); err != nil {
-		return err
-	}
 	over := make(chan struct{}, 2)
 	go func() {
 		io.Copy(out, conn) // an error only says which side has gone, and that is how it always ends
@@ -47,6 +41,22 @@ func Gateway(ctx context.Context, path string, g wire.Gate, in io.Reader, out io
 	case <-ctx.Done():
 	}
 	return ctx.Err()
+}
+
+// Enter connects with the socket at path and writes the Gate. All that is written after it counts as said by the one whom the Gate names.
+func Enter(ctx context.Context, path string, g wire.Gate) (net.Conn, error) {
+	if err := usable(g); err != nil {
+		return nil, err
+	}
+	conn, err := dialSocket(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	if err := wire.Write(conn, wire.KindGate, 0, g); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return conn, nil
 }
 
 // feed copies in to the controller and closes the connection at its end: ssh has gone, and nobody reads an answer any more. When the

@@ -49,7 +49,7 @@ func TestListen(t *testing.T) {
 	}
 
 	_, err := Listen(path)
-	contains(t, err, "another controller answers")
+	contains(t, err, "another dmc answers")
 	c, err := net.Dial("unix", path) // it did no harm to the first one
 	if err != nil {
 		t.Fatal(err)

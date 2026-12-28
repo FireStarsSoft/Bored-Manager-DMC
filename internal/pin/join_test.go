@@ -76,6 +76,32 @@ func TestTheFormOfACode(t *testing.T) {
 	}
 }
 
+// So is how a secret goes to the door, and what an agent keeps of it.
+func TestTheTextOfASecret(t *testing.T) {
+	var s Secret
+	for i := range s {
+		s[i] = byte(0xf0 + i)
+	}
+	const text = "8PHy8_T19vf4-fr7_P3-_w"
+	if got := s.Text(); got != text {
+		t.Errorf("the text is %s, want %s", got, text)
+	}
+	const hash = "sha256:96053d1a0f5e0b02950c81282738484c5d28c6e250e8ad0315fe1d38cf0473a5"
+	if got := s.Hash(); got != hash {
+		t.Errorf("the hash is %s, want %s", got, hash)
+	}
+	if got, err := ParseSecret(text); err != nil || got != s {
+		t.Errorf("read back: %t, %v", got == s, err)
+	}
+	for _, wrong := range []string{"", text[1:], text + "A", text + "=", text[:21] + "x", text[:10] + "\n" + text[10:], text[:21] + "!", strings.Repeat("A", 5000)} {
+		_, err := ParseSecret(wrong)
+		if err == nil {
+			t.Fatalf("%q was taken", wrong)
+		}
+		quiet(t, err.Error(), text)
+	}
+}
+
 func TestAWrongCharacter(t *testing.T) {
 	// The three addresses leave 0, 1 and 2 bytes at the end of the last group of the base64.
 	for _, address := range []string{"192.0.2.1:7443", "192.0.2.10:7443", "192.0.2.100:7443"} {

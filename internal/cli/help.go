@@ -33,7 +33,7 @@ Commands:
   jobs      run, lease, wait, release, cancel
   look      queue, machines, job, mine, history, screen, probe
   owner     pause, resume, allow, drop
-  services  controller, agent, gateway
+  services  controller, door, agent, gateway
   other     help, version
 
 dmc help <command> says what a command does and lists its flags.
@@ -87,6 +87,12 @@ Exit code 76: the machine of the job restarted, look at what was left behind.
 `
 
 const moreMachine = `<machine> is its ID or its name, as in dmc machines.
+`
+
+const moreDoor = `It listens on one port, for agents that do not come over ssh. Each has a key of
+its own, which says which machine it is of and lets it do nothing but report and
+wait to be called. You reach the door over a socket that only you can open. It
+runs beside dmc controller, as the same user.
 `
 
 const moreAgent = `It reads the part [agent] of client.toml. On Windows it also measures WSL, and
