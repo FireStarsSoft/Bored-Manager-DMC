@@ -103,7 +103,8 @@ func TestMenusAsDrawn(t *testing.T) {
 	d, e := drive("d", 208, 930), drive("e", 1214, 1863)
 	linux := computer(1800, 6, drive("home", 412, 480))
 	linux.Machine, linux.Total.CPU, linux.Here = "linux-2", 32000, []wire.Here{{Machine: "linux-2", ID: "m6", Closed: "trouble"}}
-	linux.PausedUntil, _ = json.Marshal(at(11, 30))
+	half := at(11, 30)
+	linux.Paused, linux.PausedUntil = true, &half
 	for title, c := range map[string]struct {
 		seen    Seen
 		picture string
@@ -163,8 +164,12 @@ func TestMenusOtherwise(t *testing.T) {
 	lost := func(why string) Seen {
 		return up(func(s *Status) { s.State, s.Address, s.Why = host.Lost, "192.0.2.10:7443", why })
 	}
-	paused := func(text string) func(*Status) {
-		return func(s *Status) { s.PausedUntil = json.RawMessage(text) }
+	paused := func(text string) func(*Status) { // as the agent writes it
+		return func(s *Status) {
+			if err := json.Unmarshal([]byte(`{"paused":true,"paused_until":`+text+`}`), s); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	for _, c := range []struct {
 		title   string
@@ -198,7 +203,6 @@ func TestMenusOtherwise(t *testing.T) {
 		{"paused here without an end", up(paused("null"), why("trouble")), Windows, Paused, "info Jobs Here | None\ninfo Paused Until | I Resume\n-\nline Resume New Jobs\n-\n", []string{"info Takes", "more Pause"}},
 		{"both", up(paused(`"2027-01-20T12:00:00Z"`), why("paused")), Windows, Paused, "info Paused on the controller\n-\nline Resume New Jobs\n", []string{"more Pause"}},
 		{"it was over", up(paused(`"2027-01-01T12:00:00Z"`)), Windows, Idle, "more Pause New Jobs\n", []string{"info Paused", "line Resume"}},
-		{"nonsense", up(paused(`7`)), Windows, Idle, "more Pause New Jobs\n", []string{"info Paused"}},
 		{"lost and paused here", up(paused("null"), why("disk"), func(s *Status) { s.State, s.Since = host.Lost, now.Add(-8*time.Second) }), Windows, Lost,
 			"head m5 win-2 | Lost for 8 s\ninfo Tries Again | by itself\n-\ninfo Jobs Here | None\ninfo Paused Until | I Resume\n-\nline Resume New Jobs\n", []string{"info CPU", "info Reason", "info Takes"}},
 		{"suspended for good", up(func(s *Status) { j := job(); j.Suspended = now; s.Jobs = []Job{j} }), Windows, Busy, "info j171 win-build, chat | suspended\n-\n", []string{"info Ends"}},
@@ -275,11 +279,11 @@ func TestLook(t *testing.T) {
 		t.Errorf("without a file: %+v", s)
 	}
 	at := time.Now().UTC().Format(time.RFC3339)
-	write(files.Status, `{"format":1,"at":"`+at+`","version":"0.3.0","machine":"win-2","state":"up","since":"`+at+`","ping_us":2000,"carried":2,"paused_until":null,
+	write(files.Status, `{"format":1,"at":"`+at+`","version":"0.3.0","machine":"win-2","state":"up","since":"`+at+`","ping_us":2000,"carried":2,"paused":true,
 		"jobs":[{"id":"j1","project":"shop","machine":"win-2","name":"test","started":"`+at+`","suspended":"`+at+`","ends":"`+at+`"}],"here":[{"machine":"win-2","id":"m5"}],"lunch":{}}`)
 	s.look(files)
 	st := s.Status
-	if st == nil || st.Machine != "win-2" || st.Carried != 2 || string(st.PausedUntil) != "null" || len(st.Jobs) != 1 || st.Jobs[0].ID != "j1" || st.Jobs[0].Suspended.IsZero() || st.Jobs[0].Ends.IsZero() || here(st).ID != "m5" {
+	if st == nil || st.Machine != "win-2" || st.Carried != 2 || !st.Paused || st.PausedUntil != nil || len(st.Jobs) != 1 || st.Jobs[0].ID != "j1" || st.Jobs[0].Suspended.IsZero() || st.Jobs[0].Ends.IsZero() || here(st).ID != "m5" {
 		t.Fatalf("%+v", st)
 	}
 	write(files.Status, `{"format":1,"at"`) // it is being written

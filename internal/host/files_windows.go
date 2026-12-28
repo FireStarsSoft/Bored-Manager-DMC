@@ -13,7 +13,7 @@ func UserFiles() (Files, error) {
 		return Files{}, err
 	}
 	dir = filepath.Join(dir, "dmc-agent")
-	return Files{Config: filepath.Join(dir, "agent.toml"), Key: filepath.Join(dir, "key"), Status: filepath.Join(dir, "status.json")}, nil
+	return Files{Config: filepath.Join(dir, "agent.toml"), Key: filepath.Join(dir, "key"), Status: filepath.Join(dir, "status.json"), Pause: filepath.Join(dir, "pause.json")}, nil
 }
 
 // inDomain tells whether an account with this name before it is one of a domain, and not of this computer. Windows writes the short name of

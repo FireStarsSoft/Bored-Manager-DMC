@@ -325,14 +325,23 @@ func (a *OwnAgent) Save(path string) error {
 	if err := toml.NewEncoder(&b).Encode(a); err != nil {
 		return err
 	}
+	lasts, err := put(path, b.Bytes())
+	if err == nil && lasts != nil {
+		err = fmt.Errorf("%w: %w", ErrWritten, lasts)
+	}
+	return err
+}
+
+// put writes a file in the place of the one before. After an error that one is still there; lasts says why a power cut could bring it back.
+func put(path string, data []byte) (lasts, err error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
+		return nil, err
 	}
 	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp") // only this user can open it
 	if err != nil {
-		return err
+		return nil, err
 	}
-	_, err = f.Write(b.Bytes())
+	_, err = f.Write(data)
 	if err == nil {
 		err = f.Sync()
 	}
@@ -341,19 +350,16 @@ func (a *OwnAgent) Save(path string) error {
 	}
 	if err != nil {
 		os.Remove(f.Name())
-		return err
+		return nil, err
 	}
 	if runtime.GOOS == "windows" {
-		return nil
+		return nil, nil
 	}
 	dir, err := os.Open(filepath.Dir(path))
 	if err == nil {
 		err = errors.Join(dir.Sync(), dir.Close())
 	}
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrWritten, err)
-	}
-	return nil
+	return err, nil
 }
 
 func replace(half, path string) (err error) {

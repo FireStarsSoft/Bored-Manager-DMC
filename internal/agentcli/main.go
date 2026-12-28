@@ -77,6 +77,8 @@ var commands = []command{
 	{"check", "<address>", "see whether a door answers at an address, and which key it has; needs no code", check},
 	{"status", "[--json]", "say whether the agent is connected, and what runs here", status},
 	{"drive", "[add|remove]", "show the drives for jobs, or change them: dmc-agent drive --help", drive},
+	{"pause", "<time>", "let no new job come to this computer: 1h, 8h or until-resumed", pause},
+	{"resume", "", "end the pause of this computer", resume},
 	{"run", "", "be the agent of this computer; a service or a task starts it", run},
 	{"tray", "", trayAbout, icon},
 }
@@ -127,8 +129,13 @@ func Main(s Setup, args []string, stdin io.Reader, stdout, stderr io.Writer) int
 		if c.name == args[0] {
 			if slices.ContainsFunc(args[1:], func(a string) bool { return a == "-h" || a == "-help" || a == "--help" }) {
 				text := fmt.Sprintf("Usage: dmc-agent %s\n\n%s.\n", strings.TrimSpace(c.name+" "+c.words), strings.ToUpper(c.about[:1])+c.about[1:])
-				if c.name == "drive" {
+				switch c.name {
+				case "drive":
 					text = driveHelp()
+				case "pause":
+					text = pauseHelp
+				case "resume":
+					text = resumeHelp
 				}
 				fmt.Fprint(stdout, text)
 				return codeOK

@@ -23,7 +23,7 @@ import (
 )
 
 func filesIn(dir string) Files {
-	return Files{Config: filepath.Join(dir, "agent.toml"), Key: filepath.Join(dir, "own", "key"), Status: filepath.Join(dir, "run", "status.json")}
+	return Files{Config: filepath.Join(dir, "agent.toml"), Key: filepath.Join(dir, "own", "key"), Status: filepath.Join(dir, "run", "status.json"), Pause: filepath.Join(dir, "pause.json")}
 }
 
 func TestStatusFile(t *testing.T) {

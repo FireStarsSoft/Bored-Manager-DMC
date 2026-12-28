@@ -82,7 +82,7 @@ func (c *computer) file(name string) string {
 	if runtime.GOOS == "windows" {
 		return filepath.Join(c.dir, "dmc-agent", name)
 	}
-	return filepath.Join(c.dir, map[string]string{"agent.toml": "config", "key": filepath.Join("home", ".local", "share"), "status.json": "run"}[name], "dmc-agent", name)
+	return filepath.Join(c.dir, map[string]string{"agent.toml": "config", "pause.json": "config", "key": filepath.Join("home", ".local", "share"), "status.json": "run"}[name], "dmc-agent", name)
 }
 
 func (c *computer) command(ctx context.Context, args ...string) *exec.Cmd {

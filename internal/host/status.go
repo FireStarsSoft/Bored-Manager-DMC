@@ -18,6 +18,7 @@ type Files struct {
 	Config string // agent.toml
 	Key    string
 	Status string // status.json
+	Pause  string // pause.json, see conf.Pause
 }
 
 // StatusFormat is the number of status.json. A new field does not change it.
@@ -53,6 +54,11 @@ type Status struct {
 	Jobs    []Job       `json:"jobs"`           // that have a seat here, as the controller has said last
 	Here    []wire.Here `json:"here,omitempty"` // likewise, of this computer and the machines inside it; absent: an older controller, or none has answered yet
 	Carried int         `json:"carried"`        // connections of the owner to the ssh server here, through this agent: they end with it
+
+	// Paused: the person here lets no new job come, see conf.Pause. One that the owner has begun on the controller is not known here.
+	Paused      bool       `json:"paused,omitempty"`
+	PausedUntil *time.Time `json:"paused_until,omitempty"` // absent: until somebody resumes
+	WrongPause  string     `json:"wrong_pause,omitempty"`  // pause.json cannot be used, and that counts as a pause until somebody resumes
 
 	Skipped []string `json:"skipped,omitempty"`    // in agent.toml, see conf.OwnAgent
 	Wrong   string   `json:"wrong_file,omitempty"` // agent.toml cannot be used as it is: the one before counts, if there was one

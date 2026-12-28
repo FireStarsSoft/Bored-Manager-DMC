@@ -304,14 +304,22 @@ func (a *agent) round(ctx context.Context) {
 		stopped []*kill
 	}
 	var later []task
+	var early []wire.Trouble // of machines without numbers yet
 	for _, x := range results {
 		m, r := x.m, x.r
 		if !slices.Contains(a.machines, m) {
 			continue // no longer watched
 		}
+		var of []string // the computer itself: those inside it are closed with it
+		if a.o.Trouble != nil && m.Kind != view.KindWSL {
+			of = a.o.Trouble()
+		}
 		unread := ""
 		switch {
 		case errors.Is(x.err, read.ErrFirst):
+			if why := trouble(of...); why != "" {
+				early = append(early, wire.Trouble{Machine: m.Name, Reason: why})
+			}
 			continue
 		case errors.Is(x.err, read.ErrOff):
 			rep.NotRunning = append(rep.NotRunning, m.Name)
@@ -323,11 +331,7 @@ func (a *agent) round(ctx context.Context) {
 				unread += ". If it is gone from this machine for good, start the agent again"
 			}
 		}
-		of := "" // the computer itself: those inside it are closed with it
-		if a.o.Trouble != nil && m.Kind != view.KindWSL {
-			of = a.o.Trouble()
-		}
-		if why := trouble(unread, of); why != "" {
+		if why := trouble(append([]string{unread}, of...)...); why != "" {
 			rep.Troubles = append(rep.Troubles, wire.Trouble{Machine: m.Name, Reason: why})
 		}
 		if unread != m.trouble && unread != "" {
@@ -363,6 +367,9 @@ func (a *agent) round(ctx context.Context) {
 	}
 	if len(rep.Readings)+len(rep.Troubles)+len(rep.NotRunning) == 0 {
 		rep = nil // the first round
+	} else {
+		// It is about a machine inside. Without a word of the one around it, that one would take jobs until the next round.
+		rep.Troubles = append(rep.Troubles, early...)
 	}
 	a.send(ctx, rep)
 	// Only now, and with one deadline for all: a slow Docker must not hold up what the controller hears of every machine. What comes of

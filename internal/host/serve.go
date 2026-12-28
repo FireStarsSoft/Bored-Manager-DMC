@@ -91,6 +91,7 @@ type server struct {
 	reader read.Reader   // of this computer, for the time without a controller that says what to read
 	drives []read.Seen   // by that reader
 	mounts read.Mounts   // of the drives, for that reader and those of every line
+	pauses pauses        // for the status and for every line
 
 	state string
 	since time.Time
@@ -207,6 +208,7 @@ type line struct {
 	key  pin.Fingerprint // that it shows
 
 	mounts  *read.Mounts  // that of the server
+	pauses  *pauses       // that of the server
 	carrier *far.Carrier  // of connections to the ssh server for jobs
 	ask     chan struct{} // for it at once
 
@@ -224,7 +226,7 @@ type line struct {
 
 func (s *server) begin(w far.Way, c conf.Agent, ssh int) *line {
 	ctx, stop := context.WithCancel(context.Background())
-	l := &line{stop: stop, poke: s.poke, key: w.Key.Fingerprint(), mounts: &s.mounts, ask: make(chan struct{}, 1), conf: c, ssh: ssh}
+	l := &line{stop: stop, poke: s.poke, key: w.Key.Fingerprint(), mounts: &s.mounts, pauses: &s.pauses, ask: make(chan struct{}, 1), conf: c, ssh: ssh}
 	l.carrier = far.NewCarrier(l.port, l.new)
 	o := s.o
 	l.all.Go(func() { l.report(ctx, w, o) })
@@ -237,11 +239,12 @@ func (s *server) begin(w far.Way, c conf.Agent, ssh int) *line {
 // agent with the same key, that one stays for as long as it lives.
 func (l *line) report(ctx context.Context, w far.Way, o Serving) {
 	why := ""
+	trouble := func() []string { return []string{l.pauses.trouble(o.Files.Pause, o.Say), l.trouble()} }
 	for yield := false; ctx.Err() == nil; yield = true {
 		// As in Run, the link outlives the agent.
 		k := link.Start(context.Background(), w.Report(yield), wire.Hello{Proto: wire.Proto, Version: Version, Machine: w.Machine})
 		l.set(k, why)
-		err := agent.Run(ctx, agent.Options{Link: k, Open: l.opener(), Log: o.Say, Show: l.show, Trouble: l.trouble})
+		err := agent.Run(ctx, agent.Options{Link: k, Open: l.opener(), Log: o.Say, Show: l.show, Trouble: trouble})
 		k.Close()
 		if ctx.Err() != nil || err == nil {
 			return
@@ -362,6 +365,11 @@ func (s *server) tell(ctx context.Context) {
 	conn, used := time.Time{}, time.Time{}
 	if s.conf.HasJoined() {
 		n.State, n.Why = Lost, s.key
+	}
+	if is := s.pauses.look(s.o.Files.Pause, s.o.Say); is.on {
+		if n.Paused, n.WrongPause = true, is.wrong; !is.until.IsZero() {
+			n.PausedUntil = &is.until
+		}
 	}
 	busy := false
 	if s.line != nil {

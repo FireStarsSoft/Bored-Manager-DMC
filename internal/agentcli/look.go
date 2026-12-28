@@ -89,13 +89,14 @@ func status(p *program, args []string) int {
 	switch {
 	case errors.Is(err, host.ErrNotRunning):
 		c, wrong := conf.WatchOwnAgent(files.Config)
+		pause := waits(files, time.Now())
 		switch {
 		case wrong != nil:
-			return p.fail(codeAway, "the agent does not run, and its file is wrong: %v", wrong)
+			return p.fail(codeAway, "the agent does not run, and its file is wrong: %v%s", wrong, pause)
 		case !c.HasJoined():
-			return p.fail(codeAway, "this computer is not connected to a controller, and the agent does not run")
+			return p.fail(codeAway, "this computer is not connected to a controller, and the agent does not run%s", pause)
 		}
-		return p.fail(codeAway, "the agent does not run. This computer is %s, and is not measured now", c.Machine)
+		return p.fail(codeAway, "the agent does not run. This computer is %s, and is not measured now%s", c.Machine, pause)
 	case err != nil:
 		return p.fail(codeAway, "%v", err)
 	case *raw:
@@ -124,6 +125,7 @@ func status(p *program, args []string) int {
 		}
 		p.say("%s. The agent goes on trying.", text)
 	}
+	p.paused(s, now)
 	if s.Carried > 0 {
 		p.say("SSH connections through this agent: %d. They end when it does.", s.Carried)
 	}

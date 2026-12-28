@@ -21,8 +21,6 @@ import (
 type Status struct {
 	host.Status
 	Jobs []Job `json:"jobs"`
-	// PausedUntil is absent when nobody has paused this computer at this computer, and null when that has no end.
-	PausedUntil json.RawMessage `json:"paused_until"`
 }
 
 // Job is one with a seat here.
@@ -34,16 +32,10 @@ type Job struct {
 
 // paused tells whether somebody at this computer has paused it, and until when; the zero time: there is no end.
 func (s *Status) paused(now time.Time) (until time.Time, yes bool) {
-	switch string(s.PausedUntil) {
-	case "":
-		return until, false
-	case "null":
-		return until, true
+	if !s.Paused || s.PausedUntil == nil {
+		return until, s.Paused
 	}
-	if json.Unmarshal(s.PausedUntil, &until) != nil {
-		return time.Time{}, false
-	}
-	return until, now.Before(until)
+	return *s.PausedUntil, now.Before(*s.PausedUntil)
 }
 
 // Seen is all that the menu speaks of.

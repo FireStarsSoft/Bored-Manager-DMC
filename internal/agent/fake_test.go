@@ -182,7 +182,7 @@ func inBubble(t *testing.T, f func(t *testing.T, d *desk)) {
 		go func() {
 			d.end <- Run(ctx, Options{Link: d.link, Open: open, Log: func(s string) { d.logs = append(d.logs, s) },
 				Computer: func() wire.Computer { d.lookups++; return d.host }, Clock: d.clock, Show: func(s Shown) { d.shown = append(d.shown, s) },
-				Trouble: func() string { return d.why }})
+				Trouble: func() []string { return []string{d.why} }})
 		}()
 		f(t, d)
 		stop()
