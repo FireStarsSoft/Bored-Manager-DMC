@@ -43,7 +43,7 @@ func quick() agentcli.Setup {
 	s := agentcli.Usual()
 	s.Place = func() (func(), error) { return func() {}, nil }
 	s.Times = host.Times{Look: 200 * time.Millisecond, Write: 500 * time.Millisecond, Rest: 2 * time.Second, SSH: 500 * time.Millisecond, Alone: time.Minute,
-		Door: far.Times{Dial: 3 * time.Second, Ping: 500 * time.Millisecond, Silent: 3 * time.Second, Stuck: 3 * time.Second}}
+		Door: far.Times{Dial: 3 * time.Second, Ping: 500 * time.Millisecond, Silent: 3 * time.Second, Stuck: 3 * time.Second, End: time.Minute}}
 	s.Self = append(s.Self, "stand-agent")
 	// These say what they would do. The real ones are those of this computer.
 	say := func(text string) { fmt.Fprintln(os.Stderr, text) }

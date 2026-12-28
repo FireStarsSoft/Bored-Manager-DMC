@@ -312,11 +312,12 @@ func TestADeadLine(t *testing.T) {
 				t.Errorf("%s: the agent still has %d", what, n)
 			}
 		}
-		// The way to the door is dead, and the ssh server gives up its session. Nothing keeps this side.
+		// The way to the door is dead, and the ssh server gives up its session. Nothing keeps this side: here not even the system, which
+		// would see that sooner.
 		_, ssh := c.carried()
 		c.path.silence()
 		ssh.CloseWrite()
-		within("the server has ended", all(ssh), 85*time.Second, 95*time.Second)
+		within("the server has ended", all(ssh), 595*time.Second, 605*time.Second)
 
 		// It is dead while the server says much, so this side waits in a Write and does not see the server.
 		time.Sleep(10 * time.Minute)

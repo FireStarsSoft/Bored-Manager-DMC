@@ -250,11 +250,13 @@ func TestTheEndOfAResult(t *testing.T) {
 		}
 	}()
 	n := d.lane(w.address)
-	n.set(200*time.Microsecond, false) // so that the end is still on its way when the server has ended
 	c.takesJobs(w, n.l.Addr().String(), l.Addr().(*net.TCPAddr).Port)
 	c.begin("run")
 	d.standing()
-	for range 3 {
+	// So the end is still on its way when the server has ended. With the last one it is for longer than an agent may be silent, unless the
+	// system takes all of it into its buffers.
+	for _, slow := range []time.Duration{200 * time.Microsecond, 200 * time.Microsecond, 3 * time.Millisecond} {
+		n.set(slow, false)
 		l := d.line("linux-1").greeted()
 		go func() {
 			for err := error(nil); err == nil; time.Sleep(time.Millisecond) {
@@ -776,6 +778,10 @@ func TestWhatASessionLeaves(t *testing.T) {
 				time.Sleep(100 * time.Millisecond)
 			}
 			t.Logf("nothing is left after %s", time.Since(began).Round(100*time.Millisecond))
+			// A line that only says nothing looks alive to the system, so the agent waits for as long as the end of a result may take.
+			for ended := time.Now(); far != nil && how == "silent" && far.status().Carried > 0 && time.Since(ended) < quick().Times.Door.End; {
+				time.Sleep(100 * time.Millisecond)
+			}
 			carries(0)
 		})
 	}

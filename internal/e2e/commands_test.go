@@ -75,6 +75,12 @@ func TestCommands(t *testing.T) {
 
 	stuck := do("lease --runner linux-1 --name stuck"+job, 0)
 	do("drop "+stuck, 0, stuck+" is removed. linux-1 takes no new job")
+	d.until("the first two have closed", func() string {
+		if out, _, _ := d.runAs("client.toml", "history", "--project", "shop"); !strings.Contains(out, "works") || !strings.Contains(out, "fails") {
+			return out
+		}
+		return ""
+	})
 	do("history --project shop", 0, "Ended: ", "works", "failed, exit code 2", "Earlier runs")
 	do("machines --project shop", 0, "Can Be Used", "SSH Alias")
 	do("allow linux-1 --project shop --until 2000-01-01", 2) // it has no exclusive runner

@@ -40,11 +40,12 @@ type Times struct {
 	Ping   time.Duration // between two signs of life while it stands
 	Silent time.Duration // after which the door counts as gone, when nothing has come from it
 	Stuck  time.Duration // so long the door may take nothing
+	End    time.Duration // so long the last of what an ssh server has said may be on its way, after all of it was sent from here
 }
 
 // DefaultTimes are the usual ones. The door has the same for Ping and Silent.
 func DefaultTimes() Times {
-	return Times{Dial: 10 * time.Second, Ping: 30 * time.Second, Silent: 90 * time.Second, Stuck: 20 * time.Second}
+	return Times{Dial: 10 * time.Second, Ping: 30 * time.Second, Silent: 90 * time.Second, Stuck: 20 * time.Second, End: 10 * time.Minute}
 }
 
 // Stage is how far a connection has come when it failed.

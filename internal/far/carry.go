@@ -141,10 +141,11 @@ func mortal(c net.Conn, within time.Duration) {
 //
 // When the ssh server has ended, the last of what it has said may still be on its way. This side then ends its half and goes on reading
 // until the door closes: a connection that is closed while something in it is unread takes back what was sent last, and with it the end of
-// a result.
+// a result. How far that has come cannot be seen from here, so End is long. A connection that is dead by then ends within Silent all the
+// same: see mortal.
 //
-// No side may take nothing for longer than Silent, and neither may be silent for so long when the other one has ended. For the door that
-// is so even when the owner has only paused his ssh: a line that is dead looks the same from here.
+// No side may take nothing for longer than Silent. When the door has ended, the ssh server may be silent for so long, and in the other case
+// the door for End. The first is so for the door even when the owner has only paused his ssh: a line that is dead looks the same from here.
 func (w Way) couple(ctx context.Context, d *conn, ssh half) {
 	most := w.Times.Silent
 	cut := func() {
@@ -171,7 +172,8 @@ func (w Way) couple(ctx context.Context, d *conn, ssh half) {
 	}()
 	read, write := pass(patient{d, most}, from)
 	if write == nil && !errors.Is(read, os.ErrDeadlineExceeded) { // else the server has ended, however it did that
-		d.SetDeadline(time.Now().Add(most))
+		d.SetWriteDeadline(time.Now().Add(most))
+		d.SetReadDeadline(time.Now().Add(w.Times.End))
 		write = d.CloseWrite()
 	} else {
 		cut()
