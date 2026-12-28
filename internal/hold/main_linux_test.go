@@ -174,3 +174,22 @@ func TestHoldOutOfMemory(t *testing.T) {
 		t.Errorf("%+v", e)
 	}
 }
+
+func link(t *testing.T, at, to string) {
+	t.Helper()
+	if err := os.Symlink(to, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMountIn(t *testing.T) {
+	const info = "36 35 98:0 / /data rw,noatime master:1 - ext4 /dev/sdb rw\n40 36 0:41 / /data/my\\040jobs/tmp/net rw - nfs 192.0.2.7:/x rw\n"
+	for folder, want := range map[string]string{
+		"/data/my jobs/tmp": "/data/my jobs/tmp/net", "/data/my jobs/tmp/net": "/data/my jobs/tmp/net",
+		"/data/my jobs/tm": "", "/data/my jobs/tmp/net/x": "", "/data/jobs": "",
+	} {
+		if got := mountIn(info, folder); got != want {
+			t.Errorf("%s: %q, want %q", folder, got, want)
+		}
+	}
+}

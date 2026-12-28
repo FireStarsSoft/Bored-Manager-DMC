@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -36,6 +37,7 @@ type holder struct {
 	giveUp  chan struct{} // closed when nobody waits for room any more
 	taken   chan struct{} // closed when somebody has everything
 	written chan struct{} // closed when the end is on the disk
+	cleared chan struct{} // closed when the temporary files have gone, or cannot go
 	kick    chan struct{} // wakes the watch: somebody has left
 
 	mu     sync.Mutex
@@ -79,7 +81,7 @@ func (o Options) holder(dir string, r record) *holder {
 	return &holder{
 		o: o, dir: dir, rec: r, st: State{What: running}, times: conf.DefaultJobTimes(),
 		write: (*os.File).Write, grow: newTree,
-		giveUp: make(chan struct{}), taken: make(chan struct{}), written: make(chan struct{}),
+		giveUp: make(chan struct{}), taken: make(chan struct{}), written: make(chan struct{}), cleared: make(chan struct{}),
 		kick: make(chan struct{}, 1), news: make(chan struct{}),
 	}
 }
@@ -98,7 +100,7 @@ func (h *holder) tell() {
 
 // Hold keeps the command whose record is in dir. It returns when the command has ended and nobody is connected any more.
 func Hold(o Options, dir string) error {
-	o.Home = filepath.Dir(filepath.Dir(filepath.Dir(dir))) // see record: the environment of a unit can have another one
+	o.base = filepath.Dir(filepath.Dir(dir)) // see record
 	// A dmc-agent job looks for a moment whether there is a holder.
 	free, err := lockSoon(dir)
 	if err != nil {
@@ -112,6 +114,7 @@ func Hold(o Options, dir string) error {
 	if r.State != claimed {
 		return fmt.Errorf("the command of %s was started before", r.Name)
 	}
+	o.drive = r.Drive
 	h := o.holder(dir, r)
 	if o.test != nil {
 		o.test(h)
@@ -127,7 +130,7 @@ func Hold(o Options, dir string) error {
 	}
 	door.SetUnlinkOnClose(false) // by then this is another folder
 	defer door.Close()
-	if err := os.Chdir(o.Home); err != nil {
+	if err := os.Chdir(o.base); err != nil {
 		return err
 	}
 	go func() {
@@ -152,6 +155,12 @@ func Hold(o Options, dir string) error {
 	h.until(func() bool { return h.done }, nil)
 	select {
 	case <-h.taken:
+		h.hangUp() // who has everything does not wait for the temporary files to go
+	case <-h.cleared:
+	}
+	<-h.cleared // until then this has the lock and the door, so whoever comes hears the end from here
+	select {
+	case <-h.taken:
 	case <-h.written:
 		h.until(func() bool { return h.line == nil || h.isTaken() }, nil)
 	}
@@ -159,16 +168,20 @@ func Hold(o Options, dir string) error {
 		return nil // what there is lies on the disk
 	}
 	door.Close()
-	h.mu.Lock()
-	if h.line != nil {
-		h.line.close()
-	}
-	h.mu.Unlock()
+	h.hangUp()
 	<-h.written // nobody else writes the record from now on. With taken this does not wait for room any more
 	h.mu.Lock()
 	r = h.rec
 	h.mu.Unlock()
 	return o.retire(dir, r)
+}
+
+func (h *holder) hangUp() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.line != nil {
+		h.line.close()
+	}
 }
 
 func (h *holder) isTaken() bool {
@@ -266,9 +279,13 @@ type setupError struct{ error }
 
 func (h *holder) launch(q Request, e environ) (err error) {
 	ours := func(err error) error { return &setupError{err} }
-	work := h.o.work(h.rec.Name)
-	if err := private(work); err != nil {
-		return ours(fmt.Errorf("cannot make the folder for %s: %w", h.rec.Project, err))
+	work, err := h.o.folderFor(h.rec.Name)
+	if err != nil {
+		return ours(fmt.Errorf("cannot use the folder for %s: %w", h.rec.Project, err))
+	}
+	temp, err := makeTemp(h.dir, h.rec.Key)
+	if err != nil {
+		return ours(fmt.Errorf("cannot make the folder for temporary files: %w", err))
 	}
 	if h.tree, err = h.grow(h.rec.unit()); err != nil {
 		return ours(err)
@@ -287,7 +304,9 @@ func (h *holder) launch(q Request, e environ) (err error) {
 	if err != nil {
 		return err
 	}
-	cmd.Env = append(os.Environ(), program.Shared(q.Env)...)
+	// The temporary folder is not for WSL: many programs there do not work with one on a drive of Windows.
+	cmd.Env = append(append(os.Environ(), "TEMP="+temp, "TMP="+temp, "TMPDIR="+temp),
+		program.Shared(append(slices.Clone(q.Env), "DMC_DIR="+work, "DMC_DRIVE="+h.o.drive))...)
 
 	var theirs [3]*os.File // the ends of the pipes for the command
 	var mine [3]*os.File
@@ -323,6 +342,11 @@ func (h *holder) launch(q Request, e environ) (err error) {
 	if err := h.note(running); err != nil {
 		return ours(fmt.Errorf("cannot write down that the command starts: %w", err))
 	}
+	// Behind that: of two that start at the same time at least one finds the other.
+	among := h.o.among(h.rec.Name)
+	h.mu.Lock()
+	h.st.Among = among
+	h.mu.Unlock()
 	if err := withUmask(e.Umask, func() error { return h.tree.start(cmd) }); err != nil {
 		return program.Failed(cmd, err)
 	}
@@ -396,7 +420,8 @@ func (h *holder) last(all <-chan struct{}) {
 	}
 }
 
-// finish makes s the last word. It tries to write it down for as long as there is no room.
+// finish makes s the last word. It tries to write it down for as long as there is no room. The temporary files go behind that: there can be
+// many, and when this program is ended in the meantime, the end of the command has to be known.
 func (h *holder) finish(s State) {
 	h.mu.Lock()
 	h.st, h.done = s, true
@@ -409,13 +434,21 @@ func (h *holder) finish(s State) {
 	h.mu.Unlock()
 	go func() {
 		defer close(h.written)
-		for {
+		note := func() bool {
 			h.mu.Lock()
-			err := h.note(Ended)
-			h.mu.Unlock()
-			if err == nil {
-				return
-			}
+			defer h.mu.Unlock()
+			return h.note(Ended) == nil
+		}
+		clear := func() {
+			clearTemp(h.dir, h.rec.Key) // what cannot go now goes with Sweep
+			close(h.cleared)
+		}
+		if note() {
+			go clear()
+			return
+		}
+		clear() // it can make the room that is missing
+		for !note() {
 			select {
 			case <-time.After(h.o.Times.Room):
 			case <-h.taken:

@@ -37,7 +37,7 @@ func keep(p *program, args []string) int {
 
 func holding(p *program) (hold.Options, error) {
 	files, home, err := places()
-	return hold.Options{Home: home, Config: files.Config, Self: p.Self, Agent: host.Worker(files.Status), Version: host.Version, Times: hold.DefaultTimes()}, err
+	return hold.Options{Home: home, Config: files.Config, Self: p.Self, Agent: host.Worker(files.Status), Version: host.Version, Times: hold.DefaultTimes(), Look: lookNow}, err
 }
 
 // sweep removes now and then what nobody has come for. dmc-agent job does it too, but on a computer without new jobs nobody would.

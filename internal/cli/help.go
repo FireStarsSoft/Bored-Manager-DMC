@@ -39,8 +39,7 @@ Commands:
 dmc help <command> says what a command does and lists its flags.
 `
 
-const moreRun = `Everything behind -- is the command. It runs here, not on the machine of the
-seat (but see --there below), and finds in its environment:
+const moreRun = `The command behind -- runs here (but see --there) and has in its environment:
   DMC_MACHINE       where to work: an SSH alias, or local
   DMC_RUNNER        the runner that was chosen
   DMC_CPUS, DMC_MEM what it may use: docker run --cpus "$DMC_CPUS" \
@@ -53,13 +52,14 @@ The first line is JOB=<id>, the last one
   DMC_RESULT id=j142 started=yes state=released exit=0 code=0
 The exit code is that of the command. It is 125 when the command was not
 started, and 126 or 127 when it cannot be run or is not there. code= then has
-the reason: 2, 3, 69 and 75 as in dmc --help, 4 the job is over, 5 another
-dmc run works in its seat, 76 its machine restarted.
+the reason: 2, 3, 69 and 75 as in dmc --help, 4 the job is over or no drive is
+right now, 5 another dmc run works in its seat, 76 its machine restarted.
 
---there runs the command on the machine of the seat, in ~/dmc-jobs/<project>,
-without a shell: --there -- bash -s < job.sh. It goes on when the line breaks or
-this dmc run is gone. After 30 minutes alone it is suspended, and ended after 24
-hours of that: exit code 76, as when it is lost. Ctrl-C ends it.
+--there runs the command on the machine of the seat, without a shell: --there --
+bash -s < job.sh. It starts in $DMC_DIR, the folder of the project on a drive
+there ($DMC_DRIVE), and $TMPDIR goes when it ends. When the line breaks or this
+dmc run is gone, it goes on. After 30 minutes alone it is suspended, and ended
+after 24 hours of that: exit code 76, as when it is lost. Ctrl-C ends it.
 
 Ctrl-C or SIGTERM while it waits: the job keeps its place. Go on with
 dmc run --ticket <id> -- <command>. A dmc run inside another one works in the

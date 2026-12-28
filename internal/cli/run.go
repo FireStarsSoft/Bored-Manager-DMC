@@ -26,6 +26,8 @@ type request struct {
 	ticket, lease string
 	most          time.Duration // --wait; below 0: no end
 	there         bool
+	drive         string // these two only with there
+	disk          int64
 }
 
 // submitNames are the flags about a new job, in the order in which people write them.
@@ -105,6 +107,7 @@ func runJob(c command, args []string, s streams) int {
 	f.StringVar(&r.lease, "lease", "", "run the command as one more step in the seat with this `id`")
 
 	f.BoolVar(&r.there, "there", false, "run the command on the machine of the seat, over ssh; it goes on there when the line breaks. Needs --runner")
+	r.drives(f)
 
 	var work []string // everything behind the first --
 	behind := slices.Index(args, "--")
@@ -137,18 +140,26 @@ func runJob(c command, args []string, s streams) int {
 	if r.there && old == "" && r.Runner == "" && os.Getenv("DMC_JOB") == "" { // in a seat the runner is known
 		return refuse(errors.New("run: --there needs --runner: name the runner on the machine for which the command is written"))
 	}
-	child, err := newChild(r.there, work)
+	if where := given(f, "drive", "disk"); where != "" && !r.there {
+		return refuse(fmt.Errorf("run: --%s goes with --there: only then dmc knows on which drive the command works", where))
+	}
+	child, err := newChild(r, work)
 	if err != nil {
 		return refuse(err)
 	}
 	return seat(s, r, child, refuse)
 }
 
-func newChild(there bool, work []string) (run.Child, error) {
-	if there {
-		return run.NewThere(work)
+func newChild(r request, work []string) (run.Child, error) {
+	if !r.there {
+		return run.NewChild(work)
 	}
-	return run.NewChild(work)
+	t, err := run.NewThere(work)
+	if err != nil {
+		return nil, err
+	}
+	t.Drive, t.Disk = r.drive, r.disk
+	return t, nil
 }
 
 func lease(c command, args []string, s streams) int {

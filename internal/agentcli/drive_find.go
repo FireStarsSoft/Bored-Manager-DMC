@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
+	"github.com/FireStarsSoft/DevMachinesController/internal/hold"
 	"github.com/FireStarsSoft/DevMachinesController/internal/read"
 	"github.com/FireStarsSoft/DevMachinesController/internal/view"
 )
@@ -36,6 +37,7 @@ type driveSystem struct {
 	// it. When only root can, the error is a refusal with the command for that.
 	check func(folder string) error
 	make  func(folder string) (made bool, err error) // makes the folder if it is not there, and tries to write in it
+	held  func(folder string) ([]hold.Held, error)   // the commands at work there
 }
 
 // refusal is an error with a next step.

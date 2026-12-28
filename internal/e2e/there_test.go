@@ -46,11 +46,16 @@ func standThere(args []string) int {
 }
 
 // standSteps is a script that was started here and does some things there: dmc, this program, the folder, the project, and their labels. Its own
-// exit code is that of the last one.
+// exit code is that of the last one. A label can have a drive behind it: two=d.
 func standSteps(args []string) int {
 	code := 0
 	for _, label := range args[4:] {
-		cmd := exec.Command(args[0], "run", "--project", args[3], "--name", label, "--desc", "A step", "--cpus", "1", "--mem", "1g", "--there", "--", args[1], "stand-work", args[2], label)
+		label, drive, _ := strings.Cut(label, "=")
+		line := []string{"run", "--project", args[3], "--name", label, "--desc", "A step", "--cpus", "1", "--mem", "1g", "--there"}
+		if drive != "" {
+			line = append(line, "--drive", drive)
+		}
+		cmd := exec.Command(args[0], append(line, "--", args[1], "stand-work", args[2], label)...)
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		cmd.Run()
 		code = cmd.ProcessState.ExitCode()
@@ -69,6 +74,13 @@ type place struct {
 // there makes linux-1 one.
 func (d *desk) there() *place {
 	d.Helper()
+	free := int64(100 << 30)
+	return d.thereWith(view.Drive{Name: "home", Size: 200 << 30, Free: &free})
+}
+
+// thereWith has the drives of which the controller hears. What is really there says agent.toml.
+func (d *desk) thereWith(drives ...view.Drive) *place {
+	d.Helper()
 	if runtime.GOOS == "windows" && os.Getenv("DMC_TEST_PROGRAM") != "" {
 		d.Skip("that dmc has the ssh of Windows in it")
 	}
@@ -85,10 +97,9 @@ func (d *desk) there() *place {
 	}
 	d.controller()
 	f := d.fleet()
-	free := int64(100 << 30)
 	f.say("linux-1", func() wire.Report {
 		r := linux()
-		r.Readings[0].Drives = []view.Drive{{Name: "home", Size: 200 << 30, Free: &free}}
+		r.Readings[0].Drives = drives
 		return r
 	})
 	d.until("linux-1 lists a drive", func() string {

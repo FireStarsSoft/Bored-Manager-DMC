@@ -11,9 +11,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
+	"github.com/FireStarsSoft/DevMachinesController/internal/hold"
 	"github.com/FireStarsSoft/DevMachinesController/internal/host"
 	"github.com/FireStarsSoft/DevMachinesController/internal/read"
 	"github.com/FireStarsSoft/DevMachinesController/internal/view"
@@ -491,24 +491,19 @@ func (c *driveCommand) remove(words []string) int {
 	return codeOK
 }
 
-// mayRemove asks when a job may work on one of the drives.
+// mayRemove asks when a job works on one of the drives, or may do so.
 func (c *driveCommand) mayRemove(outs []usedDrive) int {
-	list, sure, err := jobsOn(c.files.Status, outs)
-	if err == nil && len(list) == 0 {
-		return codeOK
-	}
-	var names []string
+	var names, reasons []string
 	for _, u := range outs {
 		names = append(names, u.Name)
+		if why := c.jobsOn(u); why != "" {
+			reasons = append(reasons, why)
+		}
 	}
-	what := strings.Join(names, " and ")
-	text := jobs(list) + "."
-	switch {
-	case err != nil:
-		text = fmt.Sprintf("Nobody can tell whether a job works on %s: %v.", what, err)
-	case !sure:
-		text += fmt.Sprintf(" It is not known on which drive a job works, so it may be %s.", what)
+	if len(reasons) == 0 {
+		return codeOK
 	}
+	what, text := strings.Join(names, " and "), strings.Join(reasons, " ")
 	talks := c.talks
 	if talks == nil {
 		talks = c.terminal
@@ -527,29 +522,6 @@ func (c *driveCommand) mayRemove(outs []usedDrive) int {
 	return codeOK
 }
 
-// jobsOn returns the jobs that may work on one of the drives, as the agent at work knows them. sure: they do. The status names the jobs of
-// this computer and not their drives, so today it is never sure. Without an agent at work nobody knows of a job.
-func jobsOn(status string, _ []usedDrive) (list []host.Job, sure bool, err error) {
-	for n := range statusLooks {
-		if n > 0 {
-			time.Sleep(statusPause)
-		}
-		var s *host.Status
-		if s, _, err = host.ReadStatus(status); err == nil {
-			return s.Jobs, false, nil
-		} else if errors.Is(err, host.ErrNotRunning) {
-			return nil, false, nil
-		}
-	}
-	return nil, false, err
-}
-
-// On Windows nobody can read the status at the moment in which it is written.
-const (
-	statusLooks = 5
-	statusPause = 50 * time.Millisecond
-)
-
 // terminal tells whether somebody can be asked.
 func (c *driveCommand) terminal() bool {
 	in, ok := c.in.(*os.File)
@@ -559,5 +531,5 @@ func (c *driveCommand) terminal() bool {
 
 // thisSystem gives the answers of this computer.
 func thisSystem(home, program string) driveSystem {
-	return driveSystem{home: home, program: program, user: userName(), root: isRoot(), places: read.Places, placeOf: read.PlaceOf, look: read.Look, real: resolved, check: checkFolder, make: makeFolder}
+	return driveSystem{home: home, program: program, user: userName(), root: isRoot(), places: read.Places, placeOf: read.PlaceOf, look: read.Look, real: resolved, check: checkFolder, make: makeFolder, held: hold.At}
 }

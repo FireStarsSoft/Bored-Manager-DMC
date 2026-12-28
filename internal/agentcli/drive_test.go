@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
+	"github.com/FireStarsSoft/DevMachinesController/internal/hold"
 	"github.com/FireStarsSoft/DevMachinesController/internal/host"
 	"github.com/FireStarsSoft/DevMachinesController/internal/read"
 )
@@ -26,7 +27,9 @@ type computer struct {
 	folders []string          // that are there, beside the mount points
 	others  map[string]string // whose folder it is, when it is not that of this user
 	made    []string
-	links   map[string]string // where a path leads
+	links   map[string]string      // where a path leads
+	works   map[string][]hold.Held // by the folder for jobs
+	blind   bool                   // nobody can see who works
 	talks   bool
 	typed   string
 	asked   func() // runs while the question is open; nil: nothing happens meanwhile
@@ -113,6 +116,12 @@ func newComputer(t *testing.T, home, program string, builtIn int, mounts ...read
 			c.folders, c.made = append(c.folders, folder), append(c.made, folder)
 			return true, nil
 		},
+		held: func(folder string) ([]hold.Held, error) {
+			if c.blind {
+				return nil, errors.New("it is locked")
+			}
+			return c.works[folder], nil
+		},
 	}
 	return c
 }
@@ -152,18 +161,6 @@ func (c *computer) list(t *testing.T) string {
 
 func gib(n int64) int64 { return n << 30 }
 
-// status writes what an agent at work says.
-func (c *computer) status(t *testing.T, format int, jobs ...host.Job) {
-	t.Helper()
-	text := fmt.Sprintf(`{"format":%d,"at":%q,"state":"up","jobs":[`, format, time.Now().Format(time.RFC3339Nano))
-	for i, j := range jobs {
-		text += strings.Repeat(",", min(i, 1)) + fmt.Sprintf(`{"id":%q,"project":%q,"machine":%q}`, j.ID, j.Project, j.Machine)
-	}
-	if err := os.WriteFile(c.files.Status, []byte(text+"]}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // two returns a computer with two drives in its list, a and b. The words for them are those of its mount points.
 func two(t *testing.T) (c *computer, a, b string) {
 	t.Helper()
@@ -178,30 +175,37 @@ func two(t *testing.T) (c *computer, a, b string) {
 }
 
 func TestADriveWithAJob(t *testing.T) {
-	job := host.Job{ID: "j1", Project: "demo", Machine: "win-2"}
+	work := func(job, step string) hold.Held {
+		return hold.Held{Name: hold.Name{Project: "demo", Job: job, Step: step}, Machine: "win-2"}
+	}
+	onA := func(list ...hold.Held) func(*computer, string, string) {
+		return func(c *computer, a, _ string) { c.works = map[string][]hold.Held{a: list} }
+	}
+	const question = "\nTake a out of the list? A job that works there goes on, and its files stay. [y/N] "
 	for _, x := range []struct {
-		what   string
-		format int // of the status; 0: no agent works
-		jobs   []host.Job
-		talks  bool
-		typed  string
-		code   int
-		stays  bool
-		says   string
+		what  string
+		is    func(c *computer, a, b string)
+		talks bool
+		typed string
+		code  int
+		stays bool
+		says  string
 	}{
-		{"no agent", 0, nil, false, "", 0, false, "a is out of the list. The files of jobs stay in "},
-		{"no job", host.StatusFormat, nil, false, "", 0, false, "a is out of the list. The files of jobs stay in "},
-		{"yes", host.StatusFormat, []host.Job{job}, true, "y\n", 0, false, "Jobs here: j1 of demo. It is not known on which drive a job works, so it may be a.\nTake a out of the list? A job that works there goes on, and its files stay. [y/N] a is out"},
-		{"Enter", host.StatusFormat, []host.Job{job}, true, "\n", 1, true, "Nothing was changed."},
-		{"another word", host.StatusFormat, []host.Job{job}, true, "a\n", 1, true, "Nothing was changed."},
-		{"the end of what is typed", host.StatusFormat, []host.Job{job}, true, "", 1, true, "Nothing was changed."},
-		{"no terminal", host.StatusFormat, []host.Job{job}, false, "y\n", 1, true, "Without a terminal nobody can be asked. Nothing was changed"},
-		{"an agent of another version", host.StatusFormat + 1, nil, false, "y\n", 1, true, "Nobody can tell whether a job works on a: "},
+		{"no job", onA(), false, "", 0, false, "a is out of the list. The files of jobs stay in "},
+		{"a job on another drive", func(c *computer, _, b string) { c.works = map[string][]hold.Held{b: {work("j1", "")}} }, false, "", 0, false, "a is out of the list."},
+		{"yes", onA(work("j1", ""), work("j1", "s1"), work("j2", "")), true, "y\n", 0, false, "At work on a: j1 of demo, j2 of demo." + question + "a is out"},
+		{"Enter", onA(work("j1", "")), true, "\n", 1, true, "Nothing was changed."},
+		{"another word", onA(work("j1", "")), true, "a\n", 1, true, "Nothing was changed."},
+		{"the end of what is typed", onA(work("j1", "")), true, "", 1, true, "Nothing was changed."},
+		{"no terminal", onA(work("j1", "")), false, "y\n", 1, true, "At work on a: j1 of demo. Without a terminal nobody can be asked. Nothing was changed"},
+		{"nobody can look", func(c *computer, _, _ string) { c.blind = true }, true, "\n", 1, true, "Nobody can tell whether a job works on a: it is locked." + question},
+		{"it is away", func(c *computer, a, _ string) { c.away(t, a, "j1", ""); c.away(t, a, "j2", `,"end":{"what":"ended"}`) }, true, "\n", 1, true,
+			"a is not there, and nobody can tell whether these jobs have ended on it: j1 of demo." + question},
+		{"it is away, and nobody was there", func(c *computer, a, b string) { c.away(t, a, "j2", `,"end":{"what":"ended"}`); c.away(t, b, "j1", "") }, false, "", 0, false, "a is out of the list."},
 	} {
-		c, _, _ := two(t)
-		if c.talks, c.typed = x.talks, x.typed; x.format != 0 {
-			c.status(t, x.format, x.jobs...)
-		}
+		c, a, b := two(t)
+		x.is(c, filepath.Join(a, conf.JobsFolder), filepath.Join(b, conf.JobsFolder))
+		c.talks, c.typed = x.talks, x.typed
 		before, err := os.ReadFile(c.files.Config)
 		if err != nil {
 			t.Fatal(err)
@@ -211,6 +215,17 @@ func TestADriveWithAJob(t *testing.T) {
 		if err != nil || code != x.code || !strings.Contains(out, x.says) || (string(before) == string(after)) != x.stays {
 			t.Errorf("%s: code %d, %v\n%s\nthe list: %s", x.what, code, err, out, c.list(t))
 		}
+	}
+}
+
+// away takes the drive with a folder out, after a job was sent to it. more is what else is known of the job.
+func (c *computer) away(t *testing.T, folder, job, more string) {
+	t.Helper()
+	c.folders = slices.DeleteFunc(c.folders, func(f string) bool { return sameFolder(f, folder) })
+	dir := filepath.Join(filepath.Dir(c.files.Config), "jobs", "demo-"+job)
+	text := fmt.Sprintf(`{"hold":1,"project":"demo","job":%q,"key":"k","drive":{"name":"x","folder":%q}%s}`, job, folder, more)
+	if err := errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, "where.json"), []byte(text), 0o600)); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -523,7 +538,9 @@ func TestAnotherCommandMeanwhile(t *testing.T) {
 	}
 
 	c, a, b := two(t)
-	c.status(t, host.StatusFormat, host.Job{ID: "j1", Project: "demo"})
+	at := func(folder string) string { return filepath.Join(folder, conf.JobsFolder) }
+	works := []hold.Held{{Name: hold.Name{Project: "demo", Job: "j1"}}}
+	c.works = map[string][]hold.Held{at(a): works, at(b): works}
 	c.talks, c.typed = true, "y\n"
 	c.asked = func() {
 		c.change(t, func(own *conf.OwnAgent) {
@@ -534,7 +551,6 @@ func TestAnotherCommandMeanwhile(t *testing.T) {
 	if out, code := c.types("remove", "a"); code != 0 || distro(c) != "Debian" || c.list(t) != "b "+filepath.Join(b, conf.JobsFolder)+"; x "+other.Folder {
 		t.Errorf("remove: code %d, %s, %q\n%s", code, c.list(t), distro(c), out)
 	}
-	c.status(t, host.StatusFormat, host.Job{ID: "j1", Project: "demo"})
 	c.typed, c.asked = "y\n", func() { c.change(t, func(own *conf.OwnAgent) { own.RemoveDrive("b") }) }
 	if out, code := c.types("remove", "b"); code != 2 || !strings.Contains(out, "b has left the list meanwhile. Nothing was changed") {
 		t.Errorf("remove beside the same one: code %d, %s", code, out)

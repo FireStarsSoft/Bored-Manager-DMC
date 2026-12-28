@@ -158,3 +158,24 @@ func TestOneCommandChangesTheFile(t *testing.T) {
 	}
 	again()
 }
+
+func TestTheWordForADrive(t *testing.T) {
+	for word, right := range map[string]bool{"d": true, "ssd": true, "data-2": true, "": false, "D": false, "d:": false, "a drive": false, "../x": false} {
+		if (WrongDriveWord(word) == "") != right {
+			t.Errorf("%q: %s", word, WrongDriveWord(word))
+		}
+	}
+	names := []string{"c", "tape"}
+	for _, x := range []struct {
+		word, name, kind string
+		is               bool
+	}{
+		{"", "c", "", true}, {"c", "c", "hdd", true}, {"c", "tape", "hdd", false}, {"hdd", "c", "hdd", true}, {"hdd", "c", "", false},
+		{"ssd", "c", "ssd", true}, {"ssd", "c", "nvme", true}, {"nvme", "c", "ssd", false}, {"nvme", "c", "nvme", true},
+		{"tape", "c", "tape", false}, {"tape", "tape", "hdd", true}, // a name that became a kind later
+	} {
+		if MeansDrive(x.word, names)(x.name, x.kind) != x.is {
+			t.Errorf("%+v", x)
+		}
+	}
+}

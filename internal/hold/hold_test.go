@@ -570,9 +570,9 @@ func TestHoldStrange(t *testing.T) {
 	q.Want = wantRun
 	newer := struct {
 		Request
-		Drive string `json:"drive"`
+		Tape string `json:"tape"`
 	}{q, "d"}
-	if s := hears(t, p.talk(newer)); s.What != Refused || !s.Never || !strings.Contains(s.Why, `"drive"`) || !strings.Contains(s.Why, "0.0-test on this computer is too old") {
+	if s := hears(t, p.talk(newer)); s.What != Refused || !s.Never || !strings.Contains(s.Why, `"tape"`) || !strings.Contains(s.Why, "0.0-test on this computer is too old") {
 		t.Errorf("%+v", s)
 	}
 	if p.read("ran") != "" || p.state(q) != "none" {
@@ -580,7 +580,7 @@ func TestHoldStrange(t *testing.T) {
 	}
 	// It was sent before, perhaps to one that knows it. That one must not start it any more.
 	newer.Again = true
-	if s := hears(t, p.talk(newer)); !s.Never || !strings.Contains(s.Why, `"drive"`) || !p.gone(q) {
+	if s := hears(t, p.talk(newer)); !s.Never || !strings.Contains(s.Why, `"tape"`) || !p.gone(q) {
 		t.Errorf("%+v, and the record is %s", s, p.state(q))
 	}
 

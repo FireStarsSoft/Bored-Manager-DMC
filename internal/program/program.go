@@ -42,7 +42,11 @@ func Shared(env []string) []string {
 		names = strings.Split(old, ":")
 	}
 	for _, e := range env {
-		if name, _, _ := strings.Cut(e, "="); !slices.Contains(names, name) {
+		name, _, _ := strings.Cut(e, "=")
+		if name == "DMC_DIR" { // a path has another name on the other side
+			name += "/p"
+		}
+		if !slices.Contains(names, name) {
 			names = append(names, name)
 		}
 	}

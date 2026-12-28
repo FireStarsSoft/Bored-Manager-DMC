@@ -18,7 +18,8 @@ import (
 type record struct {
 	Hold int `json:"hold"` // Language
 	Name
-	Machine string    `json:"machine"` // of the seat
+	Machine string    `json:"machine"`         // of the seat
+	Drive   string    `json:"drive,omitempty"` // the name of the one with this file
 	Key     string    `json:"key"`
 	Made    time.Time `json:"made"`
 	State   string    `json:"state"` // see below
@@ -41,6 +42,8 @@ type record struct {
 // taken is written first; then a holder or a request that is still on its way finds that. The program can die behind each step: what
 // stands there then is a line with a free lock.
 //
+// The record is on the drive on which the command works. That a command has only one is seen to by [where].
+//
 // What may have run is forgotten only by Sweep, after Times.Keep. A Call that has been away for so long does not ask to run any more.
 const (
 	claimed  = "claimed"
@@ -55,6 +58,7 @@ const (
 	fileErr    = "err"
 	fileSocket = "s"
 	fileOld    = "old" // empty: Sweep has seen that it is time for this record to go
+	folderTemp = "tmp" // the temporary files of the command, see clearTemp
 )
 
 func readRecord(dir string) (r record, err error) {
@@ -71,12 +75,14 @@ func readRecord(dir string) (r record, err error) {
 var errLanguage = errors.New("it was written by a dmc-agent")
 
 // write replaces the file. It is on the disk when this returns.
-func (r record) write(dir string) error {
-	b, err := json.Marshal(r)
+func (r record) write(dir string) error { return save(dir, fileJob, r) }
+
+func save(dir, name string, v any) error {
+	b, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(dir, fileJob)
+	path := filepath.Join(dir, name)
 	half := path + ".tmp"
 	f, err := os.OpenFile(half, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
@@ -103,17 +109,20 @@ func (r record) write(dir string) error {
 
 // claim makes the folder of a new command, whole or not at all. The error is fs.ErrExist when there is one with this name.
 func (o Options) claim(q Request) error {
-	for _, dir := range []string{o.root(), o.records()} {
-		if err := private(dir); err != nil {
+	if o.base == "" { // else somebody has chosen it: without it, the drive is not there
+		if err := private(o.root()); err != nil {
 			return err
 		}
+	}
+	if err := private(o.records()); err != nil {
+		return err
 	}
 	half := filepath.Join(o.records(), ".new-"+rand.Text())
 	if err := private(half); err != nil {
 		return err
 	}
 	now := time.Now().UTC().Round(time.Second)
-	r := record{Hold: Language, Name: q.Name, Machine: q.Machine, Key: q.Key, Made: now, State: claimed, Since: now}
+	r := record{Hold: Language, Name: q.Name, Machine: q.Machine, Drive: o.drive, Key: q.Key, Made: now, State: claimed, Since: now}
 	err := r.write(half)
 	if err == nil {
 		there := false
@@ -149,6 +158,7 @@ func (o Options) retire(dir string, r record) error {
 	if err != nil { // the output may have taken all the room
 		err = r.write(dir)
 	}
+	o.over(r.Name, r.Key, r.last())
 	return err
 }
 
@@ -191,7 +201,21 @@ const oldFor = 24 * time.Hour
 
 // Sweep removes what nobody has come for in time: the output of a command that has ended or is lost for as long as Times.Keep says. The
 // record of one that was taken stays as long, for a request that is late.
+//
+// It looks at every drive that is there, also at one that has left the list. The temporary files of a command whose holder was killed go at
+// once.
 func Sweep(o Options) {
+	seen := o.known()
+	for _, s := range seen {
+		if s.Gone == "" {
+			o.on(s.Drive).sweep()
+		}
+	}
+	o.sweepSeats(seen)
+}
+
+// sweep is that of one drive.
+func (o Options) sweep() {
 	list, err := os.ReadDir(o.records())
 	if err != nil {
 		return
@@ -205,6 +229,9 @@ func Sweep(o Options) {
 			continue
 		}
 		r, err := readRecord(dir)
+		if err == nil { // also of one that is claimed: its holder can have died right before the start
+			clearLeft(dir, r.Key)
+		}
 		at, most := newest(dir), o.Times.Keep
 		switch {
 		case err != nil: // of another version, or broken: its files say how old it is
@@ -213,16 +240,7 @@ func Sweep(o Options) {
 		case r.State == claimed:
 			most = min(most, halfDone)
 		}
-		mark := filepath.Join(dir, fileOld)
-		if time.Since(at) <= most {
-			os.Remove(mark)
-			continue
-		}
-		if i, err := os.Stat(mark); err != nil || time.Since(i.ModTime()) < 0 {
-			os.Remove(mark)
-			os.WriteFile(mark, nil, 0o600)
-			continue
-		} else if time.Since(i.ModTime()) < oldFor {
+		if !overdue(dir, at, most) || hasTemp(dir) { // what could not be cleared must not go with the rest: see clearTemp
 			continue
 		}
 		if free, err := lock(dir); err == nil { // else its holder lives
@@ -236,6 +254,22 @@ func Sweep(o Options) {
 			}
 		}
 	}
+}
+
+// overdue tells whether what stands in a folder, and is from this time, was seen as too old for long enough.
+func overdue(dir string, at time.Time, most time.Duration) bool {
+	mark := filepath.Join(dir, fileOld)
+	if time.Since(at) <= most {
+		os.Remove(mark)
+		return false
+	}
+	i, err := os.Stat(mark)
+	if err != nil || time.Since(i.ModTime()) < 0 {
+		os.Remove(mark)
+		os.WriteFile(mark, nil, 0o600)
+		return false
+	}
+	return time.Since(i.ModTime()) >= oldFor
 }
 
 // newest is when something in a folder has changed last, except the mark of Sweep.
@@ -256,9 +290,11 @@ func newest(dir string) (at time.Time) {
 var errBusy = errors.New("its holder is at work")
 
 // lockSoon is lock for one who knows that nobody has it for long.
-func lockSoon(dir string) (free func(), err error) {
+func lockSoon(dir string) (free func(), err error) { return lockWithin(dir, 2*time.Second) }
+
+func lockWithin(dir string, most time.Duration) (free func(), err error) {
 	free, err = lock(dir)
-	for end := time.Now().Add(2 * time.Second); errors.Is(err, errBusy) && time.Now().Before(end); free, err = lock(dir) {
+	for end := time.Now().Add(most); errors.Is(err, errBusy) && time.Now().Before(end); free, err = lock(dir) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	return free, err

@@ -18,16 +18,22 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
 )
 
 // Options are what [Job] and [Hold] work with.
 type Options struct {
-	Home    string   // jobs work in its folder dmc-jobs
-	Config  string   // agent.toml, for how long a job may go on alone
+	Home    string   // jobs work in its folder conf.JobsFolder when agent.toml names no drive
+	Config  string   // agent.toml, for the drives and for how long a job may go on alone. Beside it stands where each command is
 	Self    []string // how this program is started, without the word for what it does
 	Agent   int      // Windows: the process of the agent of this computer; 0: none runs
 	Version string
 	Times   Times
+	Look    func([]conf.Drive) []Seen // measures drives now, see [Seen]; nil: each is there, with all the room that there can be
+
+	base  string // the folder for jobs on one drive, see on; empty: that in Home
+	drive string // the name of that drive
 
 	test func(*holder) // only tests of this package: something in it is replaced before the command starts
 }
@@ -90,8 +96,13 @@ func (n Name) check() error {
 // unit is the name of the systemd unit and of the job object. The agent finds the work of a job by it.
 func (n Name) unit() string { return "dmc-" + n.String() }
 
-// Where things are, below the folder dmc-jobs. No project has a dot in its name.
-func (o Options) root() string           { return filepath.Join(o.Home, "dmc-jobs") }
+// Where things are, below the folder for jobs of one drive. No project has a dot in its name.
+func (o Options) root() string {
+	if o.base != "" {
+		return o.base
+	}
+	return filepath.Join(o.Home, conf.JobsFolder)
+}
 func (o Options) records() string        { return filepath.Join(o.root(), ".dmc") }
 func (o Options) record(n Name) string   { return filepath.Join(o.records(), n.String()) }
 func (o Options) work(n Name) string     { return filepath.Join(o.root(), n.Project) }

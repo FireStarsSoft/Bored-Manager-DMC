@@ -15,6 +15,31 @@ func within(folder, path string) bool {
 	return err == nil && filepath.IsLocal(rel)
 }
 
+// WrongDriveWord says what is wrong with the word by which a job asks for a drive, or nothing. It is the name of one, or a kind.
+func WrongDriveWord(word string) string {
+	if driveName.MatchString(word) {
+		return ""
+	}
+	return fmt.Sprintf("%q is no drive. Write its name as dmc machines shows it, such as d or data, or a kind: nvme, ssd or hdd", word)
+}
+
+// IsDriveKind tells a kind from a name.
+func IsDriveKind(word string) bool { return slices.Contains(driveKinds, word) }
+
+// MeansDrive gives what tells whether a job means a drive with this name and kind by its word. names are those of all drives of the
+// computer: the name of one goes before a kind. An NVMe drive is an SSD too. Without a word it is every drive.
+func MeansDrive(word string, names []string) func(name, kind string) bool {
+	switch {
+	case word == "":
+		return func(string, string) bool { return true }
+	case slices.Contains(names, word):
+		return func(name, _ string) bool { return name == word }
+	}
+	return func(_, kind string) bool {
+		return kind == word || kind == "nvme" && word == "ssd"
+	}
+}
+
 // AddDrive puts a drive at the end of the list. The first one takes the place of the drive with the home folder.
 func (a *OwnAgent) AddDrive(d Drive) error {
 	if _, why := WrongDrive(d.Name, d.Kind); why != "" {

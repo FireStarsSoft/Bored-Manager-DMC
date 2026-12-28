@@ -42,10 +42,13 @@ type Request struct {
 	Key     string `json:"key"`
 	Machine string `json:"machine"` // of the seat
 
-	Args []string `json:"args,omitempty"` // these four only to run
-	Env  []string `json:"env,omitempty"`  // on top of what a program has over there
-	CPU  int64    `json:"cpu,omitempty"`  // thousandths of a thread, that it may use; 0: no limit
-	Mem  int64    `json:"mem,omitempty"`  // bytes
+	Args  []string `json:"args,omitempty"`  // these seven only to run
+	Env   []string `json:"env,omitempty"`   // on top of what a program has over there
+	CPU   int64    `json:"cpu,omitempty"`   // thousandths of a thread, that it may use; 0: no limit
+	Mem   int64    `json:"mem,omitempty"`   // bytes
+	Drive string   `json:"drive,omitempty"` // the name of one over there, or a kind; empty: the first one with room
+	Disk  int64    `json:"disk,omitempty"`  // bytes that the command needs there
+	Spare int64    `json:"spare,omitempty"` // bytes that have to stay free besides
 
 	Out int64 `json:"out"` // so many bytes of stdout have come
 	Err int64 `json:"err"`
@@ -93,6 +96,7 @@ type State struct {
 	Firm  string `json:"firm,omitempty"`    // it would have been suspended, and why this computer cannot do that
 	Times string `json:"times,omitempty"`   // what is wrong in agent.toml with the times for this
 	Slept int64  `json:"slept_s,omitempty"` // it was suspended for so long, until this connection
+	Among string `json:"among,omitempty"`   // other jobs were at work in its folder when it started, in words
 
 	Exit   int64  `json:"exit"`              // of one that has ended
 	Unable int    `json:"unable,omitempty"`  // 126 or 127: it could not be started, see Why

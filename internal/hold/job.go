@@ -6,11 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
 )
 
 // Job is dmc-agent job: it finds or starts the holder, and then only copies. What it says itself is said in the language of a holder.
@@ -23,7 +24,6 @@ func Job(o Options, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	go Sweep(o)
 	l := newLine(&pipes{r, out}, o.Times.Silence)
 	l.r = r // it has more than the line already
 	q, err := readRequest(raw)
@@ -33,6 +33,7 @@ func Job(o Options, in io.Reader, out io.Writer) error {
 	conn, end := o.reach(q, func() { l.put(sign, nil) })
 	if conn != nil {
 		defer conn.Close()
+		go Sweep(o) // not where there is no holder: it could take the lock that is needed below, and keep it for long
 		if err := errors.Join(writeLine(conn, environ{os.Environ(), umask()}), writeRaw(conn, raw)); err != nil {
 			return err
 		}
@@ -52,14 +53,14 @@ func Job(o Options, in io.Reader, out io.Writer) error {
 	case <-l.gone:
 	case <-end.taken:
 		l.close()
-		return o.settle(end.dir, end.rec)
+		return end.o.settle(end.dir, end.rec) // its options are those of the drive
 	}
 	return nil
 }
 
 // settle is retire for a command without a holder: r is what was read of it, with its end.
 func (o Options) settle(dir string, r record) error {
-	free, err := lockSoon(dir)
+	free, err := lockWithin(dir, o.Times.First) // a Sweep can be at its temporary files
 	if err != nil {
 		return err
 	}
@@ -98,27 +99,51 @@ func (o Options) reach(q Request, alive func()) (net.Conn, *holder) {
 	if err := q.Name.check(); err != nil {
 		return nil, say(2, true, "%v", err)
 	}
-	dir := o.record(q.Name)
 	var spawned time.Time
 	var failed error  // why no holder comes
 	alone := !q.Again // the one who sent it has only this connection, so nobody else starts it
 	said := time.Now()
-	for end := time.Now().Add(o.Times.First); ; time.Sleep(20 * time.Millisecond) {
+	beat := func() {
 		if time.Since(said) >= o.Times.Beat {
 			said = time.Now()
 			alive()
 		}
+	}
+	end := time.Now().Add(o.Times.First)
+	at, fresh, known, err := o.place(q)
+	for ; err != nil; at, fresh, known, err = o.place(q) {
+		foreign := errors.Is(err, errLanguage)
+		if busy := errors.Is(err, errBusy); foreign || !busy || time.Now().After(end) {
+			return nil, say(69, alone && !foreign && !busy, "the command has no place on this computer: %v", err)
+		}
+		beat()
+		time.Sleep(20 * time.Millisecond)
+	}
+	if known != nil {
+		return nil, &holder{st: *known}
+	}
+	o = o.on(conf.Drive(*at.Drive))
+	dir := o.record(q.Name)
+	var unfit State // the drive is not right any more
+	looked := fresh
+	for ; ; time.Sleep(20 * time.Millisecond) {
+		beat()
 		r, err := readRecord(dir)
 		switch {
-		case isGone(err) && q.Want == wantBack:
-			return nil, &holder{st: State{What: Lost, Why: "nothing is known of it on this computer"}}
-		case isGone(err) && q.strange != "" && alone:
-			return nil, say(69, true, "%v", o.tooOld(q))
 		case isGone(err):
-			if err := o.claim(q); err != nil && !errors.Is(err, fs.ErrExist) {
-				return nil, say(69, alone, "cannot write down the command: %v", err)
+			st, final := o.missing(at)
+			if final { // the drive is there: also just now, or has it come back since the record was looked for?
+				if _, err := readRecord(dir); !isGone(err) {
+					continue
+				}
 			}
-			continue
+			if !final && fresh && alone && spawned.IsZero() { // so nobody has started it, or will
+				st.Never, final = true, true
+			}
+			if final {
+				o.over(q.Name, q.Key, st)
+			}
+			return nil, &holder{st: st}
 		case err != nil:
 			// Windows does not let two programs at a file while one of them writes it or wants it for itself. That passes.
 			if errors.Is(err, errLanguage) || time.Now().After(end) {
@@ -137,6 +162,10 @@ func (o Options) reach(q Request, alive func()) (net.Conn, *holder) {
 		if r.State == Ended && r.End != nil {
 			return nil, o.fromDisk(dir, r)
 		}
+		if r.State == claimed && q.Want == wantRun && !looked {
+			looked = true
+			unfit = o.still(at, q)
+		}
 		free, err := lock(dir)
 		if err != nil { // a holder has it, which comes to its door in a moment or is about to go
 			if time.Now().After(end) {
@@ -153,6 +182,7 @@ func (o Options) reach(q Request, alive func()) (net.Conn, *holder) {
 			free()
 			continue
 		case r.State != claimed:
+			o.during(alive, func() { clearTemp(dir, r.Key) })
 			free()
 			r.End = &State{What: Lost, Why: "the program that held it is gone: the computer was restarted, somebody signed out there, or it was killed" + killedFor}
 			return nil, o.fromDisk(dir, r)
@@ -160,6 +190,8 @@ func (o Options) reach(q Request, alive func()) (net.Conn, *holder) {
 			last = State{What: Lost, Why: "it was never started"}
 		case q.strange != "":
 			last = State{What: Refused, Never: true, Code: 69, Why: o.tooOld(q).Error()}
+		case unfit.What != "":
+			last = unfit
 		case failed != nil && (alone && !errors.Is(failed, errTwice) || late): // else a holder can be on its way for another connection
 			last = State{What: Refused, Never: true, Code: 69, Why: failed.Error()}
 		case late:
@@ -208,6 +240,22 @@ func (o Options) start(q Request, dir string, end time.Time, alive func()) error
 			return err
 		case <-ctx.Done():
 			return errors.New("the system does not start the program that holds the job in time")
+		case <-t.C:
+			alive()
+		}
+	}
+}
+
+// during gives signs of life while something is done that can take long.
+func (o Options) during(alive func(), do func()) {
+	over := make(chan struct{})
+	go func() { do(); close(over) }()
+	t := time.NewTicker(o.Times.Beat)
+	defer t.Stop()
+	for {
+		select {
+		case <-over:
+			return
 		case <-t.C:
 			alive()
 		}

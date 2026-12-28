@@ -52,6 +52,14 @@ func actAs(base, word string, args []string) int {
 		return 90
 	}
 	o := options(base, s)
+	mounted = func(folder string) (string, error) {
+		for { // the temporary files take as long to go as a test wants
+			if _, err := os.Stat(filepath.Join(base, "stuck")); err != nil {
+				return mountedIn(folder)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
 	switch word {
 	case "job":
 		err = Job(o, os.Stdin, os.Stdout)
@@ -73,7 +81,7 @@ func options(base string, s setup) Options {
 	if err != nil {
 		panic(err)
 	}
-	return Options{Home: base, Config: filepath.Join(base, "agent.toml"), Self: []string{self, "in", base}, Agent: s.Agent, Version: "0.0-test", Times: s.Times}
+	return Options{Home: base, Config: filepath.Join(base, "agent.toml"), Self: []string{self, "in", base}, Agent: s.Agent, Version: "0.0-test", Times: s.Times, Look: looking(base)}
 }
 
 // replace puts what a computer cannot be made to do into the holder.
@@ -159,6 +167,24 @@ func command(word string, args []string) int {
 	case "env":
 		dir, _ := os.Getwd()
 		fmt.Printf("%s\n%s\n", dir, os.Getenv(args[0]))
+	case "litter": // leaves temporary files behind, and says where
+		dir := os.Getenv(args[0])
+		if os.WriteFile(filepath.Join(dir, "left"), nil, 0o400) != nil || os.MkdirAll(filepath.Join(dir, "a", "b"), 0o700) != nil {
+			return 95
+		}
+		fmt.Print(dir)
+	case "gate": // leaves a temporary file, and ends when it may: where to write that it ran, and what has to be there first
+		if os.WriteFile(filepath.Join(os.Getenv("TMPDIR"), "left"), nil, 0o600) != nil {
+			return 95
+		}
+		fmt.Print("all of it")
+		add(args[0], "ran\n")
+		for {
+			if _, err := os.Stat(args[1]); err == nil {
+				return 7
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
 	case "tick", "deaf": // works and says so, until it is ended
 		if word == "deaf" {
 			signal.Ignore(os.Interrupt)
@@ -258,7 +284,15 @@ func (p *place) path(name string) string { return filepath.Join(p.base, name) }
 
 func (p *place) file(name, text string) {
 	p.t.Helper()
-	if err := os.WriteFile(p.path(name), []byte(text), 0o600); err != nil {
+	err := os.WriteFile(p.path(name), []byte(text), 0o600)
+	for range 20 { // Windows: somebody else can have it open for a moment
+		if err == nil {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+		err = os.WriteFile(p.path(name), []byte(text), 0o600)
+	}
+	if err != nil {
 		p.t.Fatal(err)
 	}
 }

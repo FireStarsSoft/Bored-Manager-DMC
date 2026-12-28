@@ -61,6 +61,7 @@ type Call struct {
 	got    [2]int64 // of stdout and stderr; only for the goroutine of run
 	known  bool     // the command was there: from now on it is not started again
 	broken bool     // our own stdout or stderr takes nothing more
+	among  bool     // it was said who else works in the folder
 }
 
 // Start begins a call and returns at once.
@@ -281,6 +282,10 @@ func (c *Call) talk(l *line, up func()) (*End, error) {
 func (c *Call) explain(old, s State) {
 	if s.Slept > 0 && old.What == "" {
 		c.a.Note(fmt.Sprintf("%s was suspended for %v because nobody was connected to it. It goes on", c.name, time.Duration(s.Slept)*time.Second))
+	}
+	if s.Among != "" && !c.among {
+		c.among = true
+		c.a.Note(s.Among)
 	}
 	if s.Full != old.Full {
 		if s.Full != "" {

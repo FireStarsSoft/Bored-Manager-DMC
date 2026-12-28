@@ -20,6 +20,9 @@ import (
 type There struct {
 	Args     []string
 	Way      func(wire.Seat) (link.Dialer, error) // to that machine
+	Drive    string                               // the name of a drive there, or a kind; empty: any
+	Disk     int64                                // bytes that the command needs on it
+	Spare    int64                                // bytes that have to stay free besides; to be set at the latest by Way
 	Times    hold.Times
 	In       io.Reader
 	Out, Err io.Writer
@@ -59,8 +62,9 @@ func (t *There) Start(env []string) error {
 	}
 	t.say(fmt.Sprintf("the command of %s runs on %s and goes on there when this program is gone. To end it: dmc stop %s", name.Job, cmp.Or(t.seat.SSH, t.seat.Machine), name.Job))
 	t.call = hold.Start(hold.Asked{
-		Request: hold.Request{Name: name, Key: rand.Text(), Machine: t.seat.Machine, Args: t.Args, Env: env, CPU: t.seat.Given.CPU, Mem: t.seat.Given.Mem},
-		Dial:    dial, Said: link.Said, Times: t.Times, In: t.In, Out: t.Out, Err: t.Err, Note: t.say,
+		Request: hold.Request{Name: name, Key: rand.Text(), Machine: t.seat.Machine, Args: t.Args, Env: env, CPU: t.seat.Given.CPU, Mem: t.seat.Given.Mem,
+			Drive: t.Drive, Disk: t.Disk, Spare: t.Spare},
+		Dial: dial, Said: link.Said, Times: t.Times, In: t.In, Out: t.Out, Err: t.Err, Note: t.say,
 	})
 	return nil
 }

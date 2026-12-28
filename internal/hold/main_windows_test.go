@@ -254,3 +254,11 @@ func TestTreeName(t *testing.T) {
 	}
 	again.close()
 }
+
+// link puts a junction at a place: for it nobody needs special rights.
+func link(t *testing.T, at, to string) {
+	t.Helper()
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", at, to).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+}
