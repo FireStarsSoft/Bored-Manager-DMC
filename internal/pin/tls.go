@@ -1,0 +1,105 @@
+package pin
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"net"
+	"slices"
+)
+
+// protocol is the version of all that door and agent say to each other, and the only one there is.
+const protocol = "dmc-door/1"
+
+// The library calls what checks the other side before it has seen that this side has the key of its certificate, and a certificate is
+// no secret. At that moment a fingerprint is only a claim. So Accept and Connect take what is known as plain lists, call nothing of the
+// caller, and name the other side only when the handshake is over.
+
+// Accept is the handshake of the door, on a connection that an agent has opened. It returns who the agent is. Without strangers only
+// the known get through; with them everybody who has a key does, as a new agent has to while a join code is open.
+//
+// known is as old as the handshake, so the caller looks up again what the agent may do. With strangers that is also how the caller learns
+// whether the key is known at all. After an error the caller closes conn.
+func (k Key) Accept(ctx context.Context, conn net.Conn, known []Fingerprint, strangers bool) (*tls.Conn, Fingerprint, error) {
+	c := k.config(func(f Fingerprint) error {
+		if !strangers && !slices.Contains(known, f) {
+			return errors.New("the door does not know this key")
+		}
+		return nil
+	})
+	c.ClientAuth = tls.RequireAnyClientCert
+	return shake(ctx, tls.Server(conn, c))
+}
+
+// ErrOtherDoor is in the error of [Key.Connect] when something answers that has another key than the door.
+var ErrOtherDoor = errors.New("this is not the door that the agent knows: it has another key")
+
+// Connect is the handshake of an agent, on a connection to one of doors. There are two while the door changes its key.
+//
+// It returns before the door has looked at the key of the agent: a refusal arrives as the error of the first read. After an error the
+// caller closes conn.
+func (k Key) Connect(ctx context.Context, conn net.Conn, doors []Fingerprint) (*tls.Conn, error) {
+	c := k.config(func(f Fingerprint) error {
+		if !slices.Contains(doors, f) {
+			return ErrOtherDoor
+		}
+		return nil
+	})
+	c.InsecureSkipVerify = true // of names and authorities, which there are none of; allow is instead of it
+	t, _, err := shake(ctx, tls.Client(conn, c))
+	return t, err
+}
+
+// config is what both sides have in common. allow only compares: see above.
+func (k Key) config(allow func(Fingerprint) error) *tls.Config {
+	return &tls.Config{
+		Certificates:           []tls.Certificate{k.cert},
+		MinVersion:             tls.VersionTLS13,
+		MaxVersion:             tls.VersionTLS13,
+		NextProtos:             []string{protocol},
+		SessionTicketsDisabled: true, // who comes back shows the key again
+		VerifyConnection: func(s tls.ConnectionState) error {
+			// The library lets a side pass that names no protocol at all.
+			if s.NegotiatedProtocol != protocol {
+				return fmt.Errorf("the other side does not speak %s", protocol)
+			}
+			f, err := peer(s)
+			if err != nil {
+				return err
+			}
+			return allow(f)
+		},
+	}
+}
+
+// mostError is how many characters of an error are kept. The library repeats what the other side has sent, up to 50 KB of it, and errors
+// get into logs.
+const mostError = 200
+
+func shake(ctx context.Context, t *tls.Conn) (*tls.Conn, Fingerprint, error) {
+	if err := t.HandshakeContext(ctx); err != nil {
+		if len(err.Error()) > mostError {
+			err = fmt.Errorf("%.*s...", mostError, err)
+		}
+		return nil, Fingerprint{}, err
+	}
+	f, err := peer(t.ConnectionState())
+	if err != nil {
+		return nil, Fingerprint{}, err
+	}
+	return t, f, nil
+}
+
+// peer returns the fingerprint of the certificate that the other side has shown.
+func peer(s tls.ConnectionState) (Fingerprint, error) {
+	if len(s.PeerCertificates) == 0 {
+		return Fingerprint{}, errors.New("the other side has shown no certificate")
+	}
+	public, ok := s.PeerCertificates[0].PublicKey.(ed25519.PublicKey)
+	if !ok {
+		return Fingerprint{}, errors.New("the key of the other side is not an Ed25519 key")
+	}
+	return fingerprint(public)
+}

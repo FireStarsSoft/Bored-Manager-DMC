@@ -18,6 +18,7 @@ var may = map[string][]string{
 	"internal/sched":      {},
 	"internal/view":       {},
 	"internal/golden":     {},
+	"internal/pin":        {},
 	"internal/wire":       {"internal/view"},
 	"internal/conf":       {"internal/sched", "github.com/BurntSushi/toml"},
 	"internal/store":      {"internal/view", "golang.org/x/sys"},
