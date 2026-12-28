@@ -37,9 +37,19 @@ type Setup struct {
 
 	StartSSH func(context.Context) error // these two: see host.Serving
 	Awake    func() (free func(), err error)
+
+	// Icon lets run on Windows show an icon in the notification area. No test sets it: somebody may be at that screen.
+	Icon bool
 }
 
-// Usual is the setup of the program.
+// Program is the setup of the real dmc-agent. One that a test has built has another name for its agent, and shows nothing either.
+func Program() Setup {
+	s := Usual()
+	s.Icon = host.Usual()
+	return s
+}
+
+// Usual is that without what others could see.
 func Usual() Setup {
 	s := Setup{Place: host.Place, Times: host.DefaultTimes(), StartSSH: host.StartSSH, Awake: host.KeepAwake}
 	if path, err := os.Executable(); err == nil {
@@ -68,6 +78,7 @@ var commands = []command{
 	{"status", "[--json]", "say whether the agent is connected, and what runs here", status},
 	{"drive", "[add|remove]", "show the drives for jobs, or change them: dmc-agent drive --help", drive},
 	{"run", "", "be the agent of this computer; a service or a task starts it", run},
+	{"tray", "", trayAbout, icon},
 }
 
 // work is run without its guard. The guard starts it, and nobody types it.

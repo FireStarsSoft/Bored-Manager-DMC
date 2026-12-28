@@ -102,9 +102,14 @@ func (c *Controller) given(n *board.Now, j sched.Job) *wire.Seat {
 // show sends an agent its seats when they are others than those it has.
 func (c *Controller) show(k *conn) {
 	seats := c.seats(k.gate.Machine)
+	for i := range seats {
+		if at := slices.IndexFunc(k.seats, func(old wire.Watch) bool { return old.ID == seats[i].ID }); at >= 0 {
+			seats[i].Started = steady(seats[i].Started, k.seats[at].Started)
+		}
+	}
 	b, err := json.Marshal(seats)
 	if text := string(b); err == nil && text != k.shown {
-		k.shown = text
+		k.shown, k.seats = text, seats
 		if !k.say(wire.KindSeats, 0, wire.Seats{Seats: seats}) {
 			c.o.Log(fmt.Sprintf("the %d seats on %s do not fit on a line: its agent goes on with those that it knows", len(seats), k.gate.Machine))
 		}

@@ -30,6 +30,7 @@ func (c *Controller) take(k *conn, l wire.Line, came time.Time) {
 	c.by = nil
 	if l.Kind == wire.KindReport {
 		a.Took = max(time.Since(came).Microseconds(), 1)
+		a.Here = c.here(k)
 	}
 	k.answer(l.N, a)
 	c.settle() // only now: the lines take as long as the state

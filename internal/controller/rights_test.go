@@ -189,7 +189,7 @@ func TestAnAgentReportsOnlyItsMachines(t *testing.T) {
 		part := func(name string) []view.Part { return []view.Part{{Kind: "container", Name: name}} }
 		r.Works = []wire.Work{{ID: "j2", Use: view.Amount{CPU: 500}, Parts: part("shop-j2")}, {ID: "j3", Use: view.Amount{CPU: 700}, Parts: part("shop-j3")}, {ID: "j9", Parts: part("shop-j9")}}
 		r.Strays = []view.Stray{{Machine: "linux-1", Name: "maps-db"}, {Machine: "win-1", Name: "chat"}}
-		if answer := a.ask(wire.KindReport, r); answer.Code != 0 {
+		if answer := a.call(wire.KindReport, r); answer.Code != 0 {
 			t.Fatal(answer.Reason)
 		}
 		q := o.queue()
@@ -227,7 +227,7 @@ func TestWhatWasSeenOfEachMachine(t *testing.T) {
 		linux, win, o := d.agent("linux-1"), d.agent("win-1"), d.owner()
 		say := func(a *peer, r wire.Report, want string) {
 			t.Helper()
-			if answer := a.ask(wire.KindReport, r); answer.Code != 0 {
+			if answer := a.call(wire.KindReport, r); answer.Code != 0 {
 				t.Fatal(answer.Reason)
 			}
 			if got := names(o); got != want {

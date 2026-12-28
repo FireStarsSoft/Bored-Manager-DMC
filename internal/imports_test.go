@@ -13,6 +13,9 @@ import (
 
 const module = "github.com/FireStarsSoft/DevMachinesController/"
 
+// bus is the library that speaks to the desktop of Linux.
+const bus = "github.com/godbus/dbus/v5"
+
 // may lists, for each package, what it may import beside the standard library. cli puts everything together, so it may import all.
 var may = map[string][]string{
 	"internal/sched":      {},
@@ -34,7 +37,8 @@ var may = map[string][]string{
 	"internal/hold":       {"internal/conf", "internal/program", "golang.org/x/sys"},
 	"internal/run":        {"internal/wire", "internal/view", "internal/link", "internal/program", "internal/hold", "golang.org/x/sys"},
 	"internal/tui":        {"internal/view", "golang.org/x/sys"},
-	"internal/agentcli":   {"internal/hold", "internal/host", "internal/read", "internal/far", "internal/pin", "internal/conf", "internal/view", "internal/wire", "golang.org/x/sys"},
+	"internal/tray":       {"internal/host", "internal/conf", "internal/view", "internal/wire", "golang.org/x/sys", bus}, // bus: see TestWhoHasTheBus
+	"internal/agentcli":   {"internal/hold", "internal/tray", "internal/host", "internal/read", "internal/far", "internal/pin", "internal/conf", "internal/view", "internal/wire", "golang.org/x/sys"},
 	"cmd/dmc":             {"internal/cli"},
 	"cmd/dmc-agent":       {"internal/agentcli"},
 }
@@ -99,5 +103,36 @@ func TestWhatTheAgentBringsWithIt(t *testing.T) {
 		if seen[p] {
 			t.Errorf("dmc-agent brings %s with it", p)
 		}
+	}
+}
+
+// Only dmc-agent has it, and only the one for Linux: it stands in files that nothing else builds, of a package that dmc does not have.
+func TestWhoHasTheBus(t *testing.T) {
+	has := 0
+	err := filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") {
+			return err
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		dir := filepath.ToSlash(filepath.Dir(path))
+		for _, i := range f.Imports {
+			name, _ := strconv.Unquote(i.Path.Value)
+			switch {
+			case strings.HasPrefix(name, "github.com/godbus/"):
+				has++
+				if dir != "../internal/tray" || !strings.HasSuffix(path, "_linux.go") && !strings.HasSuffix(path, "_linux_test.go") {
+					t.Errorf("%s imports %s", path, name)
+				}
+			case name == module+"internal/tray" && dir != "../internal/agentcli", name == module+"internal/agentcli" && dir != "../cmd/dmc-agent" && !strings.HasSuffix(path, "_test.go"):
+				t.Errorf("%s imports %s, and only dmc-agent has that", path, name)
+			}
+		}
+		return nil
+	})
+	if err != nil || has == 0 {
+		t.Fatalf("%d files import it, %v", has, err)
 	}
 }

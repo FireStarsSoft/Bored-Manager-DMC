@@ -101,6 +101,7 @@ type agent struct {
 	sent    chan batch
 	refused string // why the last report was not used
 	shown   Shown
+	fresh   bool // no report over the connection that is there now has been answered
 	end     error
 }
 
@@ -142,6 +143,7 @@ type batch struct {
 	used    bool    // the report has arrived and counts
 	ping    time.Duration
 	refused string // the report was not used: why
+	here    []wire.Here
 	err     error
 }
 
@@ -151,7 +153,7 @@ func (a *agent) up(w wire.Welcome, ok bool) {
 		a.end = closed(a.o.Link)
 		return
 	}
-	a.known, a.ping = false, 0
+	a.known, a.ping, a.fresh = false, 0, true
 	a.changes++
 	a.patience = millis(w.Answer, defaultAnswer)
 	if every := millis(w.Refresh, millis(w.Round, defaultRound)); every != a.every {
@@ -482,6 +484,7 @@ func deliver(ctx context.Context, l link.Link, clock func() time.Duration, patie
 		if took := time.Duration(ans.Took) * time.Microsecond; took > 0 { // else there was no answer, or an old controller does not say it
 			b.ping = max(clock()-began-took, time.Microsecond)
 		}
+		b.here = ans.Here
 		switch {
 		case errors.Is(err, link.ErrLong):
 			b.refused = err.Error()
@@ -534,6 +537,10 @@ func (a *agent) answered(b batch) {
 		a.refused = b.refused
 		if a.shown.Refused = b.refused; b.used {
 			a.shown.Report, a.shown.Used, a.shown.Ping = b.report, time.Now(), b.ping
+		}
+		// The first answer of a connection has it. Without it what an earlier controller has said does not count any more.
+		if b.here != nil || a.fresh {
+			a.shown.Here, a.fresh = b.here, false
 		}
 		a.show()
 	}

@@ -187,7 +187,7 @@ func TestWhatWasHandedOverStays(t *testing.T) {
 		r := round("linux-1")
 		r.Works = []wire.Work{{ID: "j2", Parts: []view.Part{{Name: "shop-j2"}}}}
 		r.Strays = []view.Stray{{Machine: "linux-1", Name: "maps-db"}, {Machine: "linux-1", Name: "chat"}}
-		same("a report", func() { a.ask(wire.KindReport, r) })
+		same("a report", func() { a.call(wire.KindReport, r) })
 		same("the next report", func() { a.ask(wire.KindReport, round("linux-1")) })
 	})
 }
@@ -288,7 +288,7 @@ func TestGoingOnFromAStoredState(t *testing.T) {
 		}
 		a := d.enter(wire.Gate{Role: wire.Agent, Machine: "win-1"}, hello("win-1"))
 		a.expect(wire.KindWelcome)
-		want := `{"seats":[{"id":"j3","project":"shop","machine":"win-1/wsl","given":{"cpu_milli":1000,"mem_bytes":1073741824},"containers":["shop-db"],"look":true}]}`
+		want := `{"seats":[{"id":"j3","project":"shop","machine":"win-1/wsl","given":{"cpu_milli":1000,"mem_bytes":1073741824},"containers":["shop-db"],"look":true,"name":"test"}]}`
 		if s := a.expect(wire.KindSeats); string(s.Body) != want {
 			t.Errorf("the seats are %s\nwant %s", s.Body, want)
 		}

@@ -62,7 +62,7 @@ func TestRunAJob(t *testing.T) {
 		}
 		w.works["linux-1"] = nil
 		w.pass(15 * time.Second)
-		if s := w.agents["linux-1"].hears(wire.KindSeats); len(s) != 1 || s[0] != `{"seats":[]}` {
+		if s := w.agents["linux-1"].hears(wire.KindSeats); len(s) != 2 || !strings.Contains(s[0], `"started":"`) || s[1] != `{"seats":[]}` {
 			t.Errorf("the agent hears %s", s)
 		}
 		c.refused(wire.KindDone, wire.Done{ID: "j1", Exit: exit(3)}, 4, "j1 has ended: released") // sent again

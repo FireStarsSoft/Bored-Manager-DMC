@@ -1,0 +1,104 @@
+== windows, a job
+head m5 win-2 | Connected, 2 ms
+info CPU in Use | 10.2 of 16 threads
+info RAM in Use | 42.6 of 64 GiB
+info Disk D Free | 208 of 930 GiB
+info Disk E Free | 1214 of 1863 GiB
+-
+info Jobs Here | 1
+info j171 win-build, chat | 12 min
+-
+more Pause New Jobs
+-
+line Open Overview
+line Open Log
+line Connection\u2026
+tick Start at Sign-In
+-
+info dmc-agent 0.3.0
+line Quit
+
+== windows, idle
+head m5 win-2 | Connected, 2 ms
+info CPU in Use | 2.2 of 16 threads
+info RAM in Use | 25.0 of 64 GiB
+info Disk D Free | 208 of 930 GiB
+info Disk E Free | 1214 of 1863 GiB
+-
+info Jobs Here | None
+-
+more Pause New Jobs
+-
+line Open Overview
+line Open Log
+line Connection\u2026
+tick Start at Sign-In
+-
+info dmc-agent 0.3.0
+line Quit
+
+== windows, paused on the controller
+head m5 win-2 | Paused, 2 ms
+info CPU in Use | 2.2 of 16 threads
+info RAM in Use | 25.0 of 64 GiB
+info Disk D Free | 208 of 930 GiB
+info Disk E is not there
+-
+info Jobs Here | None
+info Paused on the controller until 11:30
+-
+line Open Overview
+line Open Log
+line Connection\u2026
+tick Start at Sign-In
+-
+info dmc-agent 0.3.0
+line Quit
+
+== windows, lost
+head m5 win-2 | Lost for 47 min
+info Tries Again | by itself
+info Reason | no answer from the port
+-
+info Jobs Here | 1
+info j171 win-build, chat | suspended
+info Ends by Itself | 09:45 tomorrow
+-
+line Open Overview
+line Open Log
+line Connection\u2026
+tick Start at Sign-In
+-
+info dmc-agent 0.3.0
+line Quit
+
+== windows, new
+head This computer | Not connected
+info CPU in Use | 2.2 of 16 threads
+info RAM in Use | 25.0 of 64 GiB
+info Disk Free | 96 of 475 GiB
+-
+line Connect to a Controller\u2026
+-
+line Open Log
+tick Start at Sign-In
+-
+info dmc-agent 0.3.0
+line Quit
+
+== linux, paused here
+info m6 linux-2: Paused, 2 ms
+info CPU in Use: 1.8 of 32 threads
+info RAM in Use: 6.0 of 64 GiB
+info Disk Free: 412 of 480 GiB
+-
+info Jobs Here: None
+info Paused Until: 11:30
+-
+line Resume New Jobs
+-
+line Connection\u2026
+tick Show This Icon at Sign-In
+-
+info dmc-agent 0.3.0
+line Hide This Icon

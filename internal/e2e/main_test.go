@@ -28,6 +28,9 @@ var dmc string
 // one that this computer may have.
 var agent string
 
+// testName is what the name of such an agent begins with. On Windows only a program with it is started as an agent: another one has an icon.
+const testName = `Local\dmc-test-`
+
 // release is the version of dmc, set as for a release. A program that was built before has its own.
 var release = "9.9.9"
 
@@ -64,7 +67,7 @@ func TestMain(m *testing.M) {
 			return 1
 		}
 		flags := "-X " + module + "internal/host.Version=" + release
-		for path, more := range map[string]string{dmc: fmt.Sprintf(" -X '%sinternal/link.sshProgram=%s'", module, self), agent: fmt.Sprintf(` -X %sinternal/host.agentName=Local\dmc-test-%d`, module, os.Getpid())} {
+		for path, more := range map[string]string{dmc: fmt.Sprintf(" -X '%sinternal/link.sshProgram=%s'", module, self), agent: fmt.Sprintf(` -X %sinternal/host.agentName=%s%d`, module, testName, os.Getpid())} {
 			name := strings.TrimSuffix(filepath.Base(path), ".exe")
 			if out, err := exec.Command("go", "build", "-ldflags", flags+more, "-o", path, module+"cmd/"+name).CombinedOutput(); err != nil {
 				fmt.Fprintf(os.Stderr, "go build: %v\n%s", err, out)

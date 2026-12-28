@@ -240,8 +240,39 @@ func TestAnAgentOfItsOwn(t *testing.T) {
 		if agent == "" {
 			t.Skip("DMC_TEST_AGENT names no program")
 		}
+		if showsIcon(t) {
+			t.Skip("the program of DMC_TEST_AGENT would show its icon on this screen")
+		}
 		testOwnAgent(t, func(d *desk) *computer { return d.computerWith("new", agent) })
 	})
+}
+
+// showsIcon tells whether run of agent has an icon on Windows. One that was built with the name of a test has none, and has that name in it.
+func showsIcon(t *testing.T) bool {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		return false
+	}
+	b, err := os.ReadFile(agent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return !bytes.Contains(b, []byte(testName))
+}
+
+// The program that is built here has another name for its agent, and refuses to show an icon. If it did not, there would still be none: its
+// pipe is at its end from the start, and there is no status.
+func TestNoIconOfATest(t *testing.T) {
+	if runtime.GOOS != "windows" || agent == "" || os.Getenv("DMC_TEST_PROGRAM") != "" {
+		t.Skip("only for a program that is built here, on Windows")
+	}
+	if showsIcon(t) {
+		t.Error("the tests take it for a program with an icon, and leave it out")
+	}
+	c := newDesk(t).computerWith("new", agent)
+	if out, errs, code := c.types("", "tray", "--pipe"); code != 2 || !strings.Contains(errs, "shows no icon") {
+		t.Errorf("code %d, %s%s", code, out, errs)
+	}
 }
 
 func testOwnAgent(t *testing.T, on func(*desk) *computer) {
@@ -308,6 +339,9 @@ func testOwnAgent(t *testing.T, on func(*desk) *computer) {
 	s := c.is(host.Up)
 	if s.Machine != "linux-1" || s.Address != w.address || s.Since.Before(before) || s.Why != "" || s.Total == nil || s.Total.CPU == 0 {
 		t.Errorf("%+v", s)
+	}
+	if len(s.Here) != 1 || s.Here[0].Machine != "linux-1" || s.Here[0].Closed != "resting" {
+		t.Errorf("what the controller says of it: %+v", s.Here)
 	}
 	d.measured()
 	d.until("it can be called", func() string {

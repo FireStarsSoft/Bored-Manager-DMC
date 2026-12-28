@@ -236,6 +236,15 @@ type Answer struct {
 	Choices     []view.Choice   `json:"choices,omitempty"`      // a submit that no runner could ever take: why, for each
 	Left        []view.Job      `json:"left,omitempty"`         // pause: the jobs still there
 	View        json.RawMessage `json:"view,omitempty"`         // read: a view.Answer, given on by --json as it came
+	Here        []Here          `json:"here,omitempty"`         // to a report: all machines of the agent, with the first one of a connection and whenever this changes
+}
+
+// Here is what the controller thinks of a machine, for whoever looks at that computer. The agent itself does nothing with it.
+type Here struct {
+	Machine string    `json:"machine"`
+	ID      string    `json:"id,omitempty"`
+	Closed  string    `json:"closed,omitempty"` // it takes no new job: the kind of the reason, as Kind of a view.Block
+	Until   time.Time `json:"until,omitzero"`   // when a pause ends, if that is known
 }
 
 // Seat is what the work needs to know.
@@ -294,6 +303,9 @@ type Watch struct {
 	// belongs to the job by such a name.
 	Look bool     `json:"look,omitempty"`
 	Old  []string `json:"old,omitempty"` // IDs of those: they are never of this job
+	// These two are only for whoever looks at that computer. An older controller does not say them.
+	Name    string    `json:"name,omitempty"`   // of the job
+	Started time.Time `json:"started,omitzero"` // absent: it has the seat and has not begun
 }
 
 // From an agent.

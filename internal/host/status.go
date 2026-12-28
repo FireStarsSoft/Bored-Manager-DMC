@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
 )
 
 // Files are those that dmc-agent has on a computer. All are for the user who runs it, and for nobody else.
@@ -49,8 +50,9 @@ type Status struct {
 	Drives []Drive     `json:"drives,omitempty"`          // for jobs, the preferred ones first; absent: not looked at yet
 	Docker *bool       `json:"docker,omitempty"`          // it answers; only on Linux
 
-	Jobs    []Job `json:"jobs"`    // that have a seat here, as the controller has said last
-	Carried int   `json:"carried"` // connections of the owner to the ssh server here, through this agent: they end with it
+	Jobs    []Job       `json:"jobs"`           // that have a seat here, as the controller has said last
+	Here    []wire.Here `json:"here,omitempty"` // likewise, of this computer and the machines inside it; absent: an older controller, or none has answered yet
+	Carried int         `json:"carried"`        // connections of the owner to the ssh server here, through this agent: they end with it
 
 	Skipped []string `json:"skipped,omitempty"`    // in agent.toml, see conf.OwnAgent
 	Wrong   string   `json:"wrong_file,omitempty"` // agent.toml cannot be used as it is: the one before counts, if there was one
@@ -68,13 +70,25 @@ type Job struct {
 	ID      string `json:"id"`
 	Project string `json:"project"`
 	Machine string `json:"machine"`
+	// An older controller does not say these two.
+	Name    string    `json:"name,omitempty"`
+	Started time.Time `json:"started,omitzero"` // absent too for one that has not begun
 }
 
 // mostAge is how old a status may be. An agent at work writes a new one long before.
 const mostAge = 30 * time.Second
 
+// Old tells whether the agent that has written this would have written another one since.
+func (s *Status) Old() bool {
+	age := time.Since(s.At)
+	return age > mostAge || age < -mostAge
+}
+
 // ErrNotRunning is what [ReadStatus] says when no agent writes the file.
 var ErrNotRunning = errors.New("the agent does not run")
+
+// ErrFormat is in its error for a file that this program cannot read.
+var ErrFormat = errors.New("the agent that runs is of another version")
 
 // ReadStatus returns what the agent of this user says, with the bytes as they are in the file.
 func ReadStatus(path string) (*Status, []byte, error) {
@@ -89,10 +103,13 @@ func ReadStatus(path string) (*Status, []byte, error) {
 	if err := json.Unmarshal(b, s); err != nil {
 		return nil, nil, fmt.Errorf("%s: %w", path, err)
 	}
-	if s.Format != StatusFormat {
-		return nil, nil, fmt.Errorf("%s has format %d, and this program knows format %d: the agent that runs is of another version", path, s.Format, StatusFormat)
+	if !s.At.IsZero() && s.Old() { // whatever its format is. One without a time is judged by that
+		return nil, nil, ErrNotRunning
 	}
-	if age := time.Since(s.At); age > mostAge || age < -mostAge {
+	if s.Format != StatusFormat {
+		return nil, nil, fmt.Errorf("%s has format %d, and this program knows format %d: %w", path, s.Format, StatusFormat, ErrFormat)
+	}
+	if s.Old() {
 		return nil, nil, ErrNotRunning
 	}
 	return s, b, nil

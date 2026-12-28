@@ -27,7 +27,7 @@ func There(alias string, windows bool) Dialer {
 		if err != nil {
 			return nil, err
 		}
-		return start(ssh, args)
+		return open(ssh, args)
 	}
 }
 

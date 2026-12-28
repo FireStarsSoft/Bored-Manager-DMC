@@ -31,7 +31,12 @@ func Place() (free func(), err error) {
 }
 
 // agentName is the same for every user of the computer. A test builds its programs with another one, because this one may be taken.
-var agentName = `Global\dmc-agent`
+var agentName = usualName
+
+const usualName = `Global\dmc-agent`
+
+// Usual tells whether this is the agent of a computer. One of a test has another name, and shows nothing on the screen.
+func Usual() bool { return agentName == usualName }
 
 // Run is the agent of this computer: it measures machine for the controller that d reaches, until ctx ends or it is not wanted.
 func Run(ctx context.Context, machine string, c conf.Agent, d link.Dialer, say func(string)) error {

@@ -34,11 +34,13 @@ type conn struct {
 	reported bool                 // a report has been used
 	off      map[string]time.Time // an agent: since when each machine is off, without a break
 
-	shown string    // an agent: the seats that it has, as they were sent
-	job   string    // a command: the one that it waits for or works in
-	waits bool      // it has not heard yet that the work may start
-	place string    // what it knows of its place, see place
-	heard time.Time // when it heard that
+	shown string       // an agent: the seats that it has, as they were sent
+	seats []wire.Watch // and those themselves
+	here  []wire.Here  // an agent: what it has heard of its machines
+	job   string       // a command: the one that it waits for or works in
+	waits bool         // it has not heard yet that the work may start
+	place string       // what it knows of its place, see place
+	heard time.Time    // when it heard that
 }
 
 type frame struct {

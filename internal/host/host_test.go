@@ -37,6 +37,17 @@ func TestTheReaderHasToFitTheSystem(t *testing.T) {
 	}
 }
 
+// The name alone tells the agent of a computer from one of a test, which shows no icon.
+func TestUsual(t *testing.T) {
+	name := agentName
+	defer func() { agentName = name }()
+	for name, want := range map[string]bool{`Global\dmc-agent`: true, `Local\dmc-test-1`: false} {
+		if agentName = name; Usual() != want {
+			t.Errorf("%s is the usual one: %v", name, !want)
+		}
+	}
+}
+
 // An agent through SSH has one disk and says no list. An empty list is not the same as none.
 func TestWhatIsReadOfThisComputer(t *testing.T) {
 	c := conf.Agent{Disk: "/data"}

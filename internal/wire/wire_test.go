@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/golden"
 	"github.com/FireStarsSoft/DevMachinesController/internal/view"
@@ -49,6 +50,49 @@ func TestTheLanguageStays(t *testing.T) {
 		}
 	}
 	golden.Full(t, all...)
+}
+
+// An agent of 0.2.0 reads what the controller says with these types, and skips the rest.
+func TestAnAnswerForAnOldAgent(t *testing.T) {
+	type answer struct {
+		Code   int    `json:"code"`
+		Took   int64  `json:"took_us,omitempty"`
+		Reason string `json:"reason,omitempty"`
+	}
+	type watch struct {
+		ID         string      `json:"id"`
+		Project    string      `json:"project"`
+		Machine    string      `json:"machine"`
+		Given      view.Amount `json:"given"`
+		Containers []string    `json:"containers,omitempty"`
+		Compose    string      `json:"compose_project,omitempty"`
+		Look       bool        `json:"look,omitempty"`
+		Old        []string    `json:"old,omitempty"`
+	}
+	read := func(body, into any) {
+		t.Helper()
+		var line bytes.Buffer
+		if err := Write(&line, KindAnswer, 14, body); err != nil {
+			t.Fatal(err)
+		}
+		l, err := NewReader(&line, MostAnswer).Next()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(l.Body, into); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var a answer
+	read(Answer{Code: 2, Took: 7, Reason: "no", Here: []Here{{Machine: "win-2", ID: "m5", Closed: "paused", Until: time.Now()}}}, &a)
+	if a != (answer{2, 7, "no"}) {
+		t.Errorf("%+v", a)
+	}
+	var w struct{ Seats []watch }
+	read(Seats{[]Watch{{ID: "j1", Project: "shop", Machine: "win-2", Given: view.Amount{CPU: 1}, Name: "test", Started: time.Now()}}}, &w)
+	if want := (watch{ID: "j1", Project: "shop", Machine: "win-2", Given: view.Amount{CPU: 1}}); len(w.Seats) != 1 || !reflect.DeepEqual(w.Seats[0], want) {
+		t.Errorf("%+v", w)
+	}
 }
 
 // A controller of 0.2.0 reads a report with these types: they are those of that version, and stay as they are. It uses all that it knows and

@@ -33,6 +33,8 @@ type Shown struct {
 	Used    time.Time    // when its answer came
 	Ping    time.Duration
 	Refused string // why the last one was not used; empty: it was
+	// Here is what the controller has said last of the machines of this computer. nil: an older controller, which does not say it.
+	Here []wire.Here
 }
 
 // Found is what is made of one round on one machine.

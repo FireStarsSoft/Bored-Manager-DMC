@@ -482,8 +482,9 @@ func (l *line) into(n *Status) (rep *wire.Report, conn, used time.Time) {
 	n.Why = l.rests
 	l.mu.Unlock()
 	for _, seat := range a.Seats {
-		n.Jobs = append(n.Jobs, Job{seat.ID, seat.Project, seat.Machine})
+		n.Jobs = append(n.Jobs, Job{ID: seat.ID, Project: seat.Project, Machine: seat.Machine, Name: seat.Name, Started: seat.Started})
 	}
+	n.Here = a.Here
 	if k == nil {
 		return nil, conn, used
 	}

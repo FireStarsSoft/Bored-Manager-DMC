@@ -275,7 +275,8 @@ func (c *Controller) seats(root string) []wire.Watch {
 		if j.Phase == sched.PhaseEnded || !c.inside(j.Machine, root) { // a ticket has no machine
 			continue
 		}
-		w := wire.Watch{ID: j.ID, Project: j.Project, Machine: j.Machine, Given: view.Amount(j.Given), Containers: j.Containers, Compose: j.ComposeProject}
+		w := wire.Watch{ID: j.ID, Project: j.Project, Machine: j.Machine, Given: view.Amount(j.Given), Containers: j.Containers, Compose: j.ComposeProject,
+			Name: j.Name, Started: shown(n, j.Started)}
 		if len(w.Containers) > 0 || w.Compose != "" {
 			w.Old = n.Side.Jobs[j.ID].Old
 			w.Look = w.Old == nil

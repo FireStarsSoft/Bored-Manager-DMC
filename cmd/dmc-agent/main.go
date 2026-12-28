@@ -9,5 +9,5 @@ import (
 )
 
 func main() {
-	os.Exit(agentcli.Main(agentcli.Usual(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	os.Exit(agentcli.Main(agentcli.Program(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/FireStarsSoft/DevMachinesController/internal/agent"
 	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
 	"github.com/FireStarsSoft/DevMachinesController/internal/far"
 	"github.com/FireStarsSoft/DevMachinesController/internal/pin"
@@ -30,9 +31,9 @@ func TestStatusFile(t *testing.T) {
 	if _, _, err := ReadStatus(path); !errors.Is(err, ErrNotRunning) {
 		t.Errorf("no file: %v", err)
 	}
-	disk, docker := int64(5<<30), false
+	disk, docker, began := int64(5<<30), false, time.Date(2026, 12, 28, 3, 2, 15, 0, time.UTC)
 	s := Status{Format: StatusFormat, At: time.Now().Round(0), Version: "9.9.9", Machine: "win-2", Address: "192.0.2.10:7443", State: Up, Since: time.Now().Round(0), Ping: 2000,
-		Total: &view.Level{CPU: 8000, Mem: 32 << 30}, Used: &view.Level{}, Disk: &disk, Drives: []Drive{{Drive: view.Drive{Name: "d", Kind: "ssd", Size: 9 << 30, Free: &disk}, Folder: "/d/jobs"}, {Drive: view.Drive{Name: "e", Gone: true}, Folder: "/e/jobs", Why: "no /e/jobs"}}, Docker: &docker, Jobs: []Job{{"j1", "demo", "win-2/wsl"}}, Carried: 2, Skipped: []string{"drive"}, Wrong: "x"}
+		Total: &view.Level{CPU: 8000, Mem: 32 << 30}, Used: &view.Level{}, Disk: &disk, Drives: []Drive{{Drive: view.Drive{Name: "d", Kind: "ssd", Size: 9 << 30, Free: &disk}, Folder: "/d/jobs"}, {Drive: view.Drive{Name: "e", Gone: true}, Folder: "/e/jobs", Why: "no /e/jobs"}}, Docker: &docker, Jobs: []Job{{ID: "j1", Project: "demo", Machine: "win-2/wsl", Name: "build", Started: began}, {ID: "j2"}}, Here: []wire.Here{{Machine: "win-2", ID: "m5", Closed: "paused", Until: began}, {Machine: "win-2/wsl", ID: "m6"}}, Carried: 2, Skipped: []string{"drive"}, Wrong: "x"}
 	if err := s.write(path); err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +48,8 @@ func TestStatusFile(t *testing.T) {
 		t.Errorf("%+v, want %+v", *got, s)
 	}
 	for _, key := range []string{`"ping_us":2000`, `"disk_free_bytes":5368709120`, `"docker":false`,
-		`"drives":[{"name":"d","kind":"ssd","size_bytes":9663676416,"free_bytes":5368709120,"folder":"/d/jobs"},{"name":"e","gone":true,"folder":"/e/jobs","why":"no /e/jobs"}]`, `"wrong_file":"x"`, `"carried":2`, `"jobs":[{"id":"j1","project":"demo","machine":"win-2/wsl"}]`} {
+		`"drives":[{"name":"d","kind":"ssd","size_bytes":9663676416,"free_bytes":5368709120,"folder":"/d/jobs"},{"name":"e","gone":true,"folder":"/e/jobs","why":"no /e/jobs"}]`, `"wrong_file":"x"`, `"carried":2`, `"jobs":[{"id":"j1","project":"demo","machine":"win-2/wsl","name":"build","started":"2026-12-28T03:02:15Z"},{"id":"j2","project":"","machine":""}]`,
+		`"here":[{"machine":"win-2","id":"m5","closed":"paused","until":"2026-12-28T03:02:15Z"},{"machine":"win-2/wsl","id":"m6"}]`} {
 		if !strings.Contains(string(b), key) {
 			t.Errorf("no %s in %s", key, b)
 		}
@@ -62,7 +64,14 @@ func TestStatusFile(t *testing.T) {
 			t.Errorf("%s old: %v", age, err)
 		}
 	}
-	s.Format, s.At = StatusFormat+1, time.Now()
+	s.Format, s.At = StatusFormat+1, time.Now().Add(-time.Minute)
+	if err := s.write(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := ReadStatus(path); !errors.Is(err, ErrNotRunning) {
+		t.Errorf("an old one of another format: %v", err)
+	}
+	s.At = time.Now()
 	if err := s.write(path); err != nil {
 		t.Fatal(err)
 	}
@@ -137,6 +146,17 @@ func TestThePlaceIsForAnAgentThatHasJoined(t *testing.T) {
 	}
 	if _, err := os.Stat(files.Status); err == nil {
 		t.Error("the status is still there")
+	}
+}
+
+// What the controller says of a job here comes into the status whole.
+func TestTheJobsInTheStatus(t *testing.T) {
+	began := time.Date(2026, 12, 28, 3, 2, 15, 0, time.UTC)
+	l := &line{shown: agent.Shown{Seats: []wire.Watch{{ID: "j1", Project: "demo", Machine: "win-2/wsl", Name: "build", Started: began}, {ID: "j2", Project: "shop", Machine: "win-2"}}}}
+	var n Status
+	l.into(&n)
+	if want := []Job{{ID: "j1", Project: "demo", Machine: "win-2/wsl", Name: "build", Started: began}, {ID: "j2", Project: "shop", Machine: "win-2"}}; !reflect.DeepEqual(n.Jobs, want) {
+		t.Errorf("%+v, want %+v", n.Jobs, want)
 	}
 }
 
