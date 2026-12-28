@@ -40,12 +40,16 @@ type Setup struct {
 
 	// Icon lets run on Windows show an icon in the notification area. No test sets it: somebody may be at that screen.
 	Icon bool
+	// Browser shows an address to this user. nil: there is no page that connects this computer, and the menu of the icon says what to type.
+	Browser func(address string) error
 }
 
 // Program is the setup of the real dmc-agent. One that a test has built has another name for its agent, and shows nothing either.
 func Program() Setup {
 	s := Usual()
-	s.Icon = host.Usual()
+	if s.Icon = host.Usual(); s.Icon {
+		s.Browser = browse
+	}
 	return s
 }
 

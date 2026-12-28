@@ -29,6 +29,17 @@ import (
 
 // standAgent is dmc-agent as it is, with less time for everything, and in a place where many agents may run.
 func standAgent(args []string) int {
+	if path := os.Getenv(wordsFile); path != "" {
+		if f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+			fmt.Fprintf(f, "%q\n", args)
+			f.Close()
+		}
+	}
+	return agentcli.Main(quick(), args, os.Stdin, os.Stdout, os.Stderr)
+}
+
+// quick is the setup of that agent.
+func quick() agentcli.Setup {
 	s := agentcli.Usual()
 	s.Place = func() (func(), error) { return func() {}, nil }
 	s.Times = host.Times{Look: 200 * time.Millisecond, Write: 500 * time.Millisecond, Rest: 2 * time.Second, SSH: 500 * time.Millisecond, Alone: time.Minute,
@@ -38,7 +49,7 @@ func standAgent(args []string) int {
 	say := func(text string) { fmt.Fprintln(os.Stderr, text) }
 	s.StartSSH = func(context.Context) error { say(startsSSH); return nil }
 	s.Awake = func() (func(), error) { say(staysAwake); return func() { say(maySleep) }, nil }
-	return agentcli.Main(s, args, os.Stdin, os.Stdout, os.Stderr)
+	return s
 }
 
 // computer is one with a dmc-agent, as far as a folder can be one.
@@ -353,7 +364,7 @@ func testOwnAgent(t *testing.T, on func(*desk) *computer) {
 	if out, _, code := c.types("", "status"); code != 0 || !strings.HasPrefix(out, "linux-1 is connected to "+w.address) || !strings.Contains(out, ". No job runs here. It is only measured.") {
 		t.Errorf("status: code %d, %s", code, out)
 	}
-	if out, errs, code := c.types(line, "connect"); code != 0 || !strings.Contains(out, "This computer has joined with this code already, as linux-1") {
+	if out, errs, code := c.types(line, "connect"); code != 0 || !regexp.MustCompile(`This computer has joined with this code already, as linux-1\. See .*[/\\].* status\.`).MatchString(out) {
 		t.Errorf("the same code again: code %d, %s%s", code, out, errs)
 	}
 
@@ -802,7 +813,8 @@ func TestConnectBeforeTheAgentRuns(t *testing.T) {
 	d.realDoor(w)
 	c := d.computer("new")
 	out, errs, code := c.types(d.invite("linux-1")+"\ny\n", "connect")
-	if code != 69 || !strings.Contains(errs, "this computer has joined as linux-1, but its agent does not run. Start it: dmc-agent run") {
+	// Its name alone is not found here, so it says its path.
+	if code != 69 || !regexp.MustCompile(`this computer has joined as linux-1, but its agent does not run\. Start it: .*[/\\].* run\n`).MatchString(errs) {
 		t.Fatalf("code %d, %s%s", code, out, errs)
 	}
 	c.begin("run")

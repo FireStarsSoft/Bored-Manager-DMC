@@ -50,6 +50,7 @@ type model struct {
 	mu     sync.Mutex // guards what follows
 	seen   Seen
 	failed time.Time // when Seen.Failed was new
+	noPage time.Time // when the page could not be opened; zero: it could
 	asked  time.Time // for the sign-in and what can be opened
 }
 
@@ -74,6 +75,7 @@ func (m *model) look() {
 	if time.Since(m.failed) > keepFailed {
 		s.Failed = ""
 	}
+	s.PageGone = !m.noPage.IsZero() && time.Since(m.noPage) <= keepFailed
 	m.seen = s
 }
 
@@ -123,6 +125,11 @@ func (m *model) do(a Action) {
 	case Page:
 		if m.o.Page != nil {
 			err = m.o.Page()
+			m.mu.Lock()
+			if m.noPage = (time.Time{}); err != nil {
+				m.noPage = time.Now()
+			}
+			m.mu.Unlock()
 		}
 	case SignIn:
 		if on := m.now().SignIn; on != nil {

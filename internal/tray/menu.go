@@ -71,6 +71,7 @@ func Lines(s Seen, system string, now time.Time) (list []Line) {
 	}
 
 	st := s.Status
+	typed := "Use: " + cmp.Or(s.Self, "dmc-agent") + " connect"
 	fresh := st == nil && !s.Joined || st != nil && st.State == host.New // it has never been connected
 	switch {
 	case fresh:
@@ -118,10 +119,10 @@ func Lines(s Seen, system string, now time.Time) (list []Line) {
 	}
 	if fresh {
 		rule()
-		if s.Page {
+		if s.Page && !s.PageGone {
 			list = append(list, Line{Text: "Connect to a Controller\u2026", Do: Page})
 		} else {
-			info("Use: "+cmp.Or(s.Self, "dmc-agent")+" connect", "")
+			info(typed, "")
 		}
 	}
 	rule()
@@ -132,7 +133,11 @@ func Lines(s Seen, system string, now time.Time) (list []Line) {
 	if s.Log && system == Windows {
 		list = append(list, Line{Text: "Open Log", Do: Log})
 	}
-	if s.Page && !fresh {
+	switch {
+	case !s.Page || fresh:
+	case s.PageGone:
+		info(typed, "")
+	default:
 		list = append(list, Line{Text: "Connection\u2026", Do: Page})
 	}
 	if s.SignIn != nil {

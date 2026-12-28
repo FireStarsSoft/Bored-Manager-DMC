@@ -48,6 +48,9 @@ func TestTheDrivesOfAComputerThatJoins(t *testing.T) {
 		if s.State != c.state {
 			t.Errorf("%s: %+v", c.what, s)
 		}
+		if got := s.Short(); strings.Contains(got, "disk") || s.State == StepOK && !strings.Contains(got, " GiB free ") {
+			t.Errorf("%s, on the page: %s", c.what, got)
+		}
 		for _, text := range c.says {
 			if !strings.Contains(s.Text, text) {
 				t.Errorf("%s: %s\nwant %s", c.what, s.Text, text)
@@ -120,6 +123,49 @@ func TestConnectKeepsWhatIsNew(t *testing.T) {
 	want.Door, want.Doors = []pin.Fingerprint{door}, []string{door.String()}
 	if got, err := conf.LoadOwnAgent(j.Files.Config); err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("%+v, %v\nwant %+v", got, err, want)
+	}
+}
+
+// Whoever has to type something reads what works here: the path, where the name alone is not found.
+func TestWhatToTypeAfterConnect(t *testing.T) {
+	for typed, want := range map[string]string{"": "dmc-agent", `D:\apps\dmc-agent.exe`: `D:\apps\dmc-agent.exe`} {
+		j, _, _ := joining(t)
+		j.Typed = typed
+		if _, _, err := j.Connect(t.Context()); err == nil || !strings.HasSuffix(err.Error(), " Start it: "+want+" run") {
+			t.Errorf("no agent runs: %v", err)
+		}
+		b, err := json.Marshal(Status{Format: StatusFormat, At: time.Now(), State: New})
+		if err == nil {
+			err = os.MkdirAll(filepath.Dir(j.Files.Status), 0o700)
+		}
+		if err == nil {
+			err = os.WriteFile(j.Files.Status, b, 0o600)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, stop := context.WithTimeout(t.Context(), 2*time.Second)
+		if _, _, err := j.Connect(ctx); err == nil || !strings.HasSuffix(err.Error(), ": see "+want+" status") {
+			t.Errorf("it does not report: %v", err)
+		}
+		stop()
+	}
+}
+
+// The page says less of the code than the command.
+func TestTheCodeInShort(t *testing.T) {
+	j, _, _ := joining(t)
+	j.Place = func() (func(), error) { return func() {}, nil }
+	steps, _ := j.Check(t.Context())
+	for _, s := range steps {
+		if s.Name == "Invite code" && (s.Text != s.Short()+"; checking does not use it up" || !strings.HasPrefix(s.Short(), "for win-2, ") || !strings.HasSuffix(s.Short(), " left")) {
+			t.Errorf("%q, in short %q", s.Text, s.Short())
+		} else if s.Name == "Port" && s.Short() != s.Text {
+			t.Errorf("%q, in short %q", s.Text, s.Short())
+		}
+	}
+	if len(steps) != 7 {
+		t.Errorf("%+v", steps)
 	}
 }
 

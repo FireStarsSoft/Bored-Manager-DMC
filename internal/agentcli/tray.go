@@ -7,12 +7,16 @@ import (
 	"github.com/FireStarsSoft/DevMachinesController/internal/tray"
 )
 
-// iconOptions are what the icon works with. The page that connects a computer is not there yet: without it the menu says what to type.
+// iconOptions are what the icon works with.
 func (p *program) iconOptions() (tray.Options, error) {
-	files, _, err := places()
+	files, home, err := places()
 	jobTimes := func() (suspend, end time.Duration, err error) {
 		t, _, err := conf.LoadJobTimes(files.Config)
 		return t.Suspend, t.End, err
 	}
-	return tray.Options{Files: files, Self: p.Self, JobTimes: jobTimes, Say: p.logger()}, err
+	o := tray.Options{Files: files, Self: p.Self, JobTimes: jobTimes, Say: p.logger()}
+	if err == nil && p.Browser != nil && len(p.Self) > 0 {
+		o.Page = p.page(files, home).Show
+	}
+	return o, err
 }

@@ -1,0 +1,29 @@
+:root { color-scheme: light }
+body { margin: 0; padding: 16px 8px; background: #EDF1F4; color: #15212B; font: 14px/20px Barlow, 'Segoe UI', 'Noto Sans', sans-serif }
+main { box-sizing: border-box; max-width: 420px; margin: 0 auto; padding: 14px; border-radius: 8px; background: #FFFFFF; border: 1px solid #C9D1D8; box-shadow: 0 8px 20px rgba(21, 33, 43, .18); overflow-wrap: anywhere }
+h1 { margin: 0 0 14px; font-size: 16px; font-weight: 600 }
+p { margin: 4px 0 0; color: #50606D; font-size: 13px; line-height: 18px }
+code { font: 13px 'JetBrains Mono', Consolas, monospace }
+label { display: block; margin: 14px 0 4px; font-weight: 600 }
+form > label:first-of-type { margin-top: 0 }
+#now { margin: 0 0 14px }
+textarea, input { box-sizing: border-box; display: block; width: 100%; margin: 0; padding: 7px 9px; border: 1px solid #8794A0; border-radius: 5px; background: #FFFFFF; color: #15212B; font: 13px/18px 'JetBrains Mono', Consolas, monospace; resize: none }
+input[type=hidden] { display: none }
+::placeholder { color: #66737E; opacity: 1 }
+:focus-visible { outline: 2px solid #1E6DB3; outline-offset: 2px }
+ul { list-style: none; margin: 14px 0 0; padding: 0 }
+li { display: grid; grid-template-columns: 16px 96px minmax(0, 1fr); gap: 8px; align-items: start; padding: 3px 0 }
+li svg { display: block; margin-top: 2px }
+li b { font-weight: 600 }
+li span { color: #50606D }
+.ok { stroke: #1B7F5F } .fail { stroke: #B3262B } .none { stroke: #7A8792 }
+#out > * { margin-top: 10px }
+#out > .set { margin: 14px 0 0; color: #15212B; font-size: 14px; line-height: 20px }
+#out > .set + p { margin-top: 4px }
+#out > .done { color: #15212B; font-size: 14px; line-height: 20px }
+.advice { padding: 9px 11px; border-radius: 5px; background: #FBECEC; color: #5C1A1D }
+.buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px }
+button { max-width: 100%; font: 600 14px/20px Barlow, 'Segoe UI', 'Noto Sans', sans-serif; padding: 7px 14px; border-radius: 5px; border: 1px solid #8794A0; background: #FFFFFF; color: #15212B; overflow-wrap: anywhere }
+button.main { background: #1E6DB3; border-color: #1E6DB3; color: #FFFFFF }
+button:disabled, button[aria-disabled=true] { background: #EDF1F4; border-color: #D5DCE2; color: #66737E }
+@media (max-width: 300px) { li { grid-template-columns: 16px minmax(0, 1fr) } li span { grid-column: 2 } }

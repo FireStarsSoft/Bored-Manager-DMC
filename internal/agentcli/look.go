@@ -67,11 +67,18 @@ func (p *program) steps(steps []host.Step) {
 
 // hint says what to look at when nothing answers at a port.
 func (p *program) hint(steps []host.Step, address string) {
+	if text := advice(steps, address); text != "" {
+		p.say("%s", text)
+	}
+}
+
+func advice(steps []host.Step, address string) string {
 	for _, s := range steps {
 		if s.Name == "Port" && s.State == host.StepFail {
-			p.say("Does dmc-door run on the controller, and does the firewall there let this network in on port %s?", address[strings.LastIndex(address, ":")+1:])
+			return fmt.Sprintf("Does dmc-door run on the controller, and does the firewall there let this network in on port %s?", address[strings.LastIndex(address, ":")+1:])
 		}
 	}
+	return ""
 }
 
 // status is dmc-agent status. It reads what the agent at work has written, and asks nobody.

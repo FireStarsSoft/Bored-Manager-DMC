@@ -48,6 +48,7 @@ type Seen struct {
 	Log      bool   // there is a log to open
 	Overview bool   // dmc is set up for this user
 	Page     bool   // this program has the page that connects a computer
+	PageGone bool   // it could not be opened just now, so the menu says what to type
 	Self     string // what to type for dmc-agent
 	Failed   string // what the last command has said, when it did not work
 }

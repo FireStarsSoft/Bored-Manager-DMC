@@ -26,6 +26,7 @@ var stands = map[string]func(args []string) int{
 	"stand-hello": standHello,
 	"stand-door":  standDoor,
 	"stand-agent": standAgent,
+	"stand-page":  standPage,
 
 	"stand-linger":   standLinger,
 	"stand-terminal": standTerminal,

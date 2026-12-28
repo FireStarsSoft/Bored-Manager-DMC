@@ -1,6 +1,7 @@
 package host
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,6 +26,17 @@ type Step struct {
 	Name  string `json:"name"`
 	State string `json:"state"`
 	Text  string `json:"text"`
+}
+
+// What the commands say, and the page that connects a computer does not: it has less room.
+const (
+	notUsedUp = "; checking does not use it up"
+	diskFree  = " GiB of disk free "
+)
+
+// Short is the text for that page.
+func (s Step) Short() string {
+	return strings.Replace(strings.TrimSuffix(s.Text, notUsedUp), diskFree, " GiB free ", 1)
 }
 
 // The states of a step.
@@ -50,6 +63,7 @@ type Joining struct {
 	Code  pin.Join
 	Key   pin.Key // of this computer
 	Conf  *conf.OwnAgent
+	Typed string // what somebody types here for dmc-agent; empty: its name
 }
 
 func (j Joining) way() far.Way {
@@ -105,7 +119,7 @@ func (j Joining) Check(ctx context.Context) (steps []Step, machine string) {
 			machine = a.Machine
 			who = Step{"Identity", StepOK, "the controller of this code, door " + a.Version}
 			runs = controller(a, time.Now())
-			code = Step{"Invite code", StepOK, fmt.Sprintf("for %s, %s left; checking does not use it up", a.Machine, view.Ago(time.Duration(a.LeftS)*time.Second))}
+			code = Step{"Invite code", StepOK, fmt.Sprintf("for %s, %s left"+notUsedUp, a.Machine, view.Ago(time.Duration(a.LeftS)*time.Second))}
 		case errors.As(err, &t) && t.Stage == far.AtAnswer: // the door has proven who it is, and says no
 			who = Step{"Identity", StepOK, "the controller of this code"}
 			code = Step{"Invite code", StepFail, err.Error()}
@@ -165,8 +179,9 @@ const lookPause = 4 * time.Second
 
 // computer looks whether an agent can work here, and measures.
 func (j Joining) computer(ctx context.Context) []Step {
-	jobs := Step{"Jobs", StepNone, "none, only measured"}
-	fail := func(err error) []Step { return []Step{{"This computer", StepFail, err.Error()}, jobs} }
+	jobs := make(chan Step, 1)
+	go func() { jobs <- j.jobs(ctx) }()
+	fail := func(err error) []Step { return []Step{{"This computer", StepFail, err.Error()}, <-jobs} }
 	if err := j.place(); err != nil {
 		return fail(err)
 	}
@@ -196,7 +211,20 @@ func (j Joining) computer(ctx context.Context) []Step {
 			text += ". Docker answers"
 		}
 	}
-	return []Step{{"This computer", StepOK, text}, jobs}
+	return []Step{{"This computer", StepOK, text}, <-jobs}
+}
+
+// jobs looks at the ssh server for jobs. One that is silent keeps no computer from joining: it is measured all the same.
+func (j Joining) jobs(ctx context.Context) Step {
+	port := sshPort(j.Conf)
+	if port == 0 {
+		return Step{"Jobs", StepNone, "none, only measured"}
+	}
+	at := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	if err := greets(ctx, port); err != nil {
+		return Step{"Jobs", StepNone, "none now: the SSH server on " + at + " does not answer: " + err.Error()}
+	}
+	return Step{"Jobs", StepOK, "SSH server answers on " + at}
 }
 
 // room says how much is free on each drive for jobs, and which of them are not there. listed: agent.toml names them.
@@ -212,7 +240,7 @@ func room(seen []read.Seen, home string, listed bool) (free, gone string) {
 		if d.Gone != "" {
 			gone += fmt.Sprintf(". The drive %s is not there: %s", d.Name, strings.TrimSuffix(d.Gone, "."))
 		} else if len(parts) == 0 {
-			parts = append(parts, fmt.Sprintf("%.0f GiB of disk free %s", gib(d.Free), where))
+			parts = append(parts, fmt.Sprintf("%.0f"+diskFree+"%s", gib(d.Free), where))
 		} else {
 			parts = append(parts, fmt.Sprintf("%.0f GiB %s", gib(d.Free), where))
 		}
@@ -248,7 +276,7 @@ func (j Joining) Connect(ctx context.Context) (machine string, since time.Time, 
 		switch {
 		case errors.Is(err, ErrNotRunning):
 			if why == "" { // it did not run before either
-				return machine, since, fmt.Errorf("%w as %s, but its agent does not run. Start it: dmc-agent run", ErrNotYet, machine)
+				return machine, since, fmt.Errorf("%w as %s, but its agent does not run. Start it: %s run", ErrNotYet, machine, cmp.Or(j.Typed, "dmc-agent"))
 			}
 		case err != nil: // Windows: it is written just now
 		case s.State == Up && s.Machine == machine && (!s.Since.Before(began) || same && s.At.After(began)):
@@ -263,7 +291,7 @@ func (j Joining) Connect(ctx context.Context) (machine string, since time.Time, 
 		case <-ctx.Done():
 		}
 	}
-	return machine, since, fmt.Errorf("%w as %s, but is not connected yet: %s. The agent goes on trying: see dmc-agent status", ErrNotYet, machine, why)
+	return machine, since, fmt.Errorf("%w as %s, but is not connected yet: %s. The agent goes on trying: see %s status", ErrNotYet, machine, why, cmp.Or(j.Typed, "dmc-agent"))
 }
 
 // join uses the code up and writes agent.toml. The lock and the file come first: a code that is used up has to be written down. Conf is from

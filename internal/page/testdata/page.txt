@@ -1,0 +1,33 @@
+== paste the code
+Connect This Computer
+Invite Code
+[dmc-join-1.\u2026]
+On your PC, type dmc agent add win-2. Paste its code, or the whole line. It works once, for 15 minutes.
+Controller Address
+[name or address:port]
+The code fills it in. An address alone is enough to check the port.
+Check
+Connect
+
+== check, then connect
+Good | Address | 192.0.2.10
+Good | Port | 7443 answers in 2 ms
+Good | Identity | The controller of this code, door 0.3.0
+Good | Controller | Runs
+Good | Invite Code | For win-2, 11 min left
+Good | This Computer | 16 threads, 64 GiB of RAM, 96 GiB free on C:
+None | Jobs | None, only measured
+This computer will be measured. For jobs, type dmc agent add win-2 on your PC and paste its line into a terminal here.
+Connect as win-2
+
+== when the port is closed
+Good | Address | 192.0.2.10
+Failed | Port | 7443 gave no answer in 5 s
+Not checked | Identity | Not checked
+Not checked | Controller | Not checked
+Not checked | Invite Code | Not checked
+Good | This Computer | 16 threads, 64 GiB of RAM, 208 GiB free on D:
+Good | Jobs | SSH server answers on 127.0.0.1:7422
+Drives for jobs: D (NVMe), E (HDD)
+To change them, type in a terminal here: D:\apps\dmc-agent.exe drive
+Does dmc-door run on the controller, and does the firewall there let this network in on port 7443?

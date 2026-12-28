@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connect This Computer</title>
+<style>{style}</style>
+</head>
+<body>
+<main data-life="{life}">
+<h1>Connect This Computer</h1>
+<noscript><p class="advice">This page needs JavaScript. Without it, type <code>{command}</code> in a terminal here.</p></noscript>
+<form id="form" method="post" autocomplete="off">
+<input type="hidden" id="secret" value="{secret}">
+{now}<label for="code">Invite Code</label>
+<textarea id="code" rows="2" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="dmc-join-1.&hellip;" aria-describedby="code-hint"></textarea>
+<p id="code-hint">On your PC, type <code>dmc agent add {machine}</code>. Paste its code, or the whole line. It works once, for 15 minutes.</p>
+<label for="address">Controller Address</label>
+<input id="address" value="{address}" placeholder="name or address:port" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="address-hint">
+<p id="address-hint">The code fills it in. An address alone is enough to check the port.</p>
+</form>
+<div id="out" role="status" aria-live="polite"></div>
+<div id="buttons" class="buttons"><button type="submit" form="form" id="check" class="main">Check</button><button type="button" id="connect" disabled>Connect</button></div>
+</main>
+<script>{script}</script>
+</body>
+</html>

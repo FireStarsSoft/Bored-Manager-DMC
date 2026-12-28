@@ -3,6 +3,7 @@ package agentcli
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -20,7 +21,9 @@ import (
 // connect is dmc-agent connect: it takes a code, checks, asks, and joins. The code comes over stdin: the words of a program can be seen by
 // others.
 func connect(p *program, args []string) int {
-	if _, ok := p.words(flag.NewFlagSet("connect", flag.ContinueOnError), args, 0); !ok {
+	f := flag.NewFlagSet("connect", flag.ContinueOnError)
+	page := f.Bool(pageFlag, false, "")
+	if _, ok := p.words(f, args, 0); !ok {
 		return codeWrong
 	}
 	files, home, err := places()
@@ -42,7 +45,7 @@ func connect(p *program, args []string) int {
 		return p.fail(codeWrong, "%v", err)
 	}
 	if own.HasJoined() && own.Joined == code.Secret.Hash() {
-		p.say("This computer has joined with this code already, as %s. See dmc-agent status.", own.Machine)
+		p.say(joinedAlready, own.Machine, p.typed(home))
 		return codeOK
 	}
 	key, err := pin.OpenKey(files.Key)
@@ -51,10 +54,14 @@ func connect(p *program, args []string) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	j := host.Joining{Files: files, Home: home, Place: p.Place, Times: p.Times, Code: code, Key: key, Conf: own}
+	j := host.Joining{Files: files, Home: home, Place: p.Place, Times: p.Times, Code: code, Key: key, Conf: own, Typed: p.typed(home)}
 	p.say("Checking %s", code.Address)
 	steps, machine := j.Check(ctx)
-	p.steps(steps)
+	if *page {
+		json.NewEncoder(p.out).Encode(looked{steps, machine})
+	} else {
+		p.steps(steps)
+	}
 	if machine == "" {
 		p.hint(steps, code.Address)
 		return p.fail(codeAway, "this computer cannot connect like this. Nothing was changed")
@@ -62,7 +69,9 @@ func connect(p *program, args []string) int {
 	if own.HasJoined() {
 		p.say("Until now this computer is %s at %s. The new connection takes the place of that one.", own.Machine, own.Address)
 	}
-	fmt.Fprintf(p.out, "Connect this computer as %s? [y/N] ", view.Clean(machine, 200))
+	if !*page {
+		fmt.Fprintf(p.out, "Connect this computer as %s? [y/N] ", view.Clean(machine, 200))
+	}
 	if answer := p.answer(ctx, in); answer != "y" && answer != "yes" {
 		p.say("Nothing was changed, and the code is still good.")
 		return codeNo
