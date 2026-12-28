@@ -8,6 +8,7 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -76,12 +77,25 @@ func local(ctx context.Context, g wire.Gate) (io.ReadWriteCloser, error) {
 	return conn, nil
 }
 
-// sshArgs returns the arguments of ssh. It never asks for a password, gives up after 10 seconds without a network, and ends when
+// sshOptions are those of every ssh that dmc starts. It never asks for a password, gives up after 10 seconds without a network, and ends when
 // nothing has come back for 45.
 //
 // The key decides the role, so this connection must not travel over one that was opened with another key: the sharing of connections
 // is off, whatever the configuration of the user says. Off too is what would give the controller a way back to this machine, or
 // fail because a port is taken by the connection before.
+var sshOptions = []string{
+	"-T",
+	"-o", "BatchMode=yes",
+	"-o", "ConnectTimeout=10",
+	"-o", "ServerAliveInterval=15",
+	"-o", "ServerAliveCountMax=3",
+	"-o", "ControlMaster=no",
+	"-o", "ControlPath=none",
+	"-o", "ClearAllForwardings=yes",
+	"-o", "ForwardAgent=no",
+	"-o", "ForwardX11=no",
+}
+
 func sshArgs(l conf.Link, g wire.Gate) ([]string, error) {
 	words := []string{"gateway"}
 	if g.Role == wire.Agent {
@@ -101,19 +115,7 @@ func sshFor(l conf.Link, words ...string) ([]string, error) {
 	case l.Program == "":
 		return nil, errors.New("set program in client.toml: the full path of dmc on the controller")
 	}
-	return append([]string{
-		"-T",
-		"-o", "BatchMode=yes",
-		"-o", "ConnectTimeout=10",
-		"-o", "ServerAliveInterval=15",
-		"-o", "ServerAliveCountMax=3",
-		"-o", "ControlMaster=no",
-		"-o", "ControlPath=none",
-		"-o", "ClearAllForwardings=yes",
-		"-o", "ForwardAgent=no",
-		"-o", "ForwardX11=no",
-		l.Controller, l.Program,
-	}, words...), nil
+	return append(append(slices.Clone(sshOptions), l.Controller, l.Program), words...), nil
 }
 
 // process is a program whose stdin and stdout are the connection.
@@ -151,7 +153,8 @@ func start(name string, args []string) (*process, error) {
 type exited struct {
 	name string
 	code int
-	said string
+	said string // the last line
+	all  string
 }
 
 func (e *exited) Error() string {
@@ -168,6 +171,18 @@ func (e *exited) ExitCode() int { return e.code }
 // CloseWrite closes stdin. What the program still says can be read.
 func (p *process) CloseWrite() error { return p.stdin.Close() }
 
+// Said is all that the program behind a connection has said about its end, when err is that of its Close. For another error it is that one.
+func Said(err error) string {
+	var e *exited
+	switch {
+	case err == nil:
+		return ""
+	case errors.As(err, &e) && e.all != "":
+		return e.all
+	}
+	return err.Error()
+}
+
 // Close closes stdin and waits until the program has ended. It returns an *exited when that was with a code other than 0. A program
 // that had to be killed, or was killed by somebody, has none. Everybody may call it, also at once, and gets the same: of two calls of
 // Wait one could wait for ever.
@@ -182,7 +197,7 @@ func (p *process) end() error {
 	p.cmd.Wait() // it also closes stdout, which frees a Read
 	if code := p.cmd.ProcessState.ExitCode(); kill.Stop() && code > 0 {
 		name := strings.TrimSuffix(filepath.Base(p.cmd.Path), ".exe")
-		return &exited{name, code, p.said.last()}
+		return &exited{name, code, p.said.last(), string(bytes.TrimSpace(p.said.b))}
 	}
 	return nil
 }

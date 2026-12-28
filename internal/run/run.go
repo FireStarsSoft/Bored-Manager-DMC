@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/link"
+	"github.com/FireStarsSoft/DevMachinesController/internal/program"
 	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
 )
 
@@ -23,14 +24,7 @@ type Child interface {
 }
 
 // Unable says why a command cannot be started.
-type Unable struct {
-	Code int // 126: it is there but cannot run; 127: it is not there
-	Err  error
-}
-
-func (u *Unable) Error() string { return u.Err.Error() }
-
-func (u *Unable) Unwrap() error { return u.Err }
+type Unable = program.Unable
 
 // Options are what one command works with.
 type Options struct {

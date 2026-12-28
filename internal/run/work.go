@@ -14,10 +14,14 @@ import (
 func (r *runner) work() result {
 	r.quiet = true
 	r.ended = nil
+	there, far := r.o.Child.(*There)
+	if far {
+		there.seat, there.step, there.say = *r.seat, r.step, r.note
+	}
 	if err := r.o.Child.Start(r.env()); err != nil {
 		r.note(err.Error())
 		state := r.report(nil)
-		return result{state: state, code: 2, exit: cannotStart(err)}
+		return result{state: state, code: codeOf(err), exit: cannotStart(err)}
 	}
 	r.exit = make(chan int64, 1)
 	go func() { r.exit <- r.o.Child.Wait() }()
@@ -48,6 +52,9 @@ func (r *runner) work() result {
 				r.say(wire.KindHold, r.held(), r.beat())
 			}
 		case exited:
+			if far {
+				return r.afar(there, gone)
+			}
 			state := gone
 			if state == "" {
 				state = r.report(&e.exit)

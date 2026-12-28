@@ -1,0 +1,89 @@
+package cli
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+
+	"github.com/FireStarsSoft/DevMachinesController/internal/link"
+	"github.com/FireStarsSoft/DevMachinesController/internal/run"
+	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+)
+
+// thereUntil finds out, before anything is queued, whether the command can run on the machine of its runner. It gives t the way there.
+func thereUntil(stop <-chan os.Signal, d *desk, r request, t *run.There) (err error) {
+	if !untilStopped(stop, d, func() { err = aim(d, r, t) }) {
+		return &failure{codeAway, errors.New("stopped before the controller had said what the machine of the runner can do")}
+	}
+	return err
+}
+
+func aim(d *desk, r request, t *run.There) error {
+	a, err := d.look(wire.Read{What: "machines"})
+	if err != nil {
+		return err
+	}
+	t.Way = func(s wire.Seat) (link.Dialer, error) { return wayTo(a, s.Runner) }
+	runner := r.Runner
+	switch id := cmp.Or(r.ticket, r.lease); {
+	case id != "":
+		b, err := d.look(wire.Read{What: "job", ID: id})
+		if err != nil {
+			return err
+		}
+		if b.Job == nil {
+			return &failure{codeAway, fmt.Errorf("the controller says nothing about %s", id)}
+		}
+		if runner = b.Job.Only; r.lease != "" {
+			runner = cmp.Or(b.Job.Runner, runner)
+		}
+		if runner == "" {
+			return &failure{codeWrong, fmt.Errorf("--there needs a runner, and %s was queued without --runner. Queue it again with one", id)}
+		}
+	case runner == "":
+		if runner = os.Getenv("DMC_RUNNER"); runner == "" {
+			return nil // a step in a seat: the controller says where that is
+		}
+	}
+	if !slices.ContainsFunc(a.Runners, func(x view.Runner) bool { return x.Name == runner }) {
+		return nil // the controller refuses it, and names those that there are
+	}
+	_, err = wayTo(a, runner)
+	return err
+}
+
+// wayTo is the way to dmc-agent on the computer of a runner. Of a runner in WSL that is the Windows around it.
+func wayTo(a *view.Answer, runner string) (link.Dialer, error) {
+	i := slices.IndexFunc(a.Runners, func(r view.Runner) bool { return r.Name == runner })
+	if i < 0 {
+		return nil, &failure{codeNever, fmt.Errorf("--there: nothing is known of the runner %s", runner)}
+	}
+	r := a.Runners[i]
+	at := func(name string) *view.Machine {
+		if k := slices.IndexFunc(a.Machines, func(m view.Machine) bool { return m.Name == name }); k >= 0 {
+			return &a.Machines[k]
+		}
+		return nil
+	}
+	m := at(r.Machine)
+	for range a.Machines {
+		if m == nil || m.Parent == "" {
+			break
+		}
+		m = at(m.Parent)
+	}
+	switch {
+	case m == nil:
+		return nil, &failure{codeNever, fmt.Errorf("--there: nothing is known of the machine of %s", runner)}
+	case len(m.Drives) == 0 && !m.Lost && m.Refused == "" && !m.Read.IsZero() && !(m.Closed != nil && m.Closed.Kind == "trouble"):
+		// Only dmc-agent lists drives. Of a machine that is away or in trouble nobody knows, and then the seat waits for it.
+		return nil, &failure{codeNever, fmt.Errorf("--there needs dmc-agent on %s, and there is none. Leave --there out: then the command runs here, and has to go to $DMC_MACHINE by itself", m.Name)}
+	case r.SSH == "" || r.SSH == "local":
+		return nil, &failure{codeNever, fmt.Errorf("--there: the runner %s has no ssh in the configuration of the controller, so there is no way to it", runner)}
+	}
+	dial := link.There(r.SSH, m.Kind == view.KindWindows)
+	return dial, nil
+}

@@ -31,6 +31,9 @@ import (
 //	speed_gb_per_day = 10                # kept for a later version
 //	ssh_port         = 7422              # of the ssh server for jobs, on this computer only. Without it, it is only measured
 //
+//	job_suspend_after = "30m"    # a job that nobody is connected to is suspended after this; "never"
+//	job_end_after     = "24h"    # and ended when it was suspended for so long; "never"
+//
 //	[[drive]]                 # a drive for jobs, the preferred one first; without any it is the one with the home folder
 //	name   = "d"
 //	folder = 'D:\dmc-jobs'
@@ -47,7 +50,11 @@ type OwnAgent struct {
 	Distro  string            `toml:"distro,omitempty"` // as it stands there; see Reads
 	Speed   *int64            `toml:"speed_gb_per_day,omitempty"`
 	SSHPort *int64            `toml:"ssh_port,omitempty"`
-	Drives  []Drive           `toml:"drive,omitempty"` // as they stand there; see Reads. nil: no entry. Empty: there are some, and none can be used
+	// See [LoadJobTimes], which is what counts for a job. Here they are only kept and looked at.
+	SuspendAfter string `toml:"job_suspend_after,omitempty"`
+	EndAfter     string `toml:"job_end_after,omitempty"`
+
+	Drives []Drive `toml:"drive,omitempty"` // as they stand there; see Reads. nil: no entry. Empty: there are some, and none can be used
 
 	Skipped []string `toml:"-"` // what was not used, only from [WatchOwnAgent]: the names of keys, one with a wrong value with what is wrong
 }
@@ -131,7 +138,7 @@ func loadOwnAgent(path string, strict bool) (*OwnAgent, error) {
 	if err != nil {
 		return nil, err
 	}
-	known := []string{"machine", "address", "door", "joined", "distro", "speed_gb_per_day", "ssh_port", "drive"}
+	known := []string{"machine", "address", "door", "joined", "distro", "speed_gb_per_day", "ssh_port", keySuspend, keyEnd, "drive"}
 	a := &OwnAgent{}
 	if strict {
 		t.only(known...)
@@ -167,6 +174,11 @@ func loadOwnAgent(path string, strict bool) (*OwnAgent, error) {
 		func(rest table) { a.Distro = rest.text("distro") },
 		func(rest table) { a.Speed = rest.whole("speed_gb_per_day", 0, 1e6) },
 		func(rest table) { a.SSHPort = rest.whole("ssh_port", 1, 65535) },
+		func(rest table) {
+			a.SuspendAfter = rest.text(keySuspend)
+			rest.jobTime(keySuspend, new(time.Duration))
+		},
+		func(rest table) { a.EndAfter = rest.text(keyEnd); rest.jobTime(keyEnd, new(time.Duration)) },
 	} {
 		rest := t
 		if !strict {

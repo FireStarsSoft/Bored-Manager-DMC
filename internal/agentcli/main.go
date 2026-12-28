@@ -73,6 +73,12 @@ var commands = []command{
 // work is run without its guard. The guard starts it, and nobody types it.
 const work = "work"
 
+// These two are for dmc run --there: it starts the first over ssh, and that one the second. Nobody types them.
+const (
+	job    = "job"
+	holder = "hold"
+)
+
 const teach = `dmc-agent measures this computer for a controller of dmc, which shares a few
 machines between heavy jobs. It connects by itself and opens no port here.
 
@@ -100,6 +106,10 @@ func Main(s Setup, args []string, stdin io.Reader, stdout, stderr io.Writer) int
 		return codeOK
 	case work:
 		return serve(p)
+	case job:
+		return carry(p)
+	case holder:
+		return keep(p, args[1:])
 	}
 	names := []string{"help", "version"}
 	for _, c := range commands {

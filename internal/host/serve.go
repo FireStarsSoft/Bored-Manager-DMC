@@ -357,7 +357,7 @@ const mostText = 500
 // tell writes the status when something in it is new or the time has come.
 func (s *server) tell(ctx context.Context) {
 	now := time.Now()
-	n := Status{Format: StatusFormat, Version: Version, Machine: s.conf.Machine, Address: s.conf.Address, State: New, Jobs: []Job{}, Skipped: s.conf.Skipped, Wrong: s.wrong}
+	n := Status{Format: StatusFormat, Version: Version, PID: os.Getpid(), Machine: s.conf.Machine, Address: s.conf.Address, State: New, Jobs: []Job{}, Skipped: s.conf.Skipped, Wrong: s.wrong}
 	var rep *wire.Report
 	conn, used := time.Time{}, time.Time{}
 	if s.conf.HasJoined() {

@@ -32,6 +32,7 @@ const (
 	refused   = "refused"   // not started; with an ID its ticket or seat may still be there, as with code 3 or 5
 	cancelled = "cancelled" // not started, and the ticket is gone
 	expired   = "expired"   // likewise
+	working   = "running"   // the work goes on without dmc run, and keeps the seat; only with --there
 )
 
 // result is how a command ended.
@@ -40,6 +41,11 @@ type result struct {
 	state   string
 	exit    int64 // of the work; not started: 126 or 127 when that was the fault of the command itself, otherwise 0
 	code    int   // of dmc
+
+	// Only of work on the machine of the seat.
+	none  bool // it was started, and nobody knows its exit code
+	leave int  // not 0: the exit code of dmc run, whatever that of the work is
+	asked bool // somebody wanted its end
 }
 
 // Refuse is for dmc run when it ends before Run: a wrong flag, or an error of NewChild. It prints the reason and the last line, and
@@ -47,16 +53,20 @@ type result struct {
 // line; any other one is a wrong request.
 func Refuse(out, errs io.Writer, err error) int {
 	note(errs, err.Error())
-	code := 2
-	var known interface{ ExitCode() int }
-	if errors.As(err, &known) {
-		code = known.ExitCode()
-	}
-	fmt.Fprintf(out, "DMC_RESULT id=none started=no state=refused exit=none code=%d\n", code)
+	fmt.Fprintf(out, "DMC_RESULT id=none started=no state=refused exit=none code=%d\n", codeOf(err))
 	if code := cannotStart(err); code != 0 {
 		return int(code)
 	}
 	return notStarted
+}
+
+// codeOf is the code of dmc for an error before the work.
+func codeOf(err error) int {
+	var known interface{ ExitCode() int }
+	if errors.As(err, &known) {
+		return known.ExitCode()
+	}
+	return 2
 }
 
 // cannotStart gives 126 or 127 when err is about the command itself.
@@ -77,12 +87,15 @@ func (r *runner) finish(o result) int {
 	case !o.started:
 	case r.job != nil && r.job.OOM > 0:
 		r.note(fmt.Sprintf("%s: %d times something in its containers was killed because the memory was used up; it had %s", r.id, r.job.OOM, mem(r.given().Mem)))
-	case o.exit == 137: // 128 and SIGKILL, also from docker run. An agent sees the reason later than this, or never
+	case o.exit == 137 && !o.asked: // 128 and SIGKILL, also from docker run. An agent sees the reason later than this, or never
 		r.note(fmt.Sprintf("%s: exit code 137 means that something killed the work, often for lack of memory. dmc job %s shows that when it was seen", r.id, r.id))
 	}
 	id, started, exit := cmp.Or(word(r.id), "none"), "no", "none"
 	if o.started {
-		started, exit = "yes", strconv.FormatInt(o.exit, 10)
+		started = "yes"
+		if !o.none {
+			exit = strconv.FormatInt(o.exit, 10)
+		}
 	}
 	line := fmt.Sprintf("DMC_RESULT id=%s started=%s state=%s exit=%s code=%d", id, started, o.state, exit, o.code)
 	if r.job != nil && r.job.Asked != (view.Amount{}) {
@@ -97,6 +110,8 @@ func (r *runner) finish(o result) int {
 	r.errs.flush() // where both go to one place, this line is the last one
 	fmt.Fprintln(r.o.Out, line)
 	switch {
+	case o.leave != 0:
+		return o.leave
 	case o.started, o.exit != 0:
 		return int(o.exit)
 	}

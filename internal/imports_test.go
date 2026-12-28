@@ -30,9 +30,11 @@ var may = map[string][]string{
 	"internal/host":       {"internal/agent", "internal/far", "internal/pin", "internal/read", "internal/wire", "internal/view", "internal/link", "internal/conf", "golang.org/x/sys"},
 	"internal/board":      {"internal/sched", "internal/view", "internal/wire", "internal/conf", "internal/store"},
 	"internal/controller": {"internal/board", "internal/sched", "internal/view", "internal/wire", "internal/conf", "internal/store"},
-	"internal/run":        {"internal/wire", "internal/view", "internal/link", "golang.org/x/sys"},
+	"internal/program":    {"golang.org/x/sys"},
+	"internal/hold":       {"internal/conf", "internal/program", "golang.org/x/sys"},
+	"internal/run":        {"internal/wire", "internal/view", "internal/link", "internal/program", "internal/hold", "golang.org/x/sys"},
 	"internal/tui":        {"internal/view", "golang.org/x/sys"},
-	"internal/agentcli":   {"internal/host", "internal/read", "internal/far", "internal/pin", "internal/conf", "internal/view", "internal/wire", "golang.org/x/sys"},
+	"internal/agentcli":   {"internal/hold", "internal/host", "internal/read", "internal/far", "internal/pin", "internal/conf", "internal/view", "internal/wire", "golang.org/x/sys"},
 	"cmd/dmc":             {"internal/cli"},
 	"cmd/dmc-agent":       {"internal/agentcli"},
 }

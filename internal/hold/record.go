@@ -1,0 +1,265 @@
+package hold
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+)
+
+// record is job.json, one for each command, in a folder of its own with the output. The holder writes it, and an agent may read it. It has
+// neither the arguments nor the environment: there can be secrets in them.
+type record struct {
+	Hold int `json:"hold"` // Language
+	Name
+	Machine string    `json:"machine"` // of the seat
+	Key     string    `json:"key"`
+	Made    time.Time `json:"made"`
+	State   string    `json:"state"` // see below
+	Since   time.Time `json:"since"` // of that
+	End     *State    `json:"end,omitempty"`
+}
+
+// The states of a record, besides the words of State.What. All of them have the key, and they only follow each other downwards. Who
+// changes one has the lock, and makes the folder in one step before there is anything to lock.
+//
+//	                     lock held: a holder lives             lock free: it is dead, or not there yet
+//	(no record)          -                                     nothing was started. A request to run claims the name
+//	claimed              waits; the first request starts it    nothing was started. A request to run starts a holder
+//	running, suspended   the command runs                      lost. It may have run, so nothing starts it again
+//	ended                its output waits, or is being sent    likewise, and dmc-agent job sends it
+//	taken                is about to go                        nothing is left but this file
+//
+// A command is started in one place only: by a holder with the lock that has read claimed, and has written running before. So a request
+// that comes late or twice finds one of the lower lines, and starts nothing. To say for certain that a command never ran and never will,
+// taken is written first; then a holder or a request that is still on its way finds that. The program can die behind each step: what
+// stands there then is a line with a free lock.
+//
+// What may have run is forgotten only by Sweep, after Times.Keep. A Call that has been away for so long does not ask to run any more.
+const (
+	claimed  = "claimed"
+	wasTaken = "taken" // the end was heard, or it was given up before it was started; see record.End
+)
+
+// The files in the folder of a record.
+const (
+	fileJob    = "job.json"
+	fileLock   = "lock" // held by the holder, for as long as it lives
+	fileOut    = "out"
+	fileErr    = "err"
+	fileSocket = "s"
+	fileOld    = "old" // empty: Sweep has seen that it is time for this record to go
+)
+
+func readRecord(dir string) (r record, err error) {
+	b, err := os.ReadFile(filepath.Join(dir, fileJob))
+	if err == nil {
+		err = json.Unmarshal(b, &r)
+	}
+	if err == nil && r.Hold != Language {
+		err = fmt.Errorf("%w that speaks version %d, and this one speaks version %d", errLanguage, r.Hold, Language)
+	}
+	return r, err
+}
+
+var errLanguage = errors.New("it was written by a dmc-agent")
+
+// write replaces the file. It is on the disk when this returns.
+func (r record) write(dir string) error {
+	b, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(dir, fileJob)
+	half := path + ".tmp"
+	f, err := os.OpenFile(half, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(append(b, '\n'))
+	if err == nil {
+		err = f.Sync()
+	}
+	if err = errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	for range 50 { // Windows does not replace a file that somebody reads, as an agent does for a moment
+		if err = os.Rename(half, path); err == nil || runtime.GOOS != "windows" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err != nil {
+		return err
+	}
+	return syncFolder(dir)
+}
+
+// claim makes the folder of a new command, whole or not at all. The error is fs.ErrExist when there is one with this name.
+func (o Options) claim(q Request) error {
+	for _, dir := range []string{o.root(), o.records()} {
+		if err := private(dir); err != nil {
+			return err
+		}
+	}
+	half := filepath.Join(o.records(), ".new-"+rand.Text())
+	if err := private(half); err != nil {
+		return err
+	}
+	now := time.Now().UTC().Round(time.Second)
+	r := record{Hold: Language, Name: q.Name, Machine: q.Machine, Key: q.Key, Made: now, State: claimed, Since: now}
+	err := r.write(half)
+	if err == nil {
+		there := false
+		err = again(func() error { // the Sweep of another dmc-agent job can look into it just now
+			err := os.Rename(half, o.record(q.Name))
+			if err != nil {
+				_, gone := os.Stat(o.record(q.Name))
+				there = gone == nil
+			}
+			if there {
+				return nil
+			}
+			return err
+		})
+		if there {
+			err = fs.ErrExist
+		}
+	}
+	if err != nil {
+		os.RemoveAll(half)
+		return err
+	}
+	return syncFolder(o.records())
+}
+
+// retire keeps nothing of a command but its name, its key and its end. It is called with the lock.
+func (o Options) retire(dir string, r record) error {
+	r.State, r.Since = wasTaken, time.Now().UTC().Round(time.Second)
+	err := r.write(dir)
+	for _, name := range []string{fileOut, fileErr, fileSocket} {
+		again(func() error { return os.Remove(filepath.Join(dir, name)) }) // what stays goes with Sweep
+	}
+	if err != nil { // the output may have taken all the room
+		err = r.write(dir)
+	}
+	return err
+}
+
+// again tries for a second: Windows waits for the last one who reads there.
+func again(do func() error) error {
+	err := do()
+	for range 50 {
+		if err == nil || runtime.GOOS != "windows" || isGone(err) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+		err = do()
+	}
+	return err
+}
+
+// last is what the end of a command that was taken says to its own key.
+func (r record) last() State {
+	if r.End == nil || r.End.What == Ended {
+		return State{What: Lost, Why: "it has ended, and what it has printed was fetched before"}
+	}
+	return *r.End
+}
+
+// forget removes the folder of a record. It goes away in one step: a part of it would be a name that nobody can use.
+func (o Options) forget(dir string) error {
+	gone := filepath.Join(o.records(), ".gone-"+rand.Text())
+	if err := again(func() error { return os.Rename(dir, gone) }); err != nil {
+		return err
+	}
+	return os.RemoveAll(gone)
+}
+
+// halfDone is how old something half done has to be before it is taken for left behind.
+const halfDone = time.Hour
+
+// oldFor is how long a record has to be seen as too old. The clock of a computer can jump by years when it is set right, and then the
+// output of a moment ago seems to be as old.
+const oldFor = 24 * time.Hour
+
+// Sweep removes what nobody has come for in time: the output of a command that has ended or is lost for as long as Times.Keep says. The
+// record of one that was taken stays as long, for a request that is late.
+func Sweep(o Options) {
+	list, err := os.ReadDir(o.records())
+	if err != nil {
+		return
+	}
+	for _, e := range list {
+		dir := filepath.Join(o.records(), e.Name())
+		if strings.HasPrefix(e.Name(), ".") {
+			if time.Since(newest(dir)) > halfDone {
+				os.RemoveAll(dir)
+			}
+			continue
+		}
+		r, err := readRecord(dir)
+		at, most := newest(dir), o.Times.Keep
+		switch {
+		case err != nil: // of another version, or broken: its files say how old it is
+		case r.State == Ended && r.Since.After(at):
+			at = r.Since
+		case r.State == claimed:
+			most = min(most, halfDone)
+		}
+		mark := filepath.Join(dir, fileOld)
+		if time.Since(at) <= most {
+			os.Remove(mark)
+			continue
+		}
+		if i, err := os.Stat(mark); err != nil || time.Since(i.ModTime()) < 0 {
+			os.Remove(mark)
+			os.WriteFile(mark, nil, 0o600)
+			continue
+		} else if time.Since(i.ModTime()) < oldFor {
+			continue
+		}
+		if free, err := lock(dir); err == nil { // else its holder lives
+			ok := true
+			if r, err := readRecord(dir); err == nil && r.State == claimed { // Windows removes nothing that is locked, and behind free a holder can come
+				r.End = &State{What: Refused, Never: true, Code: 69, Why: "nobody came to start it"}
+				ok = o.retire(dir, r) == nil
+			}
+			if free(); ok {
+				o.forget(dir)
+			}
+		}
+	}
+}
+
+// newest is when something in a folder has changed last, except the mark of Sweep.
+func newest(dir string) (at time.Time) {
+	list, _ := os.ReadDir(dir)
+	for _, e := range list {
+		if i, err := e.Info(); err == nil && e.Name() != fileOld && i.ModTime().After(at) {
+			at = i.ModTime()
+		}
+	}
+	if i, err := os.Stat(dir); err == nil && at.IsZero() { // also when what was in it has just got another name
+		at = i.ModTime()
+	}
+	return at
+}
+
+// errBusy is what lock says while a holder lives.
+var errBusy = errors.New("its holder is at work")
+
+// lockSoon is lock for one who knows that nobody has it for long.
+func lockSoon(dir string) (free func(), err error) {
+	free, err = lock(dir)
+	for end := time.Now().Add(2 * time.Second); errors.Is(err, errBusy) && time.Now().Before(end); free, err = lock(dir) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	return free, err
+}

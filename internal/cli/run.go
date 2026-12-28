@@ -25,6 +25,7 @@ type request struct {
 	wire.Submit
 	ticket, lease string
 	most          time.Duration // --wait; below 0: no end
+	there         bool
 }
 
 // submitNames are the flags about a new job, in the order in which people write them.
@@ -103,6 +104,8 @@ func runJob(c command, args []string, s streams) int {
 	f.StringVar(&r.ticket, "ticket", "", "go on with the job with this `id`, which waits or is parked, and run the command")
 	f.StringVar(&r.lease, "lease", "", "run the command as one more step in the seat with this `id`")
 
+	f.BoolVar(&r.there, "there", false, "run the command on the machine of the seat, over ssh; it goes on there when the line breaks. Needs --runner")
+
 	var work []string // everything behind the first --
 	behind := slices.Index(args, "--")
 	if behind >= 0 {
@@ -131,11 +134,21 @@ func runJob(c command, args []string, s streams) int {
 			return refuse(fmt.Errorf("run: %w", err))
 		}
 	}
-	child, err := run.NewChild(work)
+	if r.there && old == "" && r.Runner == "" && os.Getenv("DMC_JOB") == "" { // in a seat the runner is known
+		return refuse(errors.New("run: --there needs --runner: name the runner on the machine for which the command is written"))
+	}
+	child, err := newChild(r.there, work)
 	if err != nil {
 		return refuse(err)
 	}
 	return seat(s, r, child, refuse)
+}
+
+func newChild(there bool, work []string) (run.Child, error) {
+	if there {
+		return run.NewThere(work)
+	}
+	return run.NewChild(work)
 }
 
 func lease(c command, args []string, s streams) int {
@@ -181,6 +194,14 @@ func seat(s streams, r request, child run.Child, refuse func(error) int) int {
 			return refuse(err)
 		}
 	}
+	if t, ok := child.(*run.There); ok {
+		if err := thereUntil(stop, d, r, t); err != nil {
+			if passes(err) {
+				err = &failure{codeAway, err}
+			}
+			return refuse(err)
+		}
+	}
 	return run.Run(context.Background(), run.Options{Link: d.link(), Submit: r.Submit, Ticket: r.ticket, Lease: r.lease, Child: child, Most: r.most,
 		Stop: stop, Out: s.out, Err: s.errs})
 }
@@ -190,21 +211,26 @@ var signals = run.Signals
 
 // hereUntil is here, until a signal comes.
 func hereUntil(stop <-chan os.Signal, d *desk) (name string, err error) {
+	if !untilStopped(stop, d, func() { name, err = here(d, read.InWSL()) }) {
+		return "", &failure{codeAway, errors.New("stopped before the controller had said which runner is here")}
+	}
+	return name, err
+}
+
+// untilStopped lets f ask the controller. false: a signal has come before the answer.
+func untilStopped(stop <-chan os.Signal, d *desk, f func()) bool {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	d.stopped = ctx
-	found := make(chan struct{})
-	go func() {
-		name, err = here(d, read.InWSL())
-		close(found)
-	}()
+	done := make(chan struct{})
+	go func() { f(); close(done) }()
 	select {
-	case <-found:
-		return name, err
+	case <-done:
+		return true
 	case <-stop:
 		cancel()
-		<-found
-		return "", &failure{codeAway, errors.New("stopped before the controller had said which runner is here")}
+		<-done
+		return false
 	}
 }
 

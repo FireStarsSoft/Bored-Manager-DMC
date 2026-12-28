@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/FireStarsSoft/DevMachinesController/internal/program"
 )
 
 func innerDmc() int { return 98 }
@@ -175,7 +177,7 @@ func TestGitBash(t *testing.T) {
 // Whether Windows takes the line is known before the seat.
 func TestLongestLine(t *testing.T) {
 	read := tell(t)
-	n := mostLine - len(programLine([]string{os.Args[0], ""})) + len(`""`)
+	n := program.MostLine - len(program.Line([]string{os.Args[0], ""})) + len(`""`)
 	c, err := NewChild([]string{os.Args[0], strings.Repeat("x", n)})
 	if err != nil {
 		t.Fatal(err)

@@ -32,7 +32,10 @@ func TestOwnAgent(t *testing.T) {
 		{text: "machine = \"win-2\"\naddress = \"lab-1:7443\"", want: "door: missing: the fingerprint of the door. dmc-agent connect writes it", watched: "the same"},
 		{text: strings.Replace(joined, print1, "sha256:11", 1), want: "door: a fingerprint is sha256: and 64 digits 0-9 a-f", watched: "the same"},
 		{text: joined + "machine_ = 1", want: "machine_: unknown key; did you mean machine?", skipped: []string{"machine_"}},
-		{text: joined + "job_suspend_after = \"30m\"\n[[later]]\nname = \"d\"\n[[later]]\nname = \"e\"", want: "job_suspend_after: unknown key", skipped: []string{"job_suspend_after", "later"}},
+		{text: joined + "job_suspend_after = \"0\"\njob_end_after = \"never\""},
+		{text: joined + "job_end_after = \"0\"", want: `job_end_after: "0" would end a job in the moment in which it is suspended. Write a time such as "24h", or "never"`,
+			skipped: []string{`agent.toml: job_end_after: "0" would end a job in the moment in which it is suspended. Write a time such as "24h", or "never"`}},
+		{text: joined + "job_later = \"30m\"\n[[later]]\nname = \"d\"\n[[later]]\nname = \"e\"", want: "job_later: unknown key", skipped: []string{"job_later", "later"}},
 		{text: joined + "joined = 1", want: "joined: expected text in quotes, found the number 1", skipped: []string{"agent.toml: joined: expected text in quotes, found the number 1"}},
 		{text: joined + `ssh_port = "7422"`, want: `ssh_port: expected a whole number, found the text "7422"`, skipped: []string{`agent.toml: ssh_port: expected a whole number, found the text "7422"`}},
 		{text: joined + "ssh_port = 0\ndistro = 1", want: `distro: expected text in quotes, found the number 1`,
@@ -75,7 +78,7 @@ func TestSaveOwnAgent(t *testing.T) {
 	if a, err := LoadOwnAgent(path); err != nil || a.HasJoined() {
 		t.Errorf("an empty one: %+v, %v", a, err)
 	}
-	if err := os.WriteFile(path, []byte("speed_gb_per_day = 0\nssh_port = 7422\ndistro = \"Debian\""), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("speed_gb_per_day = 0\nssh_port = 7422\ndistro = \"Debian\"\njob_suspend_after = \"0\"\njob_end_after = \"never\""), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	a, err := LoadOwnAgent(path)
@@ -95,7 +98,7 @@ func TestSaveOwnAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := LoadOwnAgent(path)
-	if err != nil || !reflect.DeepEqual(got, a) || *got.Speed != 0 || *got.SSHPort != 7422 || got.Reads("home").Distro != "Debian" || !reflect.DeepEqual(got.Drives, a.Drives) || len(a.Drives) != 2 {
+	if err != nil || !reflect.DeepEqual(got, a) || *got.Speed != 0 || *got.SSHPort != 7422 || got.Reads("home").Distro != "Debian" || !reflect.DeepEqual(got.Drives, a.Drives) || len(a.Drives) != 2 || got.SuspendAfter != "0" || got.EndAfter != "never" {
 		t.Errorf("%+v, %v\nwant %+v", got, err, a)
 	}
 	if i, err := os.Stat(path); err != nil || runtime.GOOS != "windows" && i.Mode().Perm() != 0o600 {

@@ -29,6 +29,8 @@ var stands = map[string]func(args []string) int{
 
 	"stand-linger":   standLinger,
 	"stand-terminal": standTerminal,
+	"stand-steps":    standSteps,
+	"-T":             standThere, // the first word that dmc says to ssh
 }
 
 // self is this test program.

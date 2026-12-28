@@ -255,6 +255,38 @@ func TestSSHArgs(t *testing.T) {
 	}
 }
 
+func TestThereArgs(t *testing.T) {
+	for want, windows := range map[string]bool{
+		`linux-1 ~/.local/bin/dmc-agent job`:                   false,
+		`linux-1 "%LocalAppData%\dmc-agent\dmc-agent.exe" job`: true,
+	} {
+		got, err := thereArgs("linux-1", windows)
+		if text := strings.Join(got, " "); err != nil || !strings.HasSuffix(text, " -o ForwardX11=no "+want) || !strings.HasPrefix(text, "-T -o BatchMode=yes ") {
+			t.Errorf("%v, %s", err, text)
+		}
+	}
+	for _, alias := range []string{"", "-oProxyCommand=x"} {
+		if _, err := There(alias, false)(t.Context()); err == nil || !strings.Contains(err.Error(), "SSH alias") {
+			t.Errorf("%q: %v", alias, err)
+		}
+	}
+}
+
+// All that ssh has said is worth to be shown once, not only its last line.
+func TestSaid(t *testing.T) {
+	p, err := standInFor(t, "exit", "255", "Host key verification failed.\r\nsecond\n")(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.Copy(io.Discard, p)
+	if got := Said(p.Close()); got != "Host key verification failed.\r\nsecond" {
+		t.Errorf("%q", got)
+	}
+	if got := Said(errors.New("x")) + Said(nil); got != "x" {
+		t.Errorf("%q", got)
+	}
+}
+
 // shared is a configuration of a user that has everything in it that a connection of dmc must not take over: the two names of one
 // machine, each with a key of its own, would share one connection.
 const shared = `

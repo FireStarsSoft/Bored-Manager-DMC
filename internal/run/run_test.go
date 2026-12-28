@@ -506,13 +506,13 @@ func TestCannotStart(t *testing.T) {
 	outside(t)
 	for _, code := range []int{126, 127} {
 		d := &desk{turn: 1}
-		got, _ := run(t, Options{Submit: submit, Child: &work{fails: &Unable{code, errors.New("bad file")}}, Most: -1}, d.on, nil)
+		got, _ := run(t, Options{Submit: submit, Child: &work{fails: &Unable{Code: code, Err: errors.New("bad file")}}, Most: -1}, d.on, nil)
 		check(t, got, code, "DMC_RESULT id=j143 started=no state=released exit=none code=2"+tail)
 		if !d.end || d.exit != nil {
 			t.Error("the seat was not given back, or with an exit code")
 		}
 		var out, errs bytes.Buffer
-		if got := Refuse(&out, &errs, &Unable{code, errors.New("bad file")}); got != code {
+		if got := Refuse(&out, &errs, &Unable{Code: code, Err: errors.New("bad file")}); got != code {
 			t.Errorf("before the seat: %d", got)
 		}
 		if out.String() != "DMC_RESULT id=none started=no state=refused exit=none code=2\n" || errs.String() != "dmc: bad file\n" {

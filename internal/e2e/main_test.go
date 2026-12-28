@@ -58,8 +58,13 @@ func TestMain(m *testing.M) {
 			dmc, agent = dmc+".exe", agent+".exe"
 		}
 		const module = "github.com/FireStarsSoft/DevMachinesController/"
+		self, err := os.Executable() // it is ssh too, see standThere. Linux finds that in PATH
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
 		flags := "-X " + module + "internal/host.Version=" + release
-		for path, more := range map[string]string{dmc: "", agent: fmt.Sprintf(` -X %sinternal/host.agentName=Local\dmc-test-%d`, module, os.Getpid())} {
+		for path, more := range map[string]string{dmc: fmt.Sprintf(" -X '%sinternal/link.sshProgram=%s'", module, self), agent: fmt.Sprintf(` -X %sinternal/host.agentName=Local\dmc-test-%d`, module, os.Getpid())} {
 			name := strings.TrimSuffix(filepath.Base(path), ".exe")
 			if out, err := exec.Command("go", "build", "-ldflags", flags+more, "-o", path, module+"cmd/"+name).CombinedOutput(); err != nil {
 				fmt.Fprintf(os.Stderr, "go build: %v\n%s", err, out)

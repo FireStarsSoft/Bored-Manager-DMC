@@ -1,0 +1,256 @@
+package hold
+
+import (
+	"encoding/json"
+	"fmt"
+	mathrand "math/rand/v2"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+
+	"github.com/FireStarsSoft/DevMachinesController/internal/program"
+)
+
+func able(*testing.T) {}
+
+// apart starts a process that nothing but the job object holds together with its parent.
+func apart(c *exec.Cmd) {
+	c.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS}
+}
+
+// isHolder looks whether the process is still the one that the test has started: a number comes back.
+func isHolder(pid int, _ string) bool {
+	p, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(p)
+	b := make([]uint16, 1000)
+	n := uint32(len(b))
+	return windows.QueryFullProcessImageName(p, 0, &b[0], &n) == nil && strings.HasSuffix(windows.UTF16ToString(b[:n]), ".test.exe") && isAlive(pid)
+}
+
+// cannotSpawn names a process as the agent that lets nobody be its child, until mend.
+func (p *place) cannotSpawn() (mend func()) {
+	p.t.Helper()
+	save := func(agent int) {
+		p.s.Agent = agent
+		b, _ := json.Marshal(p.s)
+		p.file("setup.json", string(b))
+	}
+	save(4) // the kernel
+	return func() { save(os.Getpid()) }
+}
+
+func isAlive(pid int) bool {
+	p, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(p)
+	e, _ := windows.WaitForSingleObject(p, 0)
+	return e == uint32(windows.WAIT_TIMEOUT)
+}
+
+// usedCPU is the time on a processor of the whole tree.
+func usedCPU(t *testing.T, q Request, _ int) time.Duration {
+	name, _ := windows.UTF16PtrFromString(q.unit())
+	job, err := windows.CreateJobObject(nil, name)
+	defer windows.CloseHandle(job) // it must not outlive its holder
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a struct {
+		user, kernel, periodUser, periodKernel int64
+		faults, all, active, ended             uint32
+	}
+	if err := windows.QueryInformationJobObject(job, 1, uintptr(unsafe.Pointer(&a)), uint32(unsafe.Sizeof(a)), nil); err != nil {
+		t.Fatal(err)
+	}
+	if a.active == 0 {
+		t.Fatal("nothing runs in it")
+	}
+	return time.Duration(a.user+a.kernel) * 100
+}
+
+// block keeps everybody else from a file, as a virus scanner can.
+func block(t *testing.T, path string) (release func()) {
+	t.Helper()
+	name, _ := windows.UTF16PtrFromString(path)
+	h, err := windows.CreateFile(name, windows.GENERIC_READ, 0, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func() { windows.CloseHandle(h) }
+}
+
+// closed looks who has rights: this account, SYSTEM and the administrators. A folder does not take any from the one above.
+func closed(t *testing.T, path string, folder bool) {
+	t.Helper()
+	name, _ := windows.UTF16PtrFromString(path)
+	// The flags let it open folders, and a socket, which is a file that leads nowhere.
+	h, err := windows.CreateFile(name, windows.READ_CONTROL, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		t.Errorf("%s: %v", path, err)
+		return
+	}
+	defer windows.CloseHandle(h)
+	rights, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Errorf("%s: %v", path, err)
+		return
+	}
+	u, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := rights.String()
+	if folder && !strings.HasPrefix(text, "D:P") {
+		t.Errorf("%s takes the rights of the folder above: %s", path, text)
+	}
+	if n := strings.Count(text, "("); n != 3 {
+		t.Errorf("%s has %d entries: %s", path, n, text)
+	}
+	for _, who := range []string{u.User.Sid.String(), "SY", "BA"} {
+		if !strings.Contains(text, ";;;"+who+")") {
+			t.Errorf("%s has nothing for %s: %s", path, who, text)
+		}
+	}
+}
+
+// The holder is killed in the moment in which it starts something. Nothing stays behind, not even a process that has not begun to run.
+func TestTreeKilledInTheMiddle(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t, nil)
+	for range 30 {
+		args := p.do("grow")
+		c := exec.Command(args[0], args[1:]...)
+		out, err := c.StdoutPipe()
+		if err == nil {
+			err = c.Start()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		out.Read(make([]byte, 1)) // it begins
+		time.Sleep(time.Duration(mathrand.IntN(20_000)) * time.Microsecond)
+		c.Process.Kill()
+		defer c.Wait() // until then no other process gets its number
+		var left []uint32
+		for end := time.Now().Add(2 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+			if left = childrenOf(t, uint32(c.Process.Pid)); len(left) == 0 {
+				break
+			}
+		}
+		for _, pid := range left {
+			t.Errorf("process %d is left behind", pid)
+			if h, err := os.FindProcess(int(pid)); err == nil {
+				h.Kill()
+			}
+		}
+	}
+}
+
+// growing starts one program after the other as a holder does, several at a time.
+func growing() int {
+	failed := make(chan int)
+	for range 6 {
+		go func() {
+			for {
+				g, err := newTree("dmc-test-" + newRequest(nil).Job)
+				if err != nil {
+					failed <- 95
+				}
+				c, err := program.Command([]string{os.Args[0], "in", os.Args[2], "exit", "0"})
+				if err != nil {
+					failed <- 96
+				}
+				null, _ := os.OpenFile(os.DevNull, os.O_RDWR, 0)
+				c.Stdin, c.Stdout, c.Stderr = null, null, null
+				if g.start(c) != nil {
+					failed <- 97
+				}
+				fmt.Print(".")
+				null.Close()
+				c.Wait()
+				g.close()
+			}
+		}()
+	}
+	return <-failed
+}
+
+func childrenOf(t *testing.T, pid uint32) (ids []uint32) {
+	t.Helper()
+	list, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(list)
+	p := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
+	for err = windows.Process32First(list, &p); err == nil; err = windows.Process32Next(list, &p) {
+		if p.ParentProcessID == pid && isAlive(int(p.ProcessID)) {
+			ids = append(ids, p.ProcessID)
+		}
+	}
+	return ids
+}
+
+// When Windows does not list the processes, that is not the same as none.
+func TestTreeUnknown(t *testing.T) {
+	g := &group{job: windows.InvalidHandle}
+	if names, err := g.names(); err == nil {
+		t.Errorf("%q", names)
+	}
+	if err := g.ask(); err == nil {
+		t.Error("it has asked everybody in this console")
+	}
+}
+
+// cmd.exe cannot take every argument, and the reason quotes it. Who has sent it reads that, and the disk does not get it.
+func TestHoldWritesNoSecretOfARefusal(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t, nil)
+	p.file("deploy.cmd", "@exit /b 0\r\n")
+	q := newRequest([]string{p.path("deploy.cmd"), `--token=hunter2"x`})
+	first := q
+	first.Want = wantRun
+	l := p.talk(first)
+	if s := hears(t, l); s.What != Refused || s.Code != 2 || !strings.Contains(s.Why, "hunter2") {
+		t.Errorf("%+v", s)
+	}
+	until(t, "the end", func() bool { return p.state(q) == Ended })
+	b, err := os.ReadFile(filepath.Join(p.record(q), fileJob))
+	if err != nil || strings.Contains(string(b), "hunter2") || !strings.Contains(string(b), "could not be started") {
+		t.Errorf("%v: %s", err, b)
+	}
+	if e := p.call(q, nil).ends(Refused, 0); e.Code != 2 || !strings.Contains(e.Why, "hunter2") {
+		t.Errorf("%+v", e)
+	}
+	until(t, "the output to go", func() bool { return p.gone(q) })
+}
+
+// Two trees never share a job object: the end of one would be that of the other.
+func TestTreeName(t *testing.T) {
+	name := "dmc-test-" + newRequest(nil).Job
+	first, err := newTree(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newTree(name); err == nil || !strings.Contains(err.Error(), name) {
+		t.Errorf("the same name again: %v", err)
+	}
+	first.close()
+	again, err := newTree(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.close()
+}

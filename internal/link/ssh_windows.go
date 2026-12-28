@@ -9,8 +9,14 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// sshProgram is another ssh for the tests: they build a dmc with it, because the one of Windows has a fixed place.
+var sshProgram string
+
 // sshPath takes the ssh of Windows and not the first one in PATH: that of Git Bash reads another configuration.
 func sshPath() (string, error) {
+	if sshProgram != "" {
+		return sshProgram, nil
+	}
 	system, err := windows.GetSystemDirectory()
 	if err != nil {
 		return "", err

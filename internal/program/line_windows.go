@@ -1,4 +1,4 @@
-package run
+package program
 
 import (
 	"fmt"
@@ -6,13 +6,13 @@ import (
 	"syscall"
 )
 
-// mostLine is the longest command line that Windows takes, without the zero at its end.
-const mostLine = 32766
+// MostLine is the longest command line that Windows takes, without the zero at its end.
+const MostLine = 32766
 
-// programLine writes the arguments so that a program reads them back as they were, by the rules that nearly all follow. The quotes
+// Line writes the arguments so that a program reads them back as they were, by the rules that nearly all follow. The quotes
 // around *, ?, ~, @, {, ' and \" make no difference to those. They are for a program of Git Bash or Cygwin that sits behind a small
 // starter, where [cygwin] does not see it.
-func programLine(args []string) string {
+func Line(args []string) string {
 	line := make([]string, len(args))
 	for i, a := range args {
 		e := syscall.EscapeArg(a)
@@ -25,7 +25,7 @@ func programLine(args []string) string {
 	return strings.Join(line, " ")
 }
 
-// cygwinLine is programLine for the programs of Git Bash and Cygwin. Outside quotes they read many more signs in ways of their own, a
+// cygwinLine is Line for the programs of Git Bash and Cygwin. Outside quotes they read many more signs in ways of their own, a
 // line break ends the argument there, and inside quotes \\ is always one \.
 func cygwinLine(args []string) string {
 	line := make([]string, len(args))

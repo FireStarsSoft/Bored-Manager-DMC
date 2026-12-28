@@ -35,6 +35,7 @@ type Status struct {
 	Format  int       `json:"format"`
 	At      time.Time `json:"at"`
 	Version string    `json:"version"`
+	PID     int       `json:"pid,omitempty"` // of the process that measures
 	Machine string    `json:"machine,omitempty"`
 	Address string    `json:"address,omitempty"` // of the door
 	State   string    `json:"state"`

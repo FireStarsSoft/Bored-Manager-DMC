@@ -128,6 +128,9 @@ func TestTheSSHServerIsWatched(t *testing.T) {
 	})
 	mu.Lock()
 	defer mu.Unlock()
+	if len(said) == 4 && strings.Contains(said[0], "ends them at once") { // a look came just while it stopped
+		said = said[1:]
+	}
 	if len(said) != 3 || !strings.HasPrefix(said[0], sshSilent+" at port ") || !strings.HasSuffix(said[0], ". Its task was asked to start") || !strings.HasSuffix(said[1], ". there is no such task") {
 		t.Errorf("%q", said)
 	}

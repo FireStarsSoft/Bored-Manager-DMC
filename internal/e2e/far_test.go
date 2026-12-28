@@ -334,15 +334,15 @@ func testOwnAgent(t *testing.T, on func(*desk) *computer) {
 			t.Fatal(err)
 		}
 	}
-	newer := string(file) + "job_suspend_after = \"30m\"\n\n[[later]]\nname = \"d\"\n"
+	newer := string(file) + "job_later = \"30m\"\n\n[[later]]\nname = \"d\"\n"
 	write(newer)
 	d.until("the agent names the keys", func() string {
-		if s := c.status(); !slices.Equal(s.Skipped, []string{"job_suspend_after", "later"}) {
+		if s := c.status(); !slices.Equal(s.Skipped, []string{"job_later", "later"}) {
 			return fmt.Sprintf("%+v", s)
 		}
 		return ""
 	})
-	if out, _, _ := c.types("", "status"); !strings.Contains(out, "Not used in "+c.file("agent.toml")+": job_suspend_after; later") {
+	if out, _, _ := c.types("", "status"); !strings.Contains(out, "Not used in "+c.file("agent.toml")+": job_later; later") {
 		t.Errorf("status: %s", out)
 	}
 	if out, errs, code := c.types(line+"y\n", "connect"); code != 2 || !strings.Contains(errs, "unknown key") || strings.Contains(out, "code") {
