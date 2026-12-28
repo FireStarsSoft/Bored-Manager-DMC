@@ -2,6 +2,7 @@ package conf
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -34,6 +35,7 @@ import (
 //	name   = "d"
 //	folder = 'D:\dmc-jobs'
 //	kind   = "nvme"           # nvme, ssd or hdd; absent: the agent finds out
+//	mounted_at = "/data"      # where its drive was mounted when it was added; absent: nobody has written it down
 //
 // Without the first three, or without the file, the agent has not joined yet.
 type OwnAgent struct {
@@ -55,6 +57,9 @@ type Drive struct {
 	Name   string `toml:"name"`
 	Folder string `toml:"folder"`         // where jobs work on it
 	Kind   string `toml:"kind,omitempty"` // empty: not known
+	// MountedAt is the mount point of its drive, at the folder or above it. When the folder lies on something above that point, the drive is
+	// not there, also for an agent that has never seen it. Empty: it is not known, or it says nothing, as with the letter of a drive.
+	MountedAt string `toml:"mounted_at,omitempty"`
 
 	// Home: its folder lies in the home folder, so it is right also on the drive of the system.
 	Home bool `toml:"-"`
@@ -202,7 +207,7 @@ func drives(t table, strict bool) (list []Drive, skipped []string) {
 		wrong("expected entries that begin with [[drive]], found %s", describe(t.values[key]))
 		return list, skipped
 	}
-	known := []string{"name", "folder", "kind"}
+	known := []string{"name", "folder", "kind", "mounted_at"}
 	for i, values := range entries {
 		if i == MostDrives {
 			wrong("there are %d, and at most %d can be used", len(entries), MostDrives)
@@ -223,7 +228,7 @@ func drives(t table, strict bool) (list []Drive, skipped []string) {
 				}
 			}
 		}
-		d := Drive{Name: e.text("name"), Folder: e.text("folder"), Kind: e.text("kind")}
+		d := Drive{Name: e.text("name"), Folder: e.text("folder"), Kind: e.text("kind"), MountedAt: e.text("mounted_at")}
 		if key, why := WrongDrive(d.Name, d.Kind); key != "" {
 			e.fail(key, "%s", why)
 		}
@@ -234,6 +239,11 @@ func drives(t table, strict bool) (list []Drive, skipped []string) {
 			e.fail("folder", "%q has a character that no path has. "+singleQuotes, d.Folder)
 		case !filepath.IsAbs(d.Folder):
 			e.fail("folder", "%q is not a whole path, such as %s", d.Folder, map[bool]string{true: `'D:\dmc-jobs'`, false: `"/data/dmc-jobs"`}[runtime.GOOS == "windows"])
+		}
+		if d.MountedAt != "" {
+			if d.MountedAt = filepath.Clean(d.MountedAt); !within(d.MountedAt, filepath.Clean(d.Folder)) {
+				e.fail("mounted_at", "%q is not the folder of the entry and not above it", d.MountedAt)
+			}
 		}
 		if err := *e.file.err; err != nil {
 			wrong("number %d: %s", i+1, strings.TrimPrefix(err.Error(), t.file.path+": "))
@@ -262,8 +272,37 @@ func (t table) whole(name string, least, most int64) *int64 {
 	return &n
 }
 
+var errBusy = errors.New("somebody else has the lock")
+
+// lockWait is how long a command waits for another one. The longest of them asks each drive of the list, which may take some seconds.
+var lockWait = 30 * time.Second
+
+// LockOwnAgent keeps every other command from changing the file at path, until unlock. A command that changes it takes the lock before it
+// reads what it saves; else it could undo what another one has written meanwhile. Reading needs no lock.
+func LockOwnAgent(ctx context.Context, path string) (unlock func(), err error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	for end := time.Now().Add(lockWait); ; time.Sleep(20 * time.Millisecond) {
+		f, err := lockFile(path + ".lock") // it stays: whoever took it away could part two that wait for it
+		switch {
+		case err == nil:
+			return func() { f.Close() }, nil
+		case !errors.Is(err, errBusy):
+			return nil, fmt.Errorf("cannot lock %s: %w", path, err)
+		case ctx.Err() != nil:
+			return nil, ctx.Err()
+		case time.Now().After(end):
+			return nil, fmt.Errorf("another command of dmc-agent changes %s just now. Try again when it has ended", path)
+		}
+	}
+}
+
+// ErrWritten is in the error of [OwnAgent.Save] when the new file has taken its place all the same.
+var ErrWritten = errors.New("agent.toml is written, but a power cut could bring the one before back")
+
 // Save writes the file with all that is known in it, and makes its folder. Only this user can open it. An agent that reads it at the same
-// moment gets the file before or this one, never a part; so does one that starts after a power cut.
+// moment gets the file before or this one, never a part, also when two save at once; so does one that starts after a power cut.
 func (a *OwnAgent) Save(path string) error {
 	a.Doors = nil
 	for _, f := range a.Door {
@@ -277,8 +316,7 @@ func (a *OwnAgent) Save(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	half := path + ".tmp"
-	f, err := os.OpenFile(half, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp") // only this user can open it
 	if err != nil {
 		return err
 	}
@@ -286,18 +324,29 @@ func (a *OwnAgent) Save(path string) error {
 	if err == nil {
 		err = f.Sync()
 	}
-	if err = errors.Join(err, f.Close()); err != nil {
+	if err = errors.Join(err, f.Close()); err == nil {
+		err = replace(f.Name(), path)
+	}
+	if err != nil {
+		os.Remove(f.Name())
 		return err
 	}
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	dir, err := os.Open(filepath.Dir(path))
+	if err == nil {
+		err = errors.Join(dir.Sync(), dir.Close())
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrWritten, err)
+	}
+	return nil
+}
+
+func replace(half, path string) (err error) {
 	if runtime.GOOS != "windows" {
-		if err := os.Rename(half, path); err != nil {
-			return err
-		}
-		dir, err := os.Open(filepath.Dir(path))
-		if err != nil {
-			return err
-		}
-		return errors.Join(dir.Sync(), dir.Close())
+		return os.Rename(half, path)
 	}
 	// Windows does not replace a file that somebody reads. The agent does that every few seconds, for a moment.
 	for range 100 {

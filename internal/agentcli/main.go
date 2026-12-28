@@ -66,6 +66,7 @@ var commands = []command{
 	{"connect", "", "check an invite code, and connect this computer to the controller of it", connect},
 	{"check", "<address>", "see whether a door answers at an address, and which key it has; needs no code", check},
 	{"status", "[--json]", "say whether the agent is connected, and what runs here", status},
+	{"drive", "[add|remove]", "show the drives for jobs, or change them: dmc-agent drive --help", drive},
 	{"run", "", "be the agent of this computer; a service or a task starts it", run},
 }
 
@@ -104,7 +105,11 @@ func Main(s Setup, args []string, stdin io.Reader, stdout, stderr io.Writer) int
 	for _, c := range commands {
 		if c.name == args[0] {
 			if slices.ContainsFunc(args[1:], func(a string) bool { return a == "-h" || a == "-help" || a == "--help" }) {
-				fmt.Fprintf(stdout, "Usage: dmc-agent %s\n\n%s.\n", strings.TrimSpace(c.name+" "+c.words), strings.ToUpper(c.about[:1])+c.about[1:])
+				text := fmt.Sprintf("Usage: dmc-agent %s\n\n%s.\n", strings.TrimSpace(c.name+" "+c.words), strings.ToUpper(c.about[:1])+c.about[1:])
+				if c.name == "drive" {
+					text = driveHelp()
+				}
+				fmt.Fprint(stdout, text)
 				return codeOK
 			}
 			return c.run(p, args[1:])
@@ -123,7 +128,7 @@ func Main(s Setup, args []string, stdin io.Reader, stdout, stderr io.Writer) int
 func (p *program) help(w io.Writer) {
 	fmt.Fprint(w, teach)
 	for _, c := range append(slices.Clone(commands), command{name: "version", about: "print the version"}, command{name: "help", about: "print this"}) {
-		fmt.Fprintf(w, "  %-17s %s\n", strings.TrimSpace(c.name+" "+c.words), c.about)
+		fmt.Fprintf(w, "  %-18s %s\n", strings.TrimSpace(c.name+" "+c.words), c.about)
 	}
 }
 

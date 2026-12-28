@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"maps"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -21,6 +22,8 @@ type Drive struct {
 	Name   string
 	Folder string // where jobs work on it
 	Kind   string // see view.DriveNVMe; empty: it is looked up
+	// MountedAt is where its drive was mounted when somebody chose it. Empty: that is not known.
+	MountedAt string
 	// Home: the folder lies in the home folder of the user. Any other one has to be on a drive of its own.
 	Home bool
 }
@@ -247,6 +250,8 @@ func right(one Drive, before string, at spot) error {
 		return fmt.Errorf("nothing is mounted at %s, so %s lies on another drive now. Mount its drive%s", where, one.Folder, more)
 	}
 	switch {
+	case above(at.at, one.MountedAt):
+		return gone(one.MountedAt, fmt.Sprintf(". When the folder has moved on purpose, take the drive %s out of the list and add it again", one.Name))
 	case above(at.at, before):
 		return gone(before, ", or start the agent again when the folder has moved on purpose")
 	case above(at.at, at.due):
@@ -274,8 +279,11 @@ func noFolder(folder string, err error) error {
 	return fmt.Errorf("the folder %s cannot be opened: %s. %s", folder, strings.TrimSuffix(err.Error(), "."), step)
 }
 
-// above tells whether a folder lies above another one.
+// above tells whether a folder lies above another one. Windows takes D: and d: for the same, and so does whoever writes agent.toml there.
 func above(a, b string) bool {
+	if runtime.GOOS == "windows" {
+		a, b = strings.ToLower(a), strings.ToLower(b)
+	}
 	return a != b && strings.HasPrefix(filepath.ToSlash(b), strings.TrimSuffix(filepath.ToSlash(a), "/")+"/")
 }
 

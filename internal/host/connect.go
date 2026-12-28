@@ -170,7 +170,8 @@ func (j Joining) computer(ctx context.Context) []Step {
 	if err := j.place(); err != nil {
 		return fail(err)
 	}
-	r, err := read.Here(read.Options{Disk: j.Home})
+	var seen []read.Seen
+	r, err := read.Here(options(func() conf.Agent { return j.Conf.Reads(j.Home) }, func(list []read.Seen) { seen = list }, nil))
 	if err != nil {
 		return fail(err)
 	}
@@ -183,14 +184,11 @@ func (j Joining) computer(ctx context.Context) []Step {
 		}
 		round, err = r.Read(ctx, false)
 	}
+	space, gone := room(seen, j.Home, j.Conf.Drives != nil)
 	if err != nil {
-		return fail(fmt.Errorf("it cannot be measured: %w", err))
+		return fail(fmt.Errorf("it cannot be measured: %w%s", err, gone))
 	}
-	where := "in " + j.Home
-	if drive := filepath.VolumeName(j.Home); drive != "" {
-		where = "on " + drive
-	}
-	text := fmt.Sprintf("%d threads, %.0f GiB of RAM, %.0f GiB of disk free %s", round.Total.CPU/1000, gib(round.Total.Mem), gib(round.Disk), where)
+	text := fmt.Sprintf("%d threads, %.0f GiB of RAM, %s%s", round.Total.CPU/1000, gib(round.Total.Mem), space, gone)
 	if runtime.GOOS == "linux" {
 		if round.NoDocker != nil {
 			text += ". Docker does not answer"
@@ -199,6 +197,27 @@ func (j Joining) computer(ctx context.Context) []Step {
 		}
 	}
 	return []Step{{"This computer", StepOK, text}, jobs}
+}
+
+// room says how much is free on each drive for jobs, and which of them are not there. listed: agent.toml names them.
+func room(seen []read.Seen, home string, listed bool) (free, gone string) {
+	var parts []string
+	for _, d := range seen {
+		where := "on " + d.Name
+		if drive := filepath.VolumeName(home); !listed && drive != "" {
+			where = "on " + drive
+		} else if !listed {
+			where = "in " + home
+		}
+		if d.Gone != "" {
+			gone += fmt.Sprintf(". The drive %s is not there: %s", d.Name, strings.TrimSuffix(d.Gone, "."))
+		} else if len(parts) == 0 {
+			parts = append(parts, fmt.Sprintf("%.0f GiB of disk free %s", gib(d.Free), where))
+		} else {
+			parts = append(parts, fmt.Sprintf("%.0f GiB %s", gib(d.Free), where))
+		}
+	}
+	return strings.Join(parts, ", "), gone
 }
 
 func gib(bytes int64) float64 { return float64(bytes) / (1 << 30) }
@@ -219,17 +238,9 @@ func (j Joining) Connect(ctx context.Context) (machine string, since time.Time, 
 	if err != nil {
 		return "", since, err
 	}
-	machine, err = j.way().Join(ctx, j.Code.Secret, account)
+	machine, began, same, err := j.join(ctx, account)
 	if err != nil {
-		return "", since, err
-	}
-	began := time.Now()
-	c := *j.Conf
-	// The agent keeps a connection over a file that says the same way: then it may be up since before.
-	same := c.Machine == machine && c.Address == j.Code.Address && len(c.Door) == 1 && c.Door[0] == j.Code.Door
-	c.Machine, c.Address, c.Door, c.Joined = machine, j.Code.Address, []pin.Fingerprint{j.Code.Door}, j.Code.Secret.Hash()
-	if err := c.Save(j.Files.Config); err != nil {
-		return machine, since, fmt.Errorf("this computer has joined as %s and the code is used up, but that cannot be written down: %w. Put that right, and ask for a new code", machine, err)
+		return machine, since, err
 	}
 	why := ""
 	for time.Since(began) < connectMost && ctx.Err() == nil {
@@ -253,6 +264,33 @@ func (j Joining) Connect(ctx context.Context) (machine string, since time.Time, 
 		}
 	}
 	return machine, since, fmt.Errorf("%w as %s, but is not connected yet: %s. The agent goes on trying: see dmc-agent status", ErrNotYet, machine, why)
+}
+
+// join uses the code up and writes agent.toml. The lock and the file come first: a code that is used up has to be written down. Conf is from
+// before the questions to the person, so the file is read again, and what another command has put there meanwhile stays. began is when the
+// code was used up. same: the file has said the same way already.
+func (j Joining) join(ctx context.Context, account string) (machine string, began time.Time, same bool, err error) {
+	unlock, err := conf.LockOwnAgent(ctx, j.Files.Config)
+	if err != nil {
+		return "", began, false, fmt.Errorf("%w. Nothing was changed, and the code is still good", err)
+	}
+	defer unlock()
+	c, err := conf.LoadOwnAgent(j.Files.Config)
+	if err != nil {
+		return "", began, false, fmt.Errorf("%w. Nothing was changed, and the code is still good", err)
+	}
+	machine, err = j.way().Join(ctx, j.Code.Secret, account)
+	if err != nil {
+		return "", began, false, err
+	}
+	began = time.Now()
+	// The agent keeps a connection over a file that says the same way: then it may be up since before.
+	same = c.Machine == machine && c.Address == j.Code.Address && len(c.Door) == 1 && c.Door[0] == j.Code.Door
+	c.Machine, c.Address, c.Door, c.Joined = machine, j.Code.Address, []pin.Fingerprint{j.Code.Door}, j.Code.Secret.Hash()
+	if err := c.Save(j.Files.Config); err != nil {
+		return machine, began, false, fmt.Errorf("this computer has joined as %s and the code is used up, but that cannot be written down: %w. Put that right, and ask for a new code", machine, err)
+	}
+	return machine, began, same, nil
 }
 
 // account is the one that jobs will log in to: that of this user. Windows says it with the computer before it, which ssh there does not need.

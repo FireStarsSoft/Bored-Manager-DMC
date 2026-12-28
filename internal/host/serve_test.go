@@ -180,7 +180,7 @@ func TestAFileThatIsWrongFromTheStart(t *testing.T) {
 
 // On Windows nobody can read a file at the moment in which another one takes its place.
 func TestTheStatusIsWrittenJustNow(t *testing.T) {
-	j := Joining{Files: filesIn(t.TempDir()), Home: t.TempDir()}
+	j := Joining{Files: filesIn(t.TempDir()), Home: t.TempDir(), Conf: &conf.OwnAgent{}}
 	path := j.Files.Status
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
