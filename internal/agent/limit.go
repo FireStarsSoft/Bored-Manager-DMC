@@ -108,7 +108,7 @@ func (t attempt) landed(now view.Amount) (l view.Amount) {
 
 // missing returns the limits that a container lacks, and apart from them those that it lacks and does not get, and why. An amount
 // that makes no sense is not used at all. Each resource is decided by itself, and none gets a limit below what the container uses
-// already.
+// already. Memory that the kernel can take back is not in that use, so a limit may make the kernel take it back.
 func missing(c read.Container, given view.Amount, total view.Level) (to, not view.Amount, why error) {
 	if c.Limit.CPU == 0 {
 		to.CPU = given.CPU

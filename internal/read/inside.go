@@ -24,7 +24,7 @@ fi
 while read -r go; do
   cd /sys/fs/cgroup/docker 2>/dev/null || cd /
   stat -f -c 'disk %a %S' "$disk" 2>/dev/null
-  grep -HsE '^(cpu|MemTotal|MemAvailable|usage_usec|inactive_file|active_file|oom_kill |max|[0-9a-f]+-|[0-9])' /proc/stat /proc/meminfo /proc/sys/kernel/random/boot_id */cpu.stat */cpu.max */memory.current */memory.stat */memory.events */memory.max
+  grep -HsE '^(cpu|MemTotal|MemAvailable|usage_usec|inactive_file|active_file|slab_reclaimable|oom_kill |max|[0-9a-f]+-|[0-9])' /proc/stat /proc/meminfo /proc/sys/kernel/random/boot_id */cpu.stat */cpu.max */memory.current */memory.stat */memory.events */memory.max
   echo end
 done`
 

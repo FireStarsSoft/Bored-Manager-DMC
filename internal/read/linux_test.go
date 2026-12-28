@@ -34,7 +34,7 @@ func (f tree) machine() {
 func (f tree) group(path, usec, current string) {
 	f.put(path+"/cpu.stat", "usage_usec "+usec+"\nuser_usec 1\n")
 	f.put(path+"/memory.current", current+"\n")
-	f.put(path+"/memory.stat", "anon 5\nfile 9\ninactive_anon 7\nactive_anon 8\ninactive_file 100\nactive_file 200\n")
+	f.put(path+"/memory.stat", "anon 5\nfile 9\ninactive_anon 7\nactive_anon 8\ninactive_file 100\nactive_file 200\nslab_reclaimable 50\n")
 	f.put(path+"/memory.events", "low 0\nmax 7\noom 3\noom_kill 2\noom_group_kill 0\n")
 	f.put(path+"/memory.max", "max\n")
 	f.put(path+"/cpu.max", "max 100000\n")
@@ -165,7 +165,7 @@ func TestContainersOfLinux(t *testing.T) {
 	f.group("sys/fs/cgroup/docker/"+b, "500000", "250") // new, and less memory than its files
 	got := good(t, l)
 	want := []Container{
-		{ID: a, Name: "shop-j1-db-1", Job: "j1", Compose: "shop-j1", Running: true, Measured: true, Use: view.Amount{CPU: 600, Mem: 700},
+		{ID: a, Name: "shop-j1-db-1", Job: "j1", Compose: "shop-j1", Running: true, Measured: true, Use: view.Amount{CPU: 600, Mem: 650},
 			Limit: view.Amount{CPU: 1500, Mem: 4096}, OOM: 2},
 		{ID: b, Name: "other", Running: true, New: true, Measured: true, Use: view.Amount{CPU: 100}, OOM: 2},
 		{ID: stopped, Name: "old", Compose: "shop"},
@@ -339,10 +339,10 @@ func TestUnits(t *testing.T) {
 	// Two may have one name. Which of them comes first does not matter.
 	slices.SortFunc(got, func(a, b Unit) int { return int(a.Use.CPU - b.Use.CPU) })
 	want := []Unit{
-		{"dmc-chat-j2.service", view.Amount{CPU: 20, Mem: 700}},
-		{"dmc-chat-j1.scope", view.Amount{CPU: 40, Mem: 700}},
-		{"dmc-chat-j3.scope", view.Amount{CPU: 60, Mem: 700}},
-		{"dmc-chat-j2.service", view.Amount{CPU: 80, Mem: 700}},
+		{"dmc-chat-j2.service", view.Amount{CPU: 20, Mem: 650}},
+		{"dmc-chat-j1.scope", view.Amount{CPU: 40, Mem: 650}},
+		{"dmc-chat-j3.scope", view.Amount{CPU: 60, Mem: 650}},
+		{"dmc-chat-j2.service", view.Amount{CPU: 80, Mem: 650}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)

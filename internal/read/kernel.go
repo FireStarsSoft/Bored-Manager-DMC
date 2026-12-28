@@ -88,8 +88,9 @@ func linuxGroup(text func(name string) string) (group, bool) {
 	stat := fields(text("memory.stat"))
 	current, memMax, cpuMax := text("memory.current"), text("memory.max"), text("cpu.max")
 	g := group{cpu: cpu, oom: fields(text("memory.events"))["oom_kill"], whole: current != "" && memMax != "" && cpuMax != ""}
-	// The pages of files can be given back, so they are not needed.
-	g.mem = max(0, number(strings.TrimSpace(current))-stat["inactive_file"]-stat["active_file"])
+	// The pages of files and the slab that can be given back are not needed. MemAvailable counts both as free, so the load outside
+	// of the jobs stays right when a job is taken off.
+	g.mem = max(0, number(strings.TrimSpace(current))-stat["inactive_file"]-stat["active_file"]-stat["slab_reclaimable"])
 	g.limit.Mem = number(strings.TrimSpace(memMax)) // "max" is no number and gives 0
 	if f := strings.Fields(cpuMax); len(f) == 2 {
 		if period := number(f[1]); period > 0 {

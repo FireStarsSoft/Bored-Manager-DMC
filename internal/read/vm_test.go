@@ -51,7 +51,7 @@ func (w *wslTest) round(n int64) {
 		"/proc/stat:cpu0 1", "/proc/stat:cpu1 1", "/proc/meminfo:MemTotal:  1000 kB", "/proc/meminfo:MemAvailable:  400 kB",
 		"/proc/sys/kernel/random/boot_id:" + strings.TrimSpace(bootID),
 		c + "/cpu.stat:usage_usec " + strconv.FormatInt(n*500000, 10), c + "/cpu.max:150000 100000", c + "/memory.current:1000",
-		c + "/memory.stat:inactive_file 100", c + "/memory.stat:active_file 200", c + "/memory.events:max 9", c + "/memory.events:oom_kill 2",
+		c + "/memory.stat:inactive_file 100", c + "/memory.stat:active_file 200", c + "/memory.stat:slab_reclaimable 50", c + "/memory.events:max 9", c + "/memory.events:oom_kill 2",
 		c + "/memory.max:max", "buildkit/cpu.stat:usage_usec 5", "end", ""}
 	w.put("round", strings.Join(lines, "\n"))
 }
@@ -75,7 +75,7 @@ func TestWSLIsRead(t *testing.T) {
 	got := good(t, w)
 	want := Round{Boot: strings.TrimSpace(bootID), Docker: "docker-1", Total: view.Level{CPU: 2000, Mem: 1000 << 10},
 		Used: view.Level{CPU: 500, Mem: 600 << 10}, Disk: 40960, Containers: []Container{{ID: c, Name: "one", Job: "j1", Running: true, Measured: true,
-			Use: view.Amount{CPU: 100, Mem: 700}, Limit: view.Amount{CPU: 1500}, OOM: 2}}}
+			Use: view.Amount{CPU: 100, Mem: 650}, Limit: view.Amount{CPU: 1500}, OOM: 2}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
 	}
@@ -381,7 +381,7 @@ func TestLoop(t *testing.T) {
 	f.put("groups/"+c+"/memory.max", "4096\n")
 	f.put("groups/"+c+"/cpu.max", "50000 100000\n")
 	k, err = look(in)
-	want := map[string]group{c: {cpu: 5, mem: 700, limit: view.Amount{CPU: 500, Mem: 4096}, oom: 2, whole: true}}
+	want := map[string]group{c: {cpu: 5, mem: 650, limit: view.Amount{CPU: 500, Mem: 4096}, oom: 2, whole: true}}
 	if err != nil || !reflect.DeepEqual(k.containers, want) {
 		t.Errorf("%v: got %+v", err, k.containers)
 	}
