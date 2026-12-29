@@ -131,7 +131,7 @@ func TestTreeKilledInTheMiddle(t *testing.T) {
 	p := newPlace(t, nil)
 	for range 30 {
 		args := p.do("grow")
-		c := exec.Command(args[0], args[1:]...)
+		c := fromOutside(args)
 		out, err := c.StdoutPipe()
 		if err == nil {
 			err = c.Start()

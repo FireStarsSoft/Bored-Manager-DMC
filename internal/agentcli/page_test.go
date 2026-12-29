@@ -50,7 +50,7 @@ func TestTheNotesOfThePage(t *testing.T) {
 		}
 		return name
 	}
-	closed := []host.Step{{Name: "Port", State: host.StepFail, Text: "7443 gave no answer in 5s"}}
+	closed := []host.Step{{Name: "Port", State: host.StepFail, Text: "7443 gave no answer in 5 s"}}
 	for what, x := range map[string]struct {
 		own     conf.OwnAgent
 		steps   []host.Step

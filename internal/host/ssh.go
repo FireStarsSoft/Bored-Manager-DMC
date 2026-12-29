@@ -8,6 +8,8 @@ import (
 	"net"
 	"strconv"
 	"time"
+
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // sshSilent is why a computer takes no new job while nobody could get to it.
@@ -33,7 +35,7 @@ func greets(ctx context.Context, port int) error {
 	case string(b[:n]) == want:
 		return nil
 	case ctx.Err() != nil:
-		return fmt.Errorf("it takes connections and says nothing for %s", greetMost)
+		return fmt.Errorf("it takes connections and says nothing for %s", view.Lasts(greetMost))
 	case err != nil:
 		var op *net.OpError
 		if errors.As(err, &op) {

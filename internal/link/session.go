@@ -11,6 +11,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
@@ -109,9 +110,9 @@ func (s *session) run(ctx context.Context) error {
 			return ctx.Err()
 		case <-s.limit.C:
 			if !s.welcome {
-				return fmt.Errorf("the controller did not greet within %s", helloTime)
+				return fmt.Errorf("the controller did not greet within %s", view.Lasts(helloTime))
 			}
-			return fmt.Errorf("the controller did not answer within %s", s.patient)
+			return fmt.Errorf("the controller did not answer within %s", view.Lasts(s.patient))
 		case r := <-asks:
 			s.send(r)
 		case out <- frame:

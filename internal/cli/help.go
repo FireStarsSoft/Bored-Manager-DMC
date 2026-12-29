@@ -130,7 +130,9 @@ stdout, stderr, DMC_* and the exit code), back (the seat is free again). It
 starts no WSL, and opens no machine that is closed. Where dmc-agent is, the
 commands go as those of dmc run --there: over a direct connection when that is
 on there, and with ssh_for_jobs of client.toml. When one of these does not work,
-the next one is taken, and the result says why.
+the next one is taken, and the result says why. How fast the line to the
+controller was when it was measured last stands there too, where that is known.
+It never makes a test fail.
 
 --full then waits up to 2 minutes for a second seat, and does what the machine
 has: data (64 MiB there and back), load (what dmc job measures of 2 threads and
@@ -174,7 +176,8 @@ ssh that the data of a job takes. A machine whose agent comes over SSH has only
 the second one. The name of this computer measures its line to the controller;
 from WSL that is another ssh, and its figure is not put into the tables.
 A job on one of the two computers would lose speed by it, and disturb it.
-dmc machines and dmc job show the results. measure_speed does not stop this.
+dmc machines, dmc job, dmc screen and dmc test show the results. No test fails
+by them. measure_speed does not stop this.
 speed_gb_per_day in agent.toml there says how much may be measured in a day.
 Exit code 3: no such machine, no way to it, or it does not allow it; 69: no
 controller, door or agent, or one that is too old, or only one half was

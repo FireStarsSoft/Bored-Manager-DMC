@@ -6,7 +6,6 @@ import (
 	"fmt"
 	mathrand "math/rand/v2"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -382,7 +381,7 @@ func TestDriveCut(t *testing.T) {
 		"a holder that nobody has asked": func(p *place, o Options, q Request) {
 			_, _, _, err := o.place(q)
 			args := p.do("hold", p.on("d", q))
-			c := exec.Command(args[0], args[1:]...)
+			c := fromOutside(args)
 			if err := errors.Join(err, c.Start()); err != nil {
 				t.Error(err)
 			}

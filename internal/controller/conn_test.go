@@ -155,8 +155,8 @@ func TestASilentConnectionEnds(t *testing.T) {
 			time.Sleep(30 * time.Second)
 			busy.queue()
 		}
-		quiet.bye(true, "nothing was heard for 1m30s")
-		never.bye(true, "nothing was heard for 1m30s")
+		quiet.bye(true, "nothing was heard for 90 s")
+		never.bye(true, "nothing was heard for 90 s")
 		if waited := time.Since(at); waited != 2*time.Minute {
 			t.Errorf("it took %s", waited)
 		}

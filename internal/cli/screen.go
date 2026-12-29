@@ -33,7 +33,7 @@ func screen(c command, args []string, s streams) int {
 	in, isFile := s.in.(*os.File)
 	out, isToo := s.out.(*os.File)
 	if !isFile || !isToo {
-		s.say("the screen needs a terminal; dmc queue writes the same as text")
+		s.say("the screen needs a terminal; dmc queue and dmc machines write what is there now as text")
 		return codeWrong
 	}
 	d, err := newDesk()

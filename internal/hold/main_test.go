@@ -409,6 +409,14 @@ type wireTap struct {
 	cut int // after so many bytes from there it is cut; 0: never
 }
 
+// fromOutside makes the command for what a test itself starts. It is not where this program is just then: that can be the folder of a command of another test, see
+// dial in job.go, and on Windows nobody can remove a folder in which somebody is.
+func fromOutside(args []string) *exec.Cmd {
+	c := exec.Command(args[0], args[1:]...)
+	c.Dir = os.TempDir()
+	return c
+}
+
 func (p *place) dial(ctx context.Context) (io.ReadWriteCloser, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -418,7 +426,7 @@ func (p *place) dial(ctx context.Context) (io.ReadWriteCloser, error) {
 		args = []string{"in", p.base, "exit", "3"}
 	}
 	args = append(append(p.shell[:len(p.shell):len(p.shell)], self), args...)
-	w := &wireTap{c: exec.Command(args[0], args[1:]...), mute: make(chan struct{}), gone: make(chan struct{})}
+	w := &wireTap{c: fromOutside(args), mute: make(chan struct{}), gone: make(chan struct{})}
 	w.c.Env = append(os.Environ(), "DMC_TEST_THERE=yes")
 	var err error
 	if w.in, err = w.c.StdinPipe(); err != nil {

@@ -349,8 +349,8 @@ func machineTable(a *view.Answer, more, narrow bool) table {
 			status[0] = "closed"
 			if b := m.Closed; b != nil {
 				status[0] += ": " + b.Why
-				if b.Kind == "silent" && b.Machine == m.Name {
-					status[0] = "closed: " + silent(a, m, b.Why)
+				if b.Kind == "silent" {
+					status[0] = "closed: " + silent(a, b)
 				}
 			}
 		}
@@ -530,8 +530,8 @@ func starts(a *view.Answer, j view.Job, narrow bool) []string {
 		for k := range blocks {
 			b := &blocks[k]
 			b.Ends = b.Ends.In(at)
-			if m := slices.IndexFunc(a.Machines, func(m view.Machine) bool { return m.Name == b.Machine }); b.Kind == "silent" && m >= 0 {
-				b.Why = silent(a, a.Machines[m], b.Why)
+			if b.Kind == "silent" {
+				b.Why = silent(a, b)
 			}
 		}
 		j.Choices[i].Blocks = blocks
@@ -539,11 +539,13 @@ func starts(a *view.Answer, j view.Job, narrow bool) []string {
 	return view.StartsAt(j, a.Made, narrow)
 }
 
-func silent(a *view.Answer, m view.Machine, why string) string {
-	if m.Read.IsZero() {
-		return why
+// silent says since when the machine that a block names is silent, which may be one around the machine that is closed.
+func silent(a *view.Answer, b *view.Block) string {
+	i := slices.IndexFunc(a.Machines, func(m view.Machine) bool { return m.Name == b.Machine })
+	if i < 0 || a.Machines[i].Read.IsZero() {
+		return b.Why
 	}
-	return m.Name + " has not reported for " + view.Ago(a.Made.Sub(m.Read))
+	return b.Machine + " has not reported for " + view.Ago(a.Made.Sub(a.Machines[i].Read))
 }
 
 // zone is where times of day are shown.

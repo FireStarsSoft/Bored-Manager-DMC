@@ -294,7 +294,7 @@ func TestAMeasurementIsCut(t *testing.T) {
 
 		owner, over = begin()
 		is("the agent does not say what it has got", <-over, speed.Time)
-		if a := d.last(owner, true); a.OK || a.Lacks != LacksAgent || !strings.Contains(a.Why, "did not end within 13s") {
+		if a := d.last(owner, true); a.OK || a.Lacks != LacksAgent || !strings.Contains(a.Why, "did not end within 13 s") {
 			t.Errorf("%+v", a)
 		}
 

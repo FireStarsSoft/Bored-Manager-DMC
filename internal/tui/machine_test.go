@@ -493,6 +493,85 @@ func TestTheDrivesOfAMachineInTrouble(t *testing.T) {
 	says(t, "a list without it", m.Draw(120, 40).Text(), "Drive data (GiB)", " not there", "!!Not known now")
 }
 
+// piece finds the piece of a picture with exactly this text.
+func piece(t *testing.T, s Screen, text string) Span {
+	t.Helper()
+	for _, r := range s {
+		for _, p := range r {
+			if p.Text == text {
+				return p
+			}
+		}
+	}
+	t.Fatalf("no piece %q in\n%s", text, s.Text())
+	return Span{}
+}
+
+// The numbers of a machine that is lost are old: none of them stands there as if it were of now.
+func TestOldNumbersAreDim(t *testing.T) {
+	page := func(change func(*view.Machine)) Screen {
+		m := with("machinegap").model(t)
+		change(&m.Data.Machines[0])
+		return m.Draw(140, 60)
+	}
+	numbers := []string{"295 of 930 GiB free", "214 of 1863 GiB free", "6.0", "81 °C, limit 90", "295", "214"} // two of drives, commit, and over the charts
+	hot := func(v *view.Machine) { v.TempC, v.MaxTempC = 81, 90 }
+	now := page(hot)
+	lost := page(func(v *view.Machine) {
+		hot(v)
+		v.Open, v.Lost, v.Read, v.Closed = false, true, v.Read.Add(-time.Minute), &view.Block{Kind: "silent", Machine: v.Name, Why: "no contact with " + v.Name}
+	})
+	for _, n := range numbers {
+		if p := piece(t, now, n); p.Tone != Text {
+			t.Errorf("%q of now has tone %d", n, p.Tone)
+		}
+		if p := piece(t, lost, n); p.Tone != Dim || p.Bold {
+			t.Errorf("%q of a lost machine has tone %d, bold %v", n, p.Tone, p.Bold)
+		}
+	}
+	for _, name := range []string{"D", "E"} {
+		if p := piece(t, lost, name); p.Tone != Text || !p.Bold {
+			t.Errorf("the name of drive %s: %+v", name, p)
+		}
+	}
+	// Its agent is there and lists the drives, and only the numbers of the last reading are old.
+	trouble := page(func(v *view.Machine) {
+		v.Open, v.Read, v.Closed = false, v.Read.Add(-time.Minute), &view.Block{Kind: "trouble", Machine: v.Name, Why: v.Name + ": its counters cannot be read"}
+	})
+	for text, want := range map[string]Tone{"295 of 930 GiB free": Text, "295": Text, "6.0": Dim} {
+		if p := piece(t, trouble, text); p.Tone != want {
+			t.Errorf("%q in a trouble has tone %d, want %d", text, p.Tone, want)
+		}
+	}
+	gone := page(func(v *view.Machine) {
+		v.Open, v.Lost, v.Closed = false, true, &view.Block{Kind: "silent", Machine: v.Name}
+		v.Drives[0].Gone = true
+	})
+	for _, r := range gone { // beside its name, and over its chart
+		for _, p := range r {
+			if p.Text == "not there" && (p.Tone != Dim || p.Bold) {
+				t.Errorf("what was not there then: %+v", p)
+			}
+		}
+	}
+}
+
+// As drawn: a machine that is open is nothing to look at, and a job on its page has a plain ID. A closed one stands out.
+func TestWhatStandsOutOnThePageOfAMachine(t *testing.T) {
+	s := with("machine").model(t).Draw(120, 30)
+	if p := piece(t, s, "Open"); p.Tone != Dim || p.Bold {
+		t.Errorf("open: %+v", p)
+	}
+	if p := piece(t, s, "j142 e2e-smoke: 16 threads, 12 GiB of RAM"); p.Tone != Text || p.Bold {
+		t.Errorf("the job: %+v", p)
+	}
+	m := with("trouble").model(t)
+	m.Page, m.Machine = Machine, "lab-1"
+	if p := piece(t, m.Draw(120, 30), "Closed: 78 °C"); p.Tone != Bad || !p.Bold {
+		t.Errorf("closed: %+v", p)
+	}
+}
+
 func TestScale(t *testing.T) {
 	for v, want := range map[float64]string{64: "64", 15.5: "16", 7.75: "7.8", 3.5: "3.5", 4: "4", 0.96: "1", 99999: "99999", 122880: "120T"} {
 		if got := scale(v*8, 8); got != want {

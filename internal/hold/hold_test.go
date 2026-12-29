@@ -9,8 +9,8 @@ import (
 	mathrand "math/rand/v2"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -247,7 +247,7 @@ func TestHoldNobodyCame(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := p.do("hold", o.record(q.Name))
-	if out, err := exec.Command(args[0], args[1:]...).CombinedOutput(); err != nil {
+	if out, err := fromOutside(args).CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
 	if s := p.state(q); s != claimed {
@@ -795,7 +795,8 @@ func TestHoldSuspends(t *testing.T) {
 	p.reachable(true)
 	n = p.dots("ticks")
 	until(t, "it to go on", func() bool { return p.dots("ticks") > n+5 })
-	until(t, "the note", func() bool { return strings.Contains(c.notes.String(), q.Job+" was suspended for ") })
+	note := regexp.MustCompile(regexp.QuoteMeta(q.Job) + ` was suspended for \d+ s because nobody was connected to it`)
+	until(t, "the note", func() bool { return note.MatchString(c.notes.String()) })
 	c.Stop()
 	c.Stop()
 	c.Wait()

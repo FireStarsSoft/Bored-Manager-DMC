@@ -339,6 +339,9 @@ func TestAServerThatDoesNotWork(t *testing.T) {
 			b.answers = []string{"y"}
 			b.ends(Failed, o)
 			b.has("That did not work: ", c.says, "win-2 is measured but takes no job")
+			if name == "no answer" {
+				b.has(" within 1 s")
+			}
 			after := slices.DeleteFunc(b.snapshot(), func(line string) bool { return line == filepath.Join("home", jobsFolder) })
 			if !slices.Equal(before, after) {
 				t.Errorf("before:\n%s\nafter:\n%s", strings.Join(before, "\n"), strings.Join(after, "\n"))

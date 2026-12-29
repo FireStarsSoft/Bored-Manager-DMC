@@ -244,7 +244,7 @@ func TestNoAnswer(t *testing.T) {
 			if took := time.Since(start); took != 20*time.Second {
 				t.Errorf("cut after %s", took)
 			}
-			contains(t, c.State().Err, "did not answer within 20s")
+			contains(t, c.State().Err, "did not answer within 20 s")
 		})
 	}
 	// An answer in time gives the next request its own time.
@@ -290,7 +290,7 @@ func TestNoWelcome(t *testing.T) {
 		}
 		time.Sleep(time.Second)
 		synctest.Wait()
-		contains(t, c.State().Err, "did not greet within 30s")
+		contains(t, c.State().Err, "did not greet within 30 s")
 		if ready(c.Lines()) || ready(c.Up()) {
 			t.Error("something came without a welcome")
 		}

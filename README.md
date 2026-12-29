@@ -95,7 +95,7 @@ controller; only a key that is restricted to a role cannot use them, see [What i
 | Command | What it does |
 |---|---|
 | `dmc queue`, `dmc job <id>` | Shows what runs, what waits and why; all about one job |
-| `dmc machines`, `dmc screen` | Shows the machines and what is free there; everything in the terminal, always up to date |
+| `dmc machines`, `dmc screen` | Shows the machines and what is free there; everything in the terminal, always up to date: see [The screen](#the-screen) |
 | `dmc mine --project <name>` | Lists the jobs of a project, with those that ended in the last 7 days |
 | `dmc history` | Lists jobs that have ended, and what they used |
 | `dmc probe` | Measures this computer; needs no controller |
@@ -440,6 +440,18 @@ On Linux the desktop has to show icons of the kind StatusNotifierItem. KDE Plasm
 AppIndicator. Where nothing shows them, `dmc-agent tray` says so after a minute and ends, and the agent works all the same:
 `dmc-agent status` says what the icon would.
 
+### The screen
+
+`dmc screen` shows for each machine what is free of its threads, its RAM and its disk and, where the window has room, its
+CPU in the last hour. Below that are the jobs that run and those that wait. Tab goes from list to list, the arrows move the
+mark, and Enter opens the page of a job or of a machine. The page of a machine has charts of its CPU, its RAM and its
+drives; ← and → change between the last hour, 6 hours, 24 hours and 7 days. `?` explains every sign and every key.
+
+`dmc screen --refresh 250` refreshes one screen at another rate, and `+` and `-` change it while it runs. That changes
+nothing for the queue. `refresh_ms` can: when one round of an agent takes longer than `refresh_ms`, its reports come
+slower than that, and a seat whose work has ended is given back later, never earlier. The same holds for an agent of
+version 0.1.0, which reports every 5 seconds: update the agents soon after the controller.
+
 ### Faster ways for the data of a job
 
 The data of `dmc run --there` to a machine behind the door goes through the controller, encrypted from end to end. Two
@@ -471,7 +483,7 @@ dmc-agent direct on            # --port 7444 is the usual one
   seconds, for the addresses of your computer only. Everybody else is cut off before a byte.
 - Behind it is the SSH server for jobs, with the same keys as before. Your ssh takes only the server key that it knows by the
   `HostKeyAlias` of the machine, so another computer at that address gets nothing.
-- Only dmc of this version or a newer one can ask, on your computer and on the controller. Turn it off before you put an older
+- Only dmc 0.4.0 or a newer one can ask, on your computer and on the controller. Turn it off before you put an older
   `dmc-agent` there: that one refuses `direct_port` in its `agent.toml`.
 
 ### How fast the lines are
@@ -489,6 +501,9 @@ carry. `dmc speedtest` and a job with `--there` measure the way that the data of
 one of the faster ones above. A job without `--there` is measured without the direct connection. Both figures stand in the same
 place: the last one counts, and for half an hour no other job measures again. A script that calls another ssh can get more: on
 Windows the one of Git Bash may send several times as fast. The figure decides nothing.
+
+[`dmc screen`](#the-screen) shows both figures too: that of the controller beside each machine, and that of a job on the page of
+the job. [`dmc test`](#test-a-machine) shows the one between the machine and the controller.
 
 `measure_speed = false` in `machines.toml` turns this off. Delete that line before you put a controller of before 0.4 back:
 that one refuses the file and does not start. `dmc speedtest <machine>` measures at once, also then, and its result takes the
@@ -537,6 +552,8 @@ machine has, in at most 10 minutes for all:
   gives its seat back.
 - It starts no WSL, opens no machine that is closed, and waits in the queue like every other job. The jobs are of the project
   `dmc`, so a machine that is only for approved projects needs `dmc allow <machine> --project dmc --until <day>`.
+- With the result stands how fast the line between the machine and the controller was when it was measured last. The test itself
+  does not measure it, and this figure never makes a test fail: see [How fast the lines are](#how-fast-the-lines-are).
 - It cannot be typed inside a `dmc run`.
 
 Exit code 0 means that every runner is ok, 1 that one has failed, and 75 that nothing has failed but something was busy or not
@@ -570,16 +587,6 @@ ssh    = "linux-2"
   A job on any other machine that the files no longer have stops it too, so look at `dmc queue` before the restart.
 - When a machine of that name comes back later, a pause is forgotten, and what `dmc allow` gave is not. To take that back, run
   `dmc allow <machine> --project <project> --until 2000-01-01` before you delete the file.
-
-`dmc screen` shows for each machine what is free of its threads, its RAM and its disk and, where the window has room, its
-CPU in the last hour. Below that are the jobs that run and those that wait. Tab goes from list to list, the arrows move the
-mark, and Enter opens the page of a job or of a machine. The page of a machine has charts of its CPU, its RAM and its
-drives; ← and → change between the last hour, 6 hours, 24 hours and 7 days. `?` explains every sign and every key.
-
-`dmc screen --refresh 250` refreshes one screen at another rate, and `+` and `-` change it while it runs. That changes
-nothing for the queue. `refresh_ms` can: when one round of an agent takes longer than `refresh_ms`, its reports come
-slower than that, and a seat whose work has ended is given back later, never earlier. The same holds for an agent of
-version 0.1.0, which reports every 5 seconds: update the agents soon after the controller.
 
 ## On Windows
 

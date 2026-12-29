@@ -356,7 +356,7 @@ func (c *Call) talk(l *line, up func()) (*End, error) {
 // explain says what a person would wonder about.
 func (c *Call) explain(old, s State) {
 	if s.Slept > 0 && old.What == "" {
-		c.a.Note(fmt.Sprintf("%s was suspended for %v because nobody was connected to it. It goes on", c.name, time.Duration(s.Slept)*time.Second))
+		c.a.Note(fmt.Sprintf("%s was suspended for %s because nobody was connected to it. It goes on", c.name, view.Ago(time.Duration(s.Slept)*time.Second)))
 	}
 	if s.Among != "" && !c.among {
 		c.among = true

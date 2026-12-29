@@ -38,7 +38,7 @@ const keyEvent = 1
 func open(in, out *os.File) (terminal, error) {
 	t := &console{out: out, in: windows.Handle(in.Fd()), screen: windows.Handle(out.Fd())}
 	if windows.GetConsoleMode(t.in, &t.oldIn) != nil || windows.GetConsoleMode(t.screen, &t.oldTo) != nil {
-		return nil, errors.New("the screen needs a terminal: in the window of Git Bash start it with winpty; dmc queue writes the same as text")
+		return nil, errors.New("the screen needs a terminal: in the window of Git Bash start it with winpty; dmc queue and dmc machines write what is there now as text")
 	}
 	var err error
 	if t.wake, err = windows.CreateEvent(nil, 1, 0, nil); err != nil {

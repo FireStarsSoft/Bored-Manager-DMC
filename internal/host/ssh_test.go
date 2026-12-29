@@ -61,7 +61,7 @@ func TestGreets(t *testing.T) {
 	}
 	ctx, stop := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer stop()
-	if err := greets(ctx, greet(t, here, "").port); err == nil || !strings.Contains(err.Error(), "says nothing") {
+	if err := greets(ctx, greet(t, here, "").port); err == nil || !strings.Contains(err.Error(), "says nothing for 10 s") {
 		t.Errorf("a silent one: %v", err)
 	}
 }

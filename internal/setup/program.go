@@ -381,7 +381,7 @@ func (s *setup) shows(ctx context.Context, t trial) error {
 		why, unsure = s.tried(ctx, t.why)
 	}
 	if why != "" {
-		return fmt.Errorf("the door has not let the new version in within %s: %s", s.Waits.Door, why)
+		return fmt.Errorf("the door has not let the new version in within %s: %s", view.Lasts(s.Waits.Door), why)
 	}
 	if unsure != "" {
 		s.say("The new version runs. Nobody can tell yet whether it gets a connection: %s. The one before had none either, so the new one stays.", strings.TrimRight(unsure, "."))

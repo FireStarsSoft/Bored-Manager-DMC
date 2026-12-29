@@ -391,6 +391,27 @@ func choiceSequences() []sequence {
 			}
 		}),
 
+		seq("Blocks: an inner machine is silent with the one around it", func() setup { return office() }, func(d *desk) {
+			silent := func(name, by string) {
+				m := d.machine(name)
+				d.ok(m.Closed != nil && m.Closed.Kind == BlockSilent && m.Closed.Machine == by && m.Why == "no contact with "+by, "%s is closed by %s: %+v", name, by, m.Closed)
+			}
+			d.at(1)
+			d.ok(d.machine("win-1/wsl").Open, "open")
+			d.sites["win-1/wsl"].unread = true
+			d.at(4)
+			silent("win-1/wsl", "win-1/wsl") // only that one
+			d.ok(d.machine("win-1").Open, "the one around it is read")
+			d.sites["win-1/wsl"].unread = false
+			d.at(7)
+			d.sites["win-1"].away = true
+			d.at(10)
+			silent("win-1", "win-1")
+			silent("win-1/wsl", "win-1")
+			d.apply(Report{Machine: "win-1", Troubles: []Trouble{{"win-1", "its counters cannot be read"}}})
+			silent("win-1/wsl", "win-1/wsl") // its agent is there
+		}),
+
 		// The rest that jobs show.
 		seq("Exit: only of the command whose end closes the seat", wide(20, 20), func(d *desk) {
 			exit := func(name, who, step string, code int64) Result {

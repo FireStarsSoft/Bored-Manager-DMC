@@ -89,6 +89,9 @@ func (m Model) fromThen(width int) [][]Span {
 func (m Model) standing(v *view.Machine) []Span {
 	state, why := m.state(v, false)
 	out := row(state[0])
+	if v.Open { // the usual, so it does not stand out
+		out = row(say(Dim, state[0].Text))
+	}
 	also := func(text string) { out = append(out, say(Dim, ", "+text)) }
 	if !v.Open {
 		for _, s := range state[1:] {
@@ -119,14 +122,17 @@ func (m Model) facts(width int, v *view.Machine) (rows [][]Span) {
 	if text := takes(m.Data, v); text != "" {
 		about("Takes", say(Text, text))
 	}
+	past, gone := silent(m.Data, v), unseen(m.Data, v)
 	room := func(free *int64, size int64) []Span {
+		text := "not known"
 		switch {
 		case free == nil:
-			return row(say(Text, "not known"))
 		case size <= 0:
-			return row(say(Text, whole(*free, 1<<30)+" GiB free"))
+			text = whole(*free, 1<<30) + " GiB free"
+		default:
+			text = whole(*free, 1<<30) + " of " + whole(size, 1<<30) + " GiB free"
 		}
-		return row(say(Text, whole(*free, 1<<30)+" of "+whole(size, 1<<30)+" GiB free"))
+		return row(then(gone, say(Text, text)))
 	}
 	if len(v.Drives) > 0 {
 		var all []Span
@@ -137,7 +143,7 @@ func (m Model) facts(width int, v *view.Machine) (rows [][]Span) {
 			}
 			all = append(all, strong(Text, driveName(v, d.Name)), say(Text, driveKind(d)+", "))
 			if d.Gone {
-				all = append(all, strong(Bad, "not there"))
+				all = append(all, then(gone, strong(Bad, "not there")))
 			} else {
 				all = append(all, room(d.Free, d.Size)...)
 			}
@@ -158,10 +164,10 @@ func (m Model) facts(width int, v *view.Machine) (rows [][]Span) {
 		if v.Free.Commit < 0 {
 			free.Tone = Bad
 		}
-		about("Commit", free, say(Text, " of "+whole(v.Total.Commit, 1<<30)+" GiB free. It can run out while RAM is still free"))
+		about("Commit", then(past, free), then(past, say(Text, " of "+whole(v.Total.Commit, 1<<30)+" GiB free")), say(Text, ". It can run out while RAM is still free"))
 	}
 	if v.MaxTempC > 0 && known && v.TempC > 0 {
-		about("Temperature", say(Text, fmt.Sprintf("%.0f °C, limit %.0f", v.TempC, v.MaxTempC)))
+		about("Temperature", then(past, say(Text, fmt.Sprintf("%.0f °C, limit %.0f", v.TempC, v.MaxTempC))))
 	}
 	what := "Holding Seats"
 	for i := range m.Data.Running {
@@ -177,13 +183,26 @@ func (m Model) facts(width int, v *view.Machine) (rows [][]Span) {
 		if on(j) != v.Name {
 			in = " in " + on(j)
 		}
-		about(what, strong(Text, j.ID), say(Text, " "+j.Name+in+": "+threads(given.CPU)+", "+gib(given.Mem)+" of RAM"))
+		about(what, say(Text, j.ID+" "+j.Name+in+": "+threads(given.CPU)+", "+gib(given.Mem)+" of RAM"))
 		what = ""
 	}
 	if what != "" {
 		about(what, say(Text, "None"))
 	}
 	return rows
+}
+
+// unseen: also what is known of the drives of the machine is old. In a trouble its agent has listed them all the same.
+func unseen(a *view.Answer, v *view.Machine) bool {
+	return silent(a, v) && !(v.Closed != nil && v.Closed.Kind == "trouble")
+}
+
+// then is a number, dim when it is old: only new ones stand out.
+func then(old bool, s Span) Span {
+	if old {
+		s.Tone, s.Bold = Dim, false
+	}
+	return s
 }
 
 // unlisted: the machine is in trouble, and there is no list of its drives. Then Disk is from the last reading before that.
@@ -299,11 +318,11 @@ func (m Model) charts(v *view.Machine, c *view.Curve) (all []graph) {
 		case left == nil && len(v.Drives) == 0: // the machine cannot be read, or its agent no longer lists them
 			g.now = row(say(Dim, "Not known now"))
 		case left == nil:
-			g.now = row(strong(Bad, "not there"))
+			g.now = row(then(unseen(m.Data, v), strong(Bad, "not there")))
 		case size > 0:
-			g.now = row(strong(Text, whole(*left, 1<<30)), say(Dim, " of "+whole(size, 1<<30)+" free"))
+			g.now = row(then(unseen(m.Data, v), strong(Text, whole(*left, 1<<30))), say(Dim, " of "+whole(size, 1<<30)+" free"))
 		default:
-			g.now = row(strong(Text, whole(*left, 1<<30)), say(Dim, " free"))
+			g.now = row(then(unseen(m.Data, v), strong(Text, whole(*left, 1<<30))), say(Dim, " free"))
 		}
 		all = append(all, g)
 	}

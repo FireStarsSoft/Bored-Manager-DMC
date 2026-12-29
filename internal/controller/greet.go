@@ -29,7 +29,7 @@ func (c *Controller) listen(k *conn) {
 	defer k.close()
 	lines := wire.NewReader(k.rw, wire.MostCommand)
 	limit := c.o.Conf.Sched.Times.HolderLost
-	silent := time.AfterFunc(limit, func() { k.bye(true, fmt.Sprintf("nothing was heard for %s", limit)) })
+	silent := time.AfterFunc(limit, func() { k.bye(true, fmt.Sprintf("nothing was heard for %s", view.Lasts(limit))) })
 	defer silent.Stop()
 	next := func() (wire.Line, error) {
 		l, err := lines.Next()

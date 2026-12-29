@@ -212,6 +212,11 @@ func TestASilentMachine(t *testing.T) {
 	if got := overview(a, 0); !strings.Contains(got, "closed: "+m.Name+" has not reported for 4 min\n") {
 		t.Errorf("since when is it silent?\n%s", got)
 	}
+	in := &a.Machines[1] // closed with the one around it, which is named with its own time
+	in.Open, in.Read, in.Closed = false, a.Made.Add(-9*time.Minute), m.Closed
+	if got := machinesText(a, 0); in.Parent != m.Name || strings.Count(got, "closed: "+m.Name+" has not reported for 4 min\n") != 2 {
+		t.Errorf("the one inside %s:\n%s", m.Name, got)
+	}
 }
 
 // The controller was off for ten hours: the job has waited less than the time since it came. The day of a time is still right.

@@ -671,6 +671,40 @@ func TestRoom(t *testing.T) {
 	says(t, "more strays than there is room for", m.Draw(120, 40).Text(), "service-1,", "…\n", "!!service-59")
 }
 
+// A page that is a little too long gives away as many blank rows as it needs, those between the sections last. All its other rows stay.
+func TestBlankRowsGoOneByOne(t *testing.T) {
+	m := with("runningjob").model(t)
+	rows := func(h int) []string {
+		return strings.Split(strings.TrimSuffix(m.fit(120, h).Draw(120, h).Text(), "\n"), "\n")
+	}
+	whole := slices.DeleteFunc(rows(60), func(r string) bool { return r == "" })
+	before := func(rows []string, text string) bool {
+		i := slices.IndexFunc(rows, func(r string) bool { return strings.HasPrefix(r, text) })
+		return i > 0 && rows[i-1] == ""
+	}
+	order := []string{"Project ", "Holds 16 threads", "j142 e2e-smoke ─", "What Happened ─", "Containers ─", "Used ─"}
+	for gone := range len(order) + 1 { // with 31 rows everything is there, up to the row above the keys
+		got := rows(31 - gone)
+		for i, text := range order {
+			if before(got, text) != (i >= gone) {
+				t.Errorf("%d rows are missing: the one before %q is there: %v\n%s", gone, text, before(got, text), strings.Join(got, "\n"))
+			}
+		}
+		if left := slices.DeleteFunc(got, func(r string) bool { return r == "" }); !slices.Equal(left, whole) {
+			t.Errorf("%d rows are missing, and the text is not the same:\n%s", gone, strings.Join(left, "\n"))
+		}
+	}
+	// What has to be scrolled moves by whole steps: the row below comes up, and nothing else changes.
+	for skip := range 3 {
+		m.Skip = skip
+		one := rows(22)
+		m.Skip++
+		if two := rows(22); !slices.Equal(one[2:21], two[1:20]) {
+			t.Errorf("it jumps from %d to %d:\n%s\n\n%s", skip, skip+1, strings.Join(one, "\n"), strings.Join(two, "\n"))
+		}
+	}
+}
+
 // The runners that could take the job come first, whatever their order in the answer.
 func TestOrderOfTheAnswers(t *testing.T) {
 	a := answer(t, "screen-busy")

@@ -16,6 +16,8 @@ import (
 	"os"
 	"slices"
 	"time"
+
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 const (
@@ -85,7 +87,7 @@ const Format = 1
 var (
 	errEnded  = errors.New("the connection ended before the speed could be counted. It was cut, or speed_gb_per_day over there is used up")
 	errSilent = errors.New("nothing has arrived while it was counted")
-	errLate   = fmt.Errorf("the other side did not end within %s", Time)
+	errLate   = fmt.Errorf("the other side did not end within %s", view.Lasts(Time))
 	errWrong  = errors.New("what the other side says that it has counted cannot be right")
 )
 

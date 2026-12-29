@@ -115,7 +115,7 @@ func TestNoTerminal(t *testing.T) {
 	}
 	defer r.Close()
 	defer w.Close()
-	if err := Run(t.Context(), &helperSource{}, r, w, 0); err == nil || !strings.Contains(err.Error(), "needs a terminal") {
+	if err := Run(t.Context(), &helperSource{}, r, w, 0); err == nil || !strings.Contains(err.Error(), "needs a terminal") || !strings.HasSuffix(err.Error(), "; dmc queue and dmc machines write what is there now as text") {
 		t.Errorf("%v", err)
 	}
 }

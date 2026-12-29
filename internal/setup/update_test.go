@@ -106,7 +106,7 @@ func TestAnUpdateWhateverIsDown(t *testing.T) {
 					case unsure:
 						b.has("Updated: ", "The new version runs. Nobody can tell yet whether it gets a connection: ", ". The one before had none either, so the new one stays.\n", "Not right yet: ")
 					case back:
-						b.has("The agent was not installed: the door has not let the new version in within 700ms: ", ". The one before is back, and runs\n")
+						b.has("The agent was not installed: the door has not let the new version in within 0.7 s: ", ". The one before is back, and runs\n")
 					}
 				})
 			}
@@ -226,7 +226,7 @@ func TestAnUpdateWhileTheConnectionIsNew(t *testing.T) {
 	o := b.optionsOf(b.program(otherAgent))
 	o.Terminal = false
 	b.ends(Away, o)
-	b.has("The agent was not installed: the door has not let the new version in within 1.5s: it is not connected: " + host.First + ". The one before is back, and runs\n")
+	b.has("The agent was not installed: the door has not let the new version in within 1.5 s: it is not connected: " + host.First + ". The one before is back, and runs\n")
 	if is, _ := os.ReadFile(b.target()); string(is) != goodAgent || !b.works() {
 		t.Errorf("the program is %q, runs: %v", is, b.works())
 	}

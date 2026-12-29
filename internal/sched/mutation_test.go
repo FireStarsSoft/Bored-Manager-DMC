@@ -115,6 +115,7 @@ func mutations() []mutation {
 `, ``),
 		broken("a closed machine keeps its door for ever", machine, `return !since.IsZero() && s.past(since, s.lay.times.ClosedDoor)`, `return false && since.IsZero()`),
 		broken("a closed machine has no door from the first moment", machine, `return !since.IsZero() && s.past(since, s.lay.times.ClosedDoor)`, `return !since.IsZero()`),
+		broken("an inner machine is silent by itself while the one around it is", machine, `		case closed != nil && closed.Kind == BlockSilent:`, `		case closed != nil && closed.Kind == BlockSilent && silent == nil:`),
 		broken("a machine counts as closed only by what is wrong with itself", machine, `		if t.shut(i) == nil {`, `		if t.shutItself(i) == nil {`),
 		broken("a ticket on a long closed machine counts at the doors of others", admit, `!q.Parked && !s.doorless(m)`, `!q.Parked`),
 		broken("a parked ticket counts at the doors of others", admit, `m >= 0 && !q.Parked && `, `m >= 0 && `),

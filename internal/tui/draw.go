@@ -113,16 +113,25 @@ func (m Model) page(width, height int) [][]Span {
 	return append(rows, footer(width, keys...))
 }
 
-// window says which rows of a text are shown. Blank rows go first when there is little room.
+// window says which rows of a text are shown. When there is little room, blank rows go first, as many as are too many: those inside a section, then
+// the one below the header, and at last those between the sections, each time from the bottom up.
 func window(body [][]Span, skip, room int) (int, int, [][]Span) {
-	if len(body) > room {
-		var tight [][]Span
-		for _, r := range body {
-			if r != nil {
-				tight = append(tight, r)
+	kind := func(i int) int {
+		switch {
+		case i == 0:
+			return 1
+		case i+1 < len(body) && slices.ContainsFunc(body[i+1], func(s Span) bool { return s.Tone == Rule }):
+			return 2
+		}
+		return 0
+	}
+	body = slices.Clone(body)
+	for k := range 3 {
+		for i := len(body) - 1; i >= 0 && len(body) > room; i-- {
+			if body[i] == nil && kind(i) == k {
+				body = slices.Delete(body, i, i+1)
 			}
 		}
-		body = tight
 	}
 	return min(max(skip, 0), max(0, len(body)-room)), room, body
 }

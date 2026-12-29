@@ -422,7 +422,7 @@ func (s *setup) serve(ctx context.Context) (err error) {
 	}
 	for end := time.Now().Add(s.Waits.Server); !greets(port); {
 		if time.Now().After(end) || ctx.Err() != nil {
-			return fmt.Errorf("the SSH server does not answer on port %d within %s%s", port, s.Waits.Server, lastLine(o.log))
+			return fmt.Errorf("the SSH server does not answer on port %d within %s%s", port, view.Lasts(s.Waits.Server), lastLine(o.log))
 		}
 		time.Sleep(lookAgain)
 	}

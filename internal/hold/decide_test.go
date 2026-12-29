@@ -1,6 +1,7 @@
 package hold
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"net"
@@ -585,5 +586,31 @@ func TestLockFiles(t *testing.T) {
 	}
 	if got := strings.Join(all, " "); got != "lock where-s1.json where.json works works-s1" {
 		t.Error(got)
+	}
+}
+
+// This program is for a moment in the folder of a command when it looks for its holder, see dial. What another test starts in just that moment
+// must not stay there: on Windows nobody could remove that folder for as long as it lives.
+func TestWhatATestStartsIsNotInTheFolderOfAnother(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t, nil)
+	other := filepath.Join(t.TempDir(), "shop-j1")
+	if err := os.Mkdir(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	inFolder.Lock()
+	err := os.Chdir(other)
+	c, no := p.dial(t.Context())
+	back := os.Chdir(os.TempDir())
+	inFolder.Unlock()
+	if err != nil || no != nil || back != nil {
+		t.Fatal(err, no, back)
+	}
+	defer c.Close()
+	if _, err := greeting(bufio.NewReader(c)); err != nil { // so it is there
+		t.Fatal(err)
+	}
+	if err := os.Remove(other); err != nil {
+		t.Error(err)
 	}
 }

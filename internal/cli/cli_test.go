@@ -63,7 +63,7 @@ func TestTheCommandLine(t *testing.T) {
 		{"allow lab-1 --project shop --until 31/01/2027", 2, "", "--until 2027-01-31"},
 		{"pause win-1 --for 2", 2, "", "for --for: write a time as 30s, 9m or 2h"},
 		{"pause win-1 --for=-2h", 2, "", "at least 1s"},
-		{"screen", 2, "", "the screen needs a terminal"},
+		{"screen", 2, "", "the screen needs a terminal; dmc queue and dmc machines write what is there now as text"},
 		{"screen --refresh 100", 2, "", "the screen needs a terminal"},
 		{"screen --refresh 99", 2, "", "for --refresh: write whole milliseconds, from 100 to 3600000"},
 		{"screen --refresh 1s", 2, "", "write whole milliseconds"},
@@ -246,7 +246,15 @@ func TestEveryCommandHasHelp(t *testing.T) {
 			t.Errorf("dmc --help does not name %s", c.name)
 		}
 	}
-	for name, text := range map[string]string{"dmc --help": teach, "the text of dmc run --help": moreRun} {
+	if words := strings.Join(strings.Fields(moreTest), " "); !strings.Contains(words, "How fast the line to the controller was") || !strings.Contains(words, "never makes a test fail") {
+		t.Error("dmc test --help does not say what the speed in its result means")
+	}
+	for _, name := range []string{"dmc machines", "dmc job", "dmc screen", "dmc test"} {
+		if !strings.Contains(moreSpeed, name) {
+			t.Errorf("dmc speedtest --help does not say that %s shows the result", name)
+		}
+	}
+	for name, text := range map[string]string{"dmc --help": teach, "the text of dmc run --help": moreRun, "that of dmc test": moreTest, "that of dmc speedtest": moreSpeed} {
 		if n := strings.Count(text, "\n"); n > 30 {
 			t.Errorf("%s has %d lines, more than one screen", name, n)
 		}

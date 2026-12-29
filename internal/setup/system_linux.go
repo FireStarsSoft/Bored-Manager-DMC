@@ -21,6 +21,7 @@ import (
 
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/host"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/tray"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // inOwnUnit: the session that asks for an update may go through the agent that ends with it.
@@ -424,7 +425,7 @@ func (s *setup) swapApart(ctx context.Context, staged string, mine []byte) error
 		case <-time.After(lookAgain):
 		}
 	}
-	return fmt.Errorf("nobody knows how the update has ended, after %s. journalctl --user -u %s says more", runMost, unit)
+	return fmt.Errorf("nobody knows how the update has ended, after %s. journalctl --user -u %s says more", view.Lasts(runMost), unit)
 }
 
 // withoutWords is for an update that has failed and does not say how: its program cannot run here, or something has ended it on its way. before

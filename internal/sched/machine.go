@@ -71,14 +71,20 @@ func (s *State) heard(m int) bool {
 	return !at.IsZero() && s.now.Sub(at) <= s.lay.times.Stale
 }
 
-// shut says why a machine takes no new job, looking at it and at every machine around it. nil: it is open.
+// shut says why a machine takes no new job, looking at it and at every machine around it. nil: it is open. One that is silent because one
+// around it is silent has the block of that one: there is the cause.
 func (s *State) shut(m int) *Block {
+	var silent *Block
 	for _, i := range s.lay.machines[m].path {
-		if closed := s.shutItself(i); closed != nil {
+		closed := s.shutItself(i)
+		switch {
+		case closed != nil && closed.Kind == BlockSilent:
+			silent = closed
+		case closed != nil && silent == nil:
 			return closed
 		}
 	}
-	return nil
+	return silent
 }
 
 func (s *State) shutItself(i int) *Block {

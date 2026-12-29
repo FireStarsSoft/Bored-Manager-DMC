@@ -28,7 +28,7 @@ func open(in, out *os.File) (terminal, error) {
 		_, err = unix.IoctlGetTermios(int(out.Fd()), unix.TCGETS)
 	}
 	if err != nil {
-		return nil, errors.New("the screen needs a terminal; dmc queue writes the same as text")
+		return nil, errors.New("the screen needs a terminal; dmc queue and dmc machines write what is there now as text")
 	}
 	t := &tty{out: out, in: fd, old: *old, sizes: make(chan os.Signal, 1)}
 	if t.wake, t.waker, err = os.Pipe(); err != nil {
