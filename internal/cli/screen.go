@@ -64,6 +64,19 @@ func (s source) Job(ctx context.Context, id string) (*view.Answer, error) {
 
 func (s source) Next() time.Time { return s.l.State().Next }
 
+func (s source) Curves(ctx context.Context, machine string, long int64) (*view.Answer, error) {
+	a, err := s.look(ctx, wire.Read{What: "curves", Machine: machine, Span: long})
+	if f := (*failure)(nil); errors.As(err, &f) && f.code == codeWrong {
+		return nil, unknown{err} // the screen asks for nothing that this version does not have
+	}
+	return a, err
+}
+
+// unknown tells the screen that the controller does not know the question, see tui.Source.
+type unknown struct{ error }
+
+func (unknown) Unknown() bool { return true }
+
 // final tells the screen that the link does not connect again, see tui.Source.
 type final struct{ error }
 
@@ -79,7 +92,7 @@ func (s source) look(ctx context.Context, q wire.Read) (*view.Answer, error) {
 	case err != nil:
 		return nil, away(err, s.l.State())
 	case a.Code != codeOK:
-		return nil, errors.New(a.Reason)
+		return nil, &failure{a.Code, errors.New(a.Reason)}
 	}
 	return decode(json.RawMessage(a.View))
 }

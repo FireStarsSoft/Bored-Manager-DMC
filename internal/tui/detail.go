@@ -31,12 +31,7 @@ func (m Model) detail(width int) [][]Span {
 	text := min(width, readable)
 	var rows [][]Span
 	add := func(more ...[]Span) { rows = append(rows, more...) }
-	if m.Away != nil && m.Data != nil {
-		add(flow(width, strong(Bad, "The controller has not answered since "+day(m.Data.Made, m.now(), "15:04:05")+"."), say(Text, " This is from then."+m.next()))...)
-		add(m.why(width))
-	} else {
-		add(nil)
-	}
+	add(m.fromThen(width)...)
 	a, j, whole := m.job()
 	if j == nil {
 		if m.Missing != nil {
@@ -76,6 +71,9 @@ func (m Model) detail(width int) [][]Span {
 	}
 	if fast := between(a, j); fast != "" {
 		about("Speed", say(Text, fast))
+	}
+	if j.Drive != nil {
+		about("Drive", say(Text, placed(a, j)))
 	}
 	if held {
 		about("To End It", say(Text, "dmc stop "+j.ID))
@@ -153,7 +151,7 @@ func (m Model) headline(a *view.Answer, j *view.Job) []Span {
 	if j.Given != nil {
 		given = *j.Given
 	}
-	holds := "Holds " + threads(given.CPU) + " and " + gib(given.Mem)
+	holds := "Holds " + threads(given.CPU) + " and " + gib(given.Mem) + " of RAM"
 	switch j.Phase {
 	case view.PhaseQueued, view.PhaseParked:
 		all := starts(a, *j, false)
@@ -201,7 +199,7 @@ func asked(j *view.Job) string {
 			rest = append(rest, l)
 		}
 	}
-	text := threads(j.Asked.CPU) + ", " + gib(j.Asked.Mem)
+	text := threads(j.Asked.CPU) + ", " + gib(j.Asked.Mem) + " of RAM"
 	if kind != "" || rest != nil {
 		text += ", " + cmp.Or(kind, "a machine")
 	}
@@ -283,7 +281,7 @@ func (m Model) whyNot(width int, a *view.Answer, j *view.Job) [][]Span {
 		v := machine(a, c.Machine)
 		if v == nil || c.Never || !v.Open {
 			not := row(say(Dim, "Not checked"))
-			lines = append(lines, line{faint: true, cells: [][]Span{row(say(Text, c.Runner)), not, not, not, nil, row(say(Text, m.answer(a, j, c, view.Block{})))}})
+			lines = append(lines, line{faint: true, cells: [][]Span{row(say(Text, c.Runner)), not, not, not, nil, row(say(Text, m.answer(a, j, c, view.Block{}, c.Runner)))}})
 			continue
 		}
 		windows = windows || v.Kind == view.KindWindows
@@ -303,7 +301,7 @@ func (m Model) whyNot(width int, a *view.Answer, j *view.Job) [][]Span {
 			if own != nil {
 				b = *own
 			}
-			lines = append(lines, numbers(strong(Text, c.Runner), 0, v, m.answer(a, j, c, b)))
+			lines = append(lines, numbers(strong(Text, c.Runner), 0, v, m.answer(a, j, c, b, c.Runner)))
 			continue
 		}
 		around := outer.Machine
@@ -312,7 +310,7 @@ func (m Model) whyNot(width int, a *view.Answer, j *view.Job) [][]Span {
 			text = "Too little is free in " + c.Runner + ", and in " + around + ", which it is a part of:"
 		}
 		windows = windows || machine(a, outer.Machine).Kind == view.KindWindows
-		lines = append(lines, numbers(strong(Text, c.Runner), 0, v, text), numbers(say(Text, "in "+around), 2, machine(a, outer.Machine), m.answer(a, j, c, *outer)))
+		lines = append(lines, numbers(strong(Text, c.Runner), 0, v, text), numbers(say(Text, "in "+around), 2, machine(a, outer.Machine), m.answer(a, j, c, *outer, around)))
 	}
 	rows := append([][]Span{nil, title(width, "Why Not Now", say(Dim, "needed of free"))}, table(cols, lines)...)
 	if windows {
@@ -321,8 +319,8 @@ func (m Model) whyNot(width int, a *view.Answer, j *view.Job) [][]Span {
 	return rows
 }
 
-// answer says what a runner means for the job. b is what stands in the way.
-func (m Model) answer(a *view.Answer, j *view.Job, c view.Choice, b view.Block) string {
+// answer says what a runner means for the job. b is what stands in the way, and named is what the row names.
+func (m Model) answer(a *view.Answer, j *view.Job, c view.Choice, b view.Block, named string) string {
 	if b.Kind == "" && len(c.Blocks) > 0 {
 		b = c.Blocks[0]
 	}
@@ -362,7 +360,11 @@ func (m Model) answer(a *view.Answer, j *view.Job, c view.Choice, b view.Block) 
 	for _, p := range []string{"Not on ", "Never on "} {
 		text = strings.TrimPrefix(text, p+c.Runner+": ")
 	}
-	return upper(strings.Replace(text, "Fits on "+c.Runner+" now", "Fits now", 1))
+	text = view.Without(named, strings.Replace(text, "Fits on "+c.Runner+" now", "Fits now", 1))
+	if len(c.Blocks) > 0 && c.Blocks[0].Machine != "" && strings.HasPrefix(text, c.Blocks[0].Machine) {
+		return text // it begins with the name of another machine
+	}
+	return upper(text)
 }
 
 func earlier(width int, j *view.Job) [][]Span {

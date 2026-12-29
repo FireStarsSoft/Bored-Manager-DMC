@@ -531,11 +531,13 @@ func (hangs) Read(ctx context.Context, _ bool) (read.Round, error) {
 	return read.Round{}, ctx.Err()
 }
 
-// A report has the drives without the places where they are, and only of a machine whose reader lists them.
+// A report has the drives without the places where they are, and only of a machine whose reader lists them. The size of its one disk it has
+// only without them.
 func TestTheDrivesOfAReport(t *testing.T) {
 	inBubble(t, func(t *testing.T, d *desk) {
 		r := d.readers["win-1"]
-		r.round.Disk = 7
+		r.round.Disk, r.round.DiskSize = 7, 9
+		d.readers["win-1/wsl"].round.Disk, d.readers["win-1/wsl"].round.DiskSize = 5, 6
 		r.round.Drives = []read.Seen{{Drive: read.Drive{Name: "d", Folder: "/secret/d", Kind: "nvme", Home: true}, Size: 9, Free: 7}, {Drive: read.Drive{Name: "e", Folder: "/secret/e"}, Gone: "no /secret/e"},
 			{Drive: read.Drive{Name: "f", Folder: "/secret/f", Kind: "hdd"}, Size: 9, Free: 0}}
 		d.link.connect(windows...)
@@ -546,7 +548,8 @@ func TestTheDrivesOfAReport(t *testing.T) {
 			t.Fatal(err)
 		}
 		const drives = `"disk_free_bytes":7,"drives":[{"name":"d","kind":"nvme","size_bytes":9,"free_bytes":7},{"name":"e","gone":true},{"name":"f","kind":"hdd","size_bytes":9,"free_bytes":0}]}`
-		if !strings.Contains(string(got), drives) || strings.Contains(string(got), "secret") || strings.Count(string(got), "drives") != 1 {
+		if !strings.Contains(string(got), drives) || strings.Contains(string(got), "secret") || strings.Count(string(got), "drives") != 1 ||
+			!strings.Contains(string(got), `"disk_free_bytes":5,"disk_size_bytes":6}`) {
 			t.Errorf("%s", got)
 		}
 	})

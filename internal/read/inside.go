@@ -23,7 +23,7 @@ if [ -z "$disk" ]; then
 fi
 while read -r go; do
   cd /sys/fs/cgroup/docker 2>/dev/null || cd /
-  stat -f -c 'disk %a %S' "$disk" 2>/dev/null
+  stat -f -c 'disk %a %S %b' "$disk" 2>/dev/null
   grep -HsE '^(cpu|MemTotal|MemAvailable|usage_usec|inactive_file|active_file|slab_reclaimable|oom_kill |max|[0-9a-f]+-|[0-9])' /proc/stat /proc/meminfo /proc/sys/kernel/random/boot_id */cpu.stat */cpu.max */memory.current */memory.stat */memory.events */memory.max
   echo end
 done`
@@ -121,10 +121,13 @@ func (i *inside) close() {
 // vmKernel understands what the loop has printed in one round.
 func vmKernel(o Options, lines []string) (kernel, error) {
 	files := map[string]string{}
-	disk := int64(-1)
+	disk, size := int64(-1), int64(0)
 	for _, line := range lines {
-		if f := strings.Fields(line); len(f) == 3 && f[0] == "disk" {
+		if f := strings.Fields(line); len(f) >= 3 && f[0] == "disk" {
 			disk = number(f[1]) * number(f[2])
+			if len(f) > 3 { // it is only shown, so a round goes without it
+				size = number(f[3]) * number(f[2])
+			}
 			continue
 		}
 		if name, text, ok := strings.Cut(line, ":"); ok {
@@ -138,7 +141,7 @@ func vmKernel(o Options, lines []string) (kernel, error) {
 	if disk < 0 {
 		return k, noSpace(o.Disk, errors.New("there is no answer from inside "+o.Distro))
 	}
-	k.disk = disk
+	k.disk, k.size = disk, size
 	k.containers = map[string]group{}
 	for name := range files {
 		id, ok := strings.CutSuffix(name, "/cpu.stat")

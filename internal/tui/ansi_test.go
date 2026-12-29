@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 func TestColours(t *testing.T) {
@@ -51,5 +53,59 @@ func TestAnsi(t *testing.T) {
 	}
 	if b := string(s.Ansi(True)); !strings.Contains(b, ";48;2;47;68;88m") {
 		t.Error("the selected row has no ground of its own")
+	}
+}
+
+func TestWhichTerminalsHaveOnlyASCII(t *testing.T) {
+	for _, c := range []struct {
+		env, system string
+		want        bool
+	}{
+		{"", "linux", false}, {"LANG=C", "linux", false}, {"LANG=en_US.UTF-8", "linux", false}, {"LANG=C.utf8", "linux", false}, {"LANG=en_US.ISO-8859-1", "linux", true},
+		{"LANG=de_DE.ISO-8859-15@euro", "linux", true}, {"LANG=en_US.ISO-8859-1 LC_ALL=C.UTF-8", "linux", false}, {"LANG=en_US.UTF-8 LC_CTYPE=en_US.ISO-8859-1", "linux", true},
+		{"LANG=en_US.ISO-8859-1 LC_CTYPE=en_US.UTF-8@x", "linux", false}, {"TERM=dumb LANG=en_US.UTF-8", "linux", true}, {"TERM=dumb LANG=en_US.ISO-8859-1", "windows", false},
+	} {
+		got := onlyASCII(func(name string) string {
+			for _, f := range strings.Fields(c.env) {
+				if v, ok := strings.CutPrefix(f, name+"="); ok {
+					return v
+				}
+			}
+			return ""
+		}, c.system)
+		if got != c.want {
+			t.Errorf("%q on %s: %v", c.env, c.system, got)
+		}
+	}
+}
+
+// Every scene in ASCII: each row keeps its width, and nothing else is left.
+func TestPlainly(t *testing.T) {
+	for name, m := range scenes(t) {
+		s := m.Draw(100, 40)
+		for i, r := range s {
+			for _, p := range r {
+				got := string(plainly([]byte(p.Text)))
+				if len(got) != view.Cells(p.Text) || strings.ContainsFunc(got, func(r rune) bool { return r >= 0x80 }) {
+					t.Fatalf("%s, row %d: %q became %q", name, i+1, p.Text, got)
+				}
+			}
+		}
+	}
+	for sign, stand := range signs {
+		if view.Cells(string(sign)) != 1 || stand >= 0x80 {
+			t.Errorf("%q becomes %q", sign, stand)
+		}
+	}
+}
+
+// The ground of a chart, and of a cell in which what jobs hold goes on above the other load.
+func TestTheGroundOfACell(t *testing.T) {
+	s := Screen{{{Text: "▁", Tone: Chart, Under: Held}, {Text: " ", Tone: Chart, Under: Plot}}}
+	for c, want := range map[Colours]string{None: "\x1b[0m▁\x1b[0m ", Sixteen: "\x1b[0;90;106m▁\x1b[0;90;40m ", Many: "\x1b[0;38;5;243;48;5;75m▁\x1b[0;38;5;243;48;5;236m ",
+		True: "\x1b[0;38;2;106;123;138;48;2;108;182;240m▁\x1b[0;38;2;106;123;138;48;2;34;48;60m "} {
+		if got := string(s.Ansi(c)); !strings.Contains(got, want) {
+			t.Errorf("%d colours: %q, want %q", c, got, want)
+		}
 	}
 }

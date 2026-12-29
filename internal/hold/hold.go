@@ -35,6 +35,7 @@ type Options struct {
 
 	base  string // the folder for jobs on one drive, see on; empty: that in Home
 	drive string // the name of that drive
+	kind  string // and its kind; empty: not known
 
 	test func(*holder) // only tests of this package: something in it is replaced before the command starts
 }

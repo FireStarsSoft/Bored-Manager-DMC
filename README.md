@@ -525,6 +525,11 @@ ssh    = "linux-2"
 - When a machine of that name comes back later, a pause is forgotten, and what `dmc allow` gave is not. To take that back, run
   `dmc allow <machine> --project <project> --until 2000-01-01` before you delete the file.
 
+`dmc screen` shows for each machine what is free of its threads, its RAM and its disk and, where the window has room, its
+CPU in the last hour. Below that are the jobs that run and those that wait. Tab goes from list to list, the arrows move the
+mark, and Enter opens the page of a job or of a machine. The page of a machine has charts of its CPU, its RAM and its
+drives; ← and → change between the last hour, 6 hours, 24 hours and 7 days. `?` explains every sign and every key.
+
 `dmc screen --refresh 250` refreshes one screen at another rate, and `+` and `-` change it while it runs. That changes
 nothing for the queue. `refresh_ms` can: when one round of an agent takes longer than `refresh_ms`, its reports come
 slower than that, and a seat whose work has ended is given back later, never earlier. The same holds for an agent of

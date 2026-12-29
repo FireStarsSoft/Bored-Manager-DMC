@@ -62,8 +62,22 @@
     "cpu_milli": 25000,
     "mem_bytes": 2684354560
    },
-   "disk_free_bytes": 225485783040,
+   "disk_free_bytes": 109521666048,
    "min_disk_bytes": 16106127360,
+   "drives": [
+    {
+     "name": "home",
+     "kind": "ssd",
+     "size_bytes": 343597383680,
+     "free_bytes": 109521666048
+    },
+    {
+     "name": "data",
+     "kind": "hdd",
+     "size_bytes": 499289948160,
+     "free_bytes": 97710505984
+    }
+   ],
    "restarts": 0,
    "agent": "0.1.0"
   }

@@ -201,7 +201,7 @@ type (
 
 	// Read asks for a view.Answer.
 	Read struct {
-		What    string    `json:"what"` // machines, queue, job, mine, history
+		What    string    `json:"what"` // machines, queue, job, mine, history, curves
 		ID      string    `json:"id,omitempty"`
 		Project string    `json:"project,omitempty"`
 		Name    string    `json:"name,omitempty"`
@@ -210,6 +210,10 @@ type (
 		Load    bool      `json:"load,omitempty"`   // history, job: lines over time too
 		From    time.Time `json:"from,omitzero"`
 		To      time.Time `json:"to,omitzero"`
+		// These two only for curves. Without a machine the answer has the CPU of all of them, and only for the first of view.Spans. An older
+		// controller answers curves with code 2.
+		Machine string `json:"machine,omitempty"` // its name or its ID
+		Span    int64  `json:"span_s,omitempty"`  // Long of one of view.Spans
 	}
 
 	Pause struct {
@@ -361,7 +365,9 @@ type (
 		Total   view.Level `json:"total"`
 		Used    view.Level `json:"used"`
 		Disk    int64      `json:"disk_free_bytes"` // with Drives: of the one with the most free space
-		TempC   float64    `json:"temp_c,omitempty"`
+		// DiskSize is how large the one of Disk is, only without Drives. Absent: an older agent, or it is not known.
+		DiskSize int64   `json:"disk_size_bytes,omitempty"`
+		TempC    float64 `json:"temp_c,omitempty"`
 		// Drives are those for jobs, the preferred ones first. Where they are on the computer is not said. Absent: an agent that has only Disk.
 		Drives []view.Drive `json:"drives,omitempty"`
 	}
@@ -380,6 +386,8 @@ type (
 		// Held is of a job of dmc run --there whose command works on that computer. It is about the job as it is now: one that cannot be
 		// suspended has no times. An older controller skips it.
 		Held *view.Held `json:"held,omitempty"`
+		// Drive is likewise: the one on which its folder is, with Name and Kind alone. Absent: an older agent, or its commands work on several.
+		Drive *view.Drive `json:"drive,omitempty"`
 		// The rest is only of a job of dmc run --there to which nobody is connected, by the clock of its computer. A time is absent when it
 		// does not come.
 		Heard     time.Time `json:"heard,omitzero"`     // when its caller was heard last

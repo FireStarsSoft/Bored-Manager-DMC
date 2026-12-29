@@ -84,7 +84,7 @@ func equal(t *testing.T, what string, got, want any) {
 // null: the command does not give it. []: there is none.
 func TestWhichListsACommandGives(t *testing.T) {
 	d := open(t, office(), morning)
-	lists := []string{"machines", "runners", "strays", "running", "waiting", "ended", "works", "load"}
+	lists := []string{"machines", "runners", "strays", "running", "waiting", "ended", "works", "load", "curves"}
 	for _, c := range []struct {
 		q     wire.Read
 		given string
@@ -94,6 +94,8 @@ func TestWhichListsACommandGives(t *testing.T) {
 		{wire.Read{What: "mine", Project: "shop"}, "running waiting ended"},
 		{wire.Read{What: "history"}, "ended works"},
 		{wire.Read{What: "history", Load: true}, "ended works load"},
+		{wire.Read{What: "curves", Span: 3600}, "curves"},
+		{wire.Read{What: "curves", Machine: "win-1", Span: 7 * 24 * 3600}, "curves"},
 	} {
 		a := plain(t, *d.build(past{}, c.q))
 		for _, name := range lists {
@@ -249,9 +251,9 @@ func untested(c sched.Config, name string) sched.Config {
 func TestNoDiskBeforeAReading(t *testing.T) {
 	d := opened(t)
 	d.restart(morning.Add(time.Minute))
-	d.Live.Drives = map[string][]view.Drive{"linux-1": {{Name: "home", Gone: true}}}
+	d.Live.Drives, d.Live.Sizes = map[string][]view.Drive{"linux-1": {{Name: "home", Gone: true}}}, map[string]int64{"linux-1": 9}
 	m := d.build(past{}, wire.Read{What: "machines"}).Machines[2]
-	if m.Total.CPU == 0 || !m.Read.IsZero() || m.Disk != nil || m.Drives != nil {
+	if m.Total.CPU == 0 || !m.Read.IsZero() || m.Disk != nil || m.Drives != nil || m.DiskSize != 0 {
 		t.Errorf("nothing was read: %+v", m)
 	}
 	d.rounds(d.Made)

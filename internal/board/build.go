@@ -46,6 +46,8 @@ func Build(n *Now, p Past, q wire.Read, from string) (*view.Answer, error) {
 		err = mine(a, n, p, q)
 	case "history":
 		err = history(a, n, p, q)
+	case "curves":
+		a.Curves, err = courses(n, p, q)
 	default:
 		err = &Refused{sched.CodeInvalid, fmt.Sprintf("there is nothing to read with the name %q", q.What)}
 	}

@@ -36,6 +36,7 @@ type Round struct {
 	Total      view.Level
 	Used       view.Level
 	Disk       int64 // free bytes; with Drives: of the one with the most
+	DiskSize   int64 // how large that disk is, only without Drives; 0: not known
 	Drives     []Seen
 	TempC      float64
 	Containers []Container

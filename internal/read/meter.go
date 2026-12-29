@@ -39,7 +39,7 @@ func (m *meter) round(k kernel, now time.Time) (Round, error) {
 	if passed < Usual-Jitter && (len(m.looks) != 2 || passed < Usual*7/10) {
 		return Round{}, ErrFirst
 	}
-	r := Round{Boot: k.boot, Total: k.total, Used: k.used, Disk: k.disk, Drives: k.drives, TempC: k.temp}
+	r := Round{Boot: k.boot, Total: k.total, Used: k.used, Disk: k.disk, DiskSize: k.size, Drives: k.drives, TempC: k.temp}
 	// The kernel may correct its counts a little, also downwards.
 	busy := min(max(0, k.busy-last.busy), all)
 	r.Used.CPU = int64(math.Round(float64(busy) / float64(all) * float64(k.total.CPU)))

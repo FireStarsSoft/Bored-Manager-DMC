@@ -160,7 +160,7 @@ func (n *Now) job(j sched.Job) view.Job {
 		v.Parts, v.Notices = parts(n.Live.Parts[j.ID], extra.Limits), list(j.Notices)
 		h := n.Live.Held[j.ID]
 		v.Cut, v.Suspends, v.Suspended, v.Ends = h.Cut, h.Suspends, h.Suspended, h.Ends
-		v.Held = h.Then
+		v.Held, v.Drive = h.Then, h.Drive
 	}
 	return v
 }

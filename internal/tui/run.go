@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"runtime"
 	"runtime/debug"
 	"syscall"
 	"time"
@@ -52,7 +53,7 @@ func Run(ctx context.Context, s Source, in, out *os.File, refresh time.Duration)
 		t.restore()
 		os.Exit(1)
 	})
-	return show(ctx, s, t, colours(os.Getenv), end, refresh)
+	return show(ctx, s, t, colours(os.Getenv), onlyASCII(os.Getenv, runtime.GOOS), end, refresh)
 }
 
 // pass gives show the first signal. When show has not ended soon after it, it hangs in a terminal that takes no more output, and only
@@ -92,11 +93,34 @@ func ask(ctx context.Context, s Source, id string) news {
 	return n
 }
 
-// show owns the model and the terminal. Two more goroutines only send to it: one reads keys, one asks the source. A panic in them
-// comes here, because only here the terminal can be given back.
-func show(ctx context.Context, s Source, t terminal, c Colours, end <-chan os.Signal, refresh time.Duration) error {
+// past is what the source answered to a question for Curves.
+type past struct {
+	question
+	data *view.Answer
+	err  error
+}
+
+// question is one for Curves: of which machine, or of all for the Overview, and over which of view.Spans.
+type question struct {
+	machine string
+	span    int
+	end, at time.Time // where the time ends that the controller had then, and when it was asked
+}
+
+// recall gets them. It waits.
+func recall(ctx context.Context, s Source, q question) past {
+	p := past{question: q}
+	if p.data, p.err = s.Curves(ctx, q.machine, view.Spans[q.span].Long); p.err == nil && p.data == nil {
+		p.err = errors.New("the controller gave no answer")
+	}
+	return p
+}
+
+// show owns the model and the terminal. Three more goroutines only send to it: one reads keys, one asks the source, one asks it for Curves.
+// A panic in them comes here, because only here the terminal can be given back.
+func show(ctx context.Context, s Source, t terminal, c Colours, ascii bool, end <-chan os.Signal, refresh time.Duration) error {
 	ctx, cancel := context.WithCancel(ctx)
-	broken, typed, answers := make(chan string, 2), make(chan Key), make(chan news, 1)
+	broken, typed, answers, pasts := make(chan string, 3), make(chan Key), make(chan news, 1), make(chan past, 1)
 	readEnd := make(chan error, 1)
 	reading := make(chan struct{})
 	defer func() {
@@ -122,7 +146,7 @@ func show(ctx context.Context, s Source, t terminal, c Colours, end <-chan os.Si
 		return fmt.Errorf("cannot write to the terminal: %w", err)
 	}
 
-	m := Model{Focus: Waiting, Every: refresh, Chosen: refresh > 0}
+	m := Model{Focus: Waiting, Every: refresh, Chosen: refresh > 0, Span: 1, Mono: c == None, Whole: ascii}
 	var width, height int
 	draw := func() error {
 		width, height = t.size()
@@ -131,7 +155,11 @@ func show(ctx context.Context, s Source, t terminal, c Colours, end <-chan os.Si
 			m.Next = s.Next()
 		}
 		m = m.fit(width, height)
-		if _, err := t.Write(m.Draw(width, height).Ansi(c)); err != nil {
+		picture := m.Draw(width, height).Ansi(c)
+		if ascii {
+			picture = plainly(picture)
+		}
+		if _, err := t.Write(picture); err != nil {
 			return fmt.Errorf("cannot write to the terminal: %w", err)
 		}
 		return nil
@@ -161,6 +189,22 @@ func show(ctx context.Context, s Source, t terminal, c Colours, end <-chan os.Si
 		}
 		go guard(func() { answers <- ask(ctx, s, id) })
 	}
+	// Curves are asked for beside the rest, one question at a time.
+	var last [2]question
+	recalling := false
+	remember := func() {
+		q, due := m.due(last, time.Now())
+		if recalling || !due {
+			return
+		}
+		recalling = true
+		if m.Page == Machine {
+			last[1] = q
+		} else {
+			last[0] = q
+		}
+		go guard(func() { pasts <- recall(ctx, s, q) })
+	}
 	second := time.NewTicker(time.Second)
 	defer second.Stop()
 
@@ -169,6 +213,7 @@ func show(ctx context.Context, s Source, t terminal, c Colours, end <-chan os.Si
 		if err := draw(); err != nil {
 			return err
 		}
+		remember()
 	wait:
 		select {
 		case <-ctx.Done():
@@ -206,6 +251,9 @@ func show(ctx context.Context, s Source, t terminal, c Colours, end <-chan os.Si
 			if plan(); again {
 				get()
 			}
+		case p := <-pasts:
+			recalling = false
+			m = m.recall(p)
 		}
 	}
 }
@@ -221,6 +269,41 @@ func (m Model) hear(n news, now time.Time) Model {
 		if m.Missing = n.missing; n.missing == nil {
 			m.Detail = n.detail
 		}
+	}
+	return m
+}
+
+// due is the question for Curves that has to be asked now, if there is one. last are the ones before, for the Overview and for
+// the page of a machine. A new minute, or quarter of an hour, has new ones. The page also asks when it has none, and soon again
+// when it got none. The Overview waits for the next minute also after a question that failed: its hour is only one column beside the
+// numbers of now.
+func (m Model) due(last [2]question, now time.Time) (q question, yes bool) {
+	if m.Data == nil || m.Away != nil || m.NoCurves || m.Page != Overview && m.Page != Machine {
+		return q, false
+	}
+	before, none := last[0], false
+	if q.at = now; m.Page == Machine {
+		q.machine, q.span = m.Machine, m.Span
+		before, none = last[1], m.Course == nil && m.NoCourse == nil
+	}
+	q.end = m.newest(q.span)
+	again := !q.end.Equal(before.end) || m.Page == Machine && m.NoCourse != nil
+	return q, none || before.at.IsZero() || again && now.Sub(before.at) >= 10*time.Second
+}
+
+// recall puts Curves into the model. Those of a machine or a time that is no longer on the screen are too late.
+func (m Model) recall(p past) Model {
+	var u interface{ Unknown() bool }
+	switch {
+	case errors.As(p.err, &u) && u.Unknown():
+		m.NoCurves = true
+	case p.machine == "" && p.err == nil:
+		m.Hour = p.data
+	case m.Page != Machine || p.machine != m.Machine || p.span != m.Span:
+	case p.err != nil:
+		m.NoCourse = p.err
+	default:
+		m.Course, m.NoCourse = p.data, nil
 	}
 	return m
 }

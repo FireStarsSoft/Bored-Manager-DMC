@@ -97,7 +97,7 @@ func TestAnAnswerForAnOldAgent(t *testing.T) {
 }
 
 // A controller of 0.2.0 reads a report with these types: they are those of that version, and stay as they are. It uses all that it knows and
-// skips the drives and whether direct connections are on. This shows that no field is another one's and that a line with it is read as before; it does not run the old program.
+// skips the drives, the size of a disk and whether direct connections are on. This shows that no field is another one's and that a line with it is read as before; it does not run the old program.
 func TestAReportForAnOldController(t *testing.T) {
 	type level struct {
 		CPU    int64 `json:"cpu_milli"`
@@ -147,7 +147,7 @@ func TestAReportForAnOldController(t *testing.T) {
 		return got
 	}
 	without := old()
-	r.Direct = true
+	r.Direct, r.Readings[0].DiskSize = true, 930<<30
 	for range 8 { // two each: as many as an agent says
 		r.Readings[0].Drives = append(r.Readings[0].Drives, view.Drive{Name: "d", Kind: view.DriveNVMe, Size: 930 << 30, Free: &free}, view.Drive{Name: "e", Gone: true})
 	}

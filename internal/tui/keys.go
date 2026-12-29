@@ -47,8 +47,12 @@ func parse(in []byte, last bool) (keys []Key, rest []byte) {
 			keys = append(keys, KeyUp)
 		case 'B':
 			keys = append(keys, KeyDown)
-		case 'Z': // Shift and Tab: there are only two lists
-			keys = append(keys, KeyTab)
+		case 'C':
+			keys = append(keys, KeyRight)
+		case 'D':
+			keys = append(keys, KeyLeft)
+		case 'Z': // Shift and Tab
+			keys = append(keys, KeyBack)
 		case '~':
 			switch in[2] {
 			case '5':

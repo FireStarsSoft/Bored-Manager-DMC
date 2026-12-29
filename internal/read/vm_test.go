@@ -47,7 +47,7 @@ func newWSL(t *testing.T) *wslTest {
 // round makes the answer of the loop. n says how far the counts are.
 func (w *wslTest) round(n int64) {
 	c := id("a")
-	lines := []string{"disk 10 4096", "/proc/stat:cpu  " + strconv.FormatInt(n*100, 10) + " 0 0 " + strconv.FormatInt(n*300, 10) + " 0 0 0 0 0 0",
+	lines := []string{"disk 10 4096 25", "/proc/stat:cpu  " + strconv.FormatInt(n*100, 10) + " 0 0 " + strconv.FormatInt(n*300, 10) + " 0 0 0 0 0 0",
 		"/proc/stat:cpu0 1", "/proc/stat:cpu1 1", "/proc/meminfo:MemTotal:  1000 kB", "/proc/meminfo:MemAvailable:  400 kB",
 		"/proc/sys/kernel/random/boot_id:" + strings.TrimSpace(bootID),
 		c + "/cpu.stat:usage_usec " + strconv.FormatInt(n*500000, 10), c + "/cpu.max:150000 100000", c + "/memory.current:1000",
@@ -74,7 +74,7 @@ func TestWSLIsRead(t *testing.T) {
 	w.round(2)
 	got := good(t, w)
 	want := Round{Boot: strings.TrimSpace(bootID), Docker: "docker-1", Total: view.Level{CPU: 2000, Mem: 1000 << 10},
-		Used: view.Level{CPU: 500, Mem: 600 << 10}, Disk: 40960, Containers: []Container{{ID: c, Name: "one", Job: "j1", Running: true, Measured: true,
+		Used: view.Level{CPU: 500, Mem: 600 << 10}, Disk: 40960, DiskSize: 102400, Containers: []Container{{ID: c, Name: "one", Job: "j1", Running: true, Measured: true,
 			Use: view.Amount{CPU: 100, Mem: 650}, Limit: view.Amount{CPU: 1500}, OOM: 2}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
@@ -327,9 +327,17 @@ func TestTheProgramInsideFails(t *testing.T) {
 	t.Run("no disk", func(t *testing.T) {
 		w := newWSL(t)
 		text, _ := os.ReadFile(filepath.Join(w.root, "round"))
-		w.put("round", strings.Replace(string(text), "disk 10 4096\n", "", 1))
+		w.put("round", strings.Replace(string(text), "disk 10 4096 25\n", "", 1))
 		if _, err := w.Read(t.Context(), false); err == nil || !strings.Contains(err.Error(), "where") {
 			t.Errorf("got %v", err)
+		}
+	})
+	t.Run("a disk of no size", func(t *testing.T) { // that is only shown
+		w := newWSL(t)
+		text, _ := os.ReadFile(filepath.Join(w.root, "round"))
+		k, err := vmKernel(Options{}, strings.Split(strings.Replace(string(text), "disk 10 4096 25\n", "disk 10 4096\n", 1), "\n"))
+		if err != nil || k.disk != 40960 || k.size != 0 {
+			t.Errorf("%v, %d of %d", err, k.disk, k.size)
 		}
 	})
 }
@@ -375,7 +383,7 @@ func TestLoop(t *testing.T) {
 	}
 	in := run(disk)
 	k, err := look(in)
-	if err != nil || k.disk <= 0 || k.total.CPU < 1000 || k.total.Mem == 0 || k.used.Mem == 0 || k.all == 0 || len(k.boot) != 36 || len(k.containers) != 0 {
+	if err != nil || k.disk <= 0 || k.size < k.disk || k.total.CPU < 1000 || k.total.Mem == 0 || k.used.Mem == 0 || k.all == 0 || len(k.boot) != 36 || len(k.containers) != 0 {
 		t.Fatalf("%v: %+v", err, k)
 	}
 	// The folder is made with the first container, long after the loop has begun.

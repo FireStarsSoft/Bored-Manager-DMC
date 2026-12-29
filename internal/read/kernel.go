@@ -22,7 +22,7 @@ type kernel struct {
 	busy, all  int64 // of all threads together, in the unit of the system
 	total      view.Level
 	used       view.Level // without CPU
-	disk       int64
+	disk, size int64      // free, and how large it is; size only without drives
 	drives     []Seen
 	temp       float64
 	containers map[string]group // by whole ID

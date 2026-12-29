@@ -13,22 +13,25 @@ import (
 // plan is how the rows of the Overview are given away.
 type plan struct {
 	notes    [][]Span // above the machines
-	machines [][]Span // the table without its heading
-	hidden   int      // rows of machines that do not fit
+	head     []Span   // of the table of machines
+	machines [][]Span // two rows for each
+	drives   [][]Span
 	reasons  [][]Span // of closed machines, in full
 	older    [][]Span // the agents that are older than the controller
 	empty    [2][][]Span
-	rows     [2]int // of each List
-	top      [2]int
+	rows     [3]int   // of each List: the entries that are shown
+	top      [3]int   // likewise: the first of them
 	details  [][]Span // of the selected job, when there is more to say than its line has
+	callers  [][]Span // the jobs whose callers are lost
 	strays   [][]Span
 	airy     bool // blank rows around the notes
 	blanks   bool // blank rows between the sections
+	foot     bool // a blank row above the keys
 }
 
 // extra counts the rows that can be left out.
 func (p *plan) extra() int {
-	n := len(p.reasons) + len(p.older) + len(p.details)
+	n := len(p.drives) + len(p.reasons) + len(p.older) + len(p.details) + len(p.callers)
 	if p.strays != nil {
 		n += len(p.strays) + 1
 	}
@@ -41,22 +44,26 @@ func (p *plan) extra() int {
 	if p.airy {
 		n += 2
 	}
+	if p.foot {
+		n++
+	}
 	return n
 }
 
 // plan gives the machines all the rows that they need, because they decide what can run, and the two lists the rest. When little is
-// left for the lists, everything else goes, one after the other.
+// left for the lists, everything else goes, one after the other, and at last machines.
 func (m Model) plan(width, height int) plan {
 	var p plan
 	if p.notes = m.notes(width); m.Data == nil {
 		return p
 	}
-	p.machines, p.reasons = m.machines(width)
-	p.details, p.strays = m.selected(width), m.strays(width)
-	p.airy, p.blanks = m.restarted(), true
-	need := [2]int{len(m.list(Running)), len(m.list(Waiting))}
+	p.head, p.machines = m.machines(width)
+	p.drives, p.reasons = m.drives(width), m.allReasons(width)
+	p.details, p.callers, p.strays = m.selected(width), m.callers(width), m.strays(width)
+	p.airy, p.blanks, p.foot = m.restarted(), true, true
+	need := m.lengths()
 	fixed := 1 + len(p.notes) + 2 + len(p.machines) + 2 + 1 // header, notes, machines, two titles, keys
-	for l := range need {
+	for l := range p.empty {
 		if need[l] > 0 {
 			fixed++ // the heading of the table
 		} else {
@@ -65,16 +72,19 @@ func (m Model) plan(width, height int) plan {
 		}
 	}
 	// An agent may stay older for weeks, so that is said only where nothing else needs the room.
-	if p.older = m.older(width); height-fixed-p.extra() < need[0]+need[1] {
+	if p.older = m.older(width); height-fixed-p.extra() < need[Running]+need[Waiting] {
 		p.older = nil
 	}
-	some := func(n int) int { return min(need[0], n) + min(need[1], n) }
+	some := func(n int) int { return min(need[Running], n) + min(need[Waiting], n) }
 	for _, less := range []func(){
-		func() { p.airy = false },
-		func() { p.strays = clip(p.strays, 1) },
+		func() { p.foot = false },
+		func() { p.strays = clip(p.strays, 1, width) },
 		func() { p.strays = nil },
+		func() { p.airy = false },
 		func() { p.blanks = false },
+		func() { p.drives = nil },
 		func() { p.reasons = nil },
+		func() { p.callers = nil },
 		func() {
 			if p.details = p.details[:min(1, len(p.details))]; m.marked() != nil { // what becomes of it says more than what it is
 				p.details = m.brief(m.marked(), width)
@@ -91,16 +101,17 @@ func (m Model) plan(width, height int) plan {
 	for len(p.notes) > 1 && room < some(1) {
 		p.notes, room = p.notes[:len(p.notes)-1], room+1
 	}
-	for len(p.machines) > 1 && room < some(1) {
-		p.machines, p.hidden, room = p.machines[:len(p.machines)-1], p.hidden+1, room+1
+	p.rows[Machines] = need[Machines]
+	for p.rows[Machines] > 1 && room < some(1) {
+		p.rows[Machines], room = p.rows[Machines]-1, room+2
 	}
 	room = max(room, 0)
-	p.rows[0] = min(need[0], (room+1)/2)
-	p.rows[1] = min(need[1], room-p.rows[0])
-	p.rows[0] = min(need[0], room-p.rows[1])
+	p.rows[Running] = min(need[Running], (room+1)/2)
+	p.rows[Waiting] = min(need[Waiting], room-p.rows[Running])
+	p.rows[Running] = min(need[Running], room-p.rows[Waiting])
 	for l, n := range p.rows {
 		top := m.Top[l]
-		if at := find(m.list(List(l)), m.Selected); at >= 0 && List(l) == m.Focus {
+		if at := m.at(); at >= 0 && List(l) == m.Focus && m.Away == nil {
 			top = min(max(top, at-n+1), at)
 		}
 		p.top[l] = min(max(top, 0), need[l]-n)
@@ -126,12 +137,14 @@ func (m Model) overview(width, height int) [][]Span {
 		if width >= full {
 			right = legend()
 		}
-		if p.hidden > 0 {
-			right = row(strong(Warn, fmt.Sprintf("%d more rows do not fit", p.hidden)))
+		name, n, from := "Machines, free of total", p.rows[Machines], p.top[Machines]
+		if all := len(m.Data.Machines); n < all {
+			name = "Machines, " + part(n, from, all, fmt.Sprint(all))
 		}
-		add(title(width, "Machines", right...))
-		add(m.machineHead(width))
-		add(p.machines...)
+		add(title(width, name, right...))
+		add(p.head)
+		add(p.machines[2*from:][:2*n]...)
+		add(p.drives...)
 		add(p.reasons...)
 		add(p.older...)
 		gap(p.blanks)
@@ -141,6 +154,7 @@ func (m Model) overview(width, height int) [][]Span {
 		if m.Focus == Running {
 			add(p.details...)
 		}
+		add(p.callers...)
 		gap(p.blanks)
 		add(title(width, "Waiting", say(Dim, m.about(Waiting, &p))))
 		add(p.empty[Waiting]...)
@@ -163,8 +177,11 @@ func (m Model) overview(width, height int) [][]Span {
 
 func (m Model) keys(p *plan) []hint {
 	var h []hint
-	need := [2]int{len(m.list(Running)), len(m.list(Waiting))}
-	if need != [2]int{} {
+	need, lists := m.lengths(), 0
+	for _, n := range need {
+		lists += min(n, 1)
+	}
+	if lists > 0 {
 		h = append(h, hint{key: "↑ ↓", does: "Select"})
 		if p.rows != need {
 			h = append(h, hint{key: "PgUp PgDn", does: "Scroll"})
@@ -172,7 +189,9 @@ func (m Model) keys(p *plan) []hint {
 		if m.Away == nil {
 			h = append(h, hint{key: "Enter", does: "Details"})
 		}
-		h = append(h, hint{key: "Tab", does: "Next List"})
+		if lists > 1 {
+			h = append(h, hint{key: "Tab", does: "Next List"})
+		}
 	}
 	if m.Away == nil {
 		h = append(h, hint{key: "+ −", does: "Refresh Rate", least: true})
@@ -252,116 +271,6 @@ func (m Model) notes(width int) [][]Span {
 
 // ---- the machines ----
 
-func machineColumns(width int) []column {
-	if width < full {
-		return []column{{head: "Machine", width: 17}, {head: "IP Address", width: 16}, {head: "Ping", width: 7, right: true}, {head: "Resource", width: 14},
-			{head: "Free", width: 8, right: true}, {head: "Status", width: width - 62}}
-	}
-	return []column{{head: "Machine", width: 17}, {head: "IP Address", width: 16}, {head: "Ping", width: 8, right: true}, {head: "Resource", width: 14},
-		{head: "Free", width: 8, right: true}, {head: "Total", width: 7, right: true}, {width: 13}, {head: "Other Load", width: 11, right: true},
-		{head: "Held", width: 6, right: true}, {head: "Status", width: width - 100}}
-}
-
-func (m Model) machineHead(width int) []Span { return table(machineColumns(width), nil)[0] }
-
-// machines returns the rows of the table, and what stands below it: the reasons that are too long for its last column.
-func (m Model) machines(width int) (rows, reasons [][]Span) {
-	cols := machineColumns(width)
-	var lines []line
-	for i := range m.Data.Machines {
-		v := &m.Data.Machines[i]
-		state, reason := m.state(v, width < full)
-		more := func(text string) {
-			reasons = append(reasons, flow(width, say(Text, v.Name+": "), say(Dim, text))...)
-		}
-		needs := v.Outdated && v.Update != "" && m.Away == nil
-		if needs {
-			more("its agent is " + v.Agent + ", needs " + v.Update)
-		}
-		if reason != "" && view.Cells("Closed: "+reason) >= cols[len(cols)-1].width && !(needs && reason == "its agent needs an update") {
-			more(reason)
-		}
-		if v.Untested && v.Closed != nil && m.Away == nil {
-			more("not tested yet: dmc agent add " + v.Name)
-		}
-		if v.Paused && v.Closed != nil && v.Closed.Kind != "paused" && m.Away == nil {
-			until := "dmc resume"
-			if !v.PausedUntil.IsZero() {
-				until = day(v.PausedUntil, m.Data.Made.In(zone(m.Data)), "15:04")
-			}
-			more("paused too, until " + until)
-		}
-		// What belongs to the machine and not to one of its resources stands in its first row, and how fast the way to it is in the second.
-		name := row(strong(Text, v.Name))
-		if v.ID != "" {
-			name = row(say(Dim, v.ID+" "), name[0])
-		}
-		where, ping := row(say(Text, v.Address)), row(m.ping(v))
-		if v.Parent != "" {
-			name, where = append(row(space(2)), name...), row(say(Dim, "in "+called(m.Data, v.Parent)))
-		}
-		for k, r := range []struct {
-			unit                                string
-			free, total, reserve, outside, held int64
-			write                               func(int64) string
-		}{
-			{unitCPU, v.Free.CPU, v.Total.CPU, v.Reserve.CPU, v.Outside.CPU, v.Held.CPU, view.Threads},
-			{unitRAM, v.Free.Mem, v.Total.Mem, v.Reserve.Mem, v.Outside.Mem, v.Held.Mem, view.GiB},
-			{unitCommit, v.Free.Commit, v.Total.Commit, v.Reserve.Commit, v.Outside.Commit, v.Held.Commit, view.GiB},
-		} {
-			if k == 2 && v.Kind != view.KindWindows {
-				continue
-			}
-			left := strong(Text, r.write(r.free))
-			switch {
-			case m.Away != nil:
-				left = say(Dim, "Unknown")
-			case !v.Open:
-				left = say(Dim, "None")
-			case r.free < 0: // more is given away than there is
-				left.Tone = Bad
-			}
-			if k > 0 {
-				name, where, ping = nil, nil, nil
-			}
-			if k == 1 {
-				where, ping = m.speed(v)
-			}
-			l := line{cells: [][]Span{name, where, ping, row(say(Text, r.unit)), row(left)}, faint: !v.Open || m.Away != nil}
-			if width >= full {
-				total, outside := row(say(Text, r.write(r.total))), row(say(Text, r.write(r.outside)))
-				drawn := bar(cols[6].width-1, r.reserve, r.outside, r.held, r.total)
-				if v.Read.IsZero() {
-					total, outside, drawn = row(say(Dim, "?")), row(say(Dim, "?")), row(say(Dim, "No numbers"))
-				}
-				l.cells = append(l.cells, total, drawn, outside, row(say(Text, r.write(r.held))))
-			}
-			var said []Span
-			if k < len(state) {
-				said = row(state[k])
-			}
-			l.cells = append(l.cells, said)
-			lines = append(lines, l)
-		}
-	}
-	return table(cols, lines)[1:], reasons
-}
-
-// older names the agents to update. One that is too old for jobs is not among them: it stands with the reasons.
-func (m Model) older(width int) [][]Span {
-	var names []string
-	version := ""
-	for _, v := range m.Data.Machines {
-		if v.Update != "" && !v.Outdated {
-			names, version = append(names, v.Name+" ("+v.Agent+")"), v.Update
-		}
-	}
-	if names == nil || m.Away != nil {
-		return nil
-	}
-	return flow(width, say(Text, "Agents to update to "+version+": "), say(Dim, strings.Join(names, ", ")))
-}
-
 // ping is what the Overview says about the way to the agent of a machine.
 func (m Model) ping(v *view.Machine) Span {
 	switch text := m.Data.Reach(v); {
@@ -378,8 +287,8 @@ func (m Model) ping(v *view.Machine) Span {
 	}
 }
 
-// state says in one or two lines whether a machine takes jobs: in at most 18 characters each when narrow, else 20, unless a name or a reason
-// is longer. reason is what it says in more words than fit there.
+// state says whether a machine takes jobs: when narrow in one line of at most 15 characters, else in one or more of at most 20, of which the table
+// has room for two; a name or a reason may be longer. reason is what it says in more words than fit there.
 func (m Model) state(v *view.Machine, narrow bool) (lines []Span, reason string) {
 	bad := func(text, more string) []Span {
 		lines := []Span{strong(Bad, text)}
@@ -388,13 +297,22 @@ func (m Model) state(v *view.Machine, narrow bool) (lines []Span, reason string)
 		}
 		return lines
 	}
+	a := m.Data
+	within := func(name string) string {
+		if narrow || view.Cells("Closed with "+name) > 20 {
+			return called(a, name)
+		}
+		return name
+	}
 	word := func(long, short, rest string) string {
 		if narrow || view.Cells(long+rest) > 20 {
 			return short + rest
 		}
 		return long + rest
 	}
-	a := m.Data
+	if narrow {
+		defer func() { lines = lines[:1:1] }()
+	}
 	switch {
 	case m.Away != nil:
 		return []Span{say(Dim, "Unknown")}, ""
@@ -405,9 +323,6 @@ func (m Model) state(v *view.Machine, narrow bool) (lines []Span, reason string)
 		}
 		if v.MaxTempC > 0 {
 			lines = append(lines, say(Dim, fmt.Sprintf("%.0f °C, limit %.0f", v.TempC, v.MaxTempC)))
-		}
-		if v.MinDisk > 0 && v.Disk != nil {
-			lines = append(lines, say(Dim, diskFree(*v.Disk)))
 		}
 		return lines, ""
 	case v.Closed == nil:
@@ -420,7 +335,7 @@ func (m Model) state(v *view.Machine, narrow bool) (lines []Span, reason string)
 	case b.Kind == "resting" && !b.Ends.IsZero():
 		lines = []Span{strong(Warn, "Opens in "+view.Ago(b.Ends.Sub(a.Made)))}
 	case b.Machine != v.Name && b.Machine != "":
-		lines = bad("Closed with "+b.Machine, "")
+		lines = bad("Closed with "+within(b.Machine), "")
 	case b.Kind == "silent":
 		since := view.Ago(a.Made.Sub(v.Read))
 		what := word("Closed: silent ", "Silent ", since) // its agent is there, but says no numbers
@@ -430,22 +345,29 @@ func (m Model) state(v *view.Machine, narrow bool) (lines []Span, reason string)
 		lines = bad(what, "")
 	case b.Kind == "untested": // what to do stands below the table, see the caller
 		lines = []Span{strong(Warn, "Not tested yet")}
+	case b.Kind == "paused" && !b.Ends.IsZero() && narrow:
+		lines = []Span{strong(Warn, "Paused")}
+		if to := "Paused to " + day(b.Ends, a.Made.In(zone(a)), "15:04"); view.Cells(to) <= shortState {
+			lines[0].Text = to
+		}
 	case b.Kind == "paused" && !b.Ends.IsZero():
 		lines = []Span{strong(Warn, "Paused"), say(Dim, "Until "+day(b.Ends, a.Made.In(zone(a)), "15:04"))}
 	case b.Kind == "paused":
 		lines = []Span{strong(Warn, "Paused"), say(Dim, "Until dmc resume")}
 	case b.Kind == "hot":
 		lines = bad(fmt.Sprintf("Closed: %.0f °C", v.TempC), fmt.Sprintf("Limit %.0f", v.MaxTempC))
+	case b.Kind == "no-temperature" && narrow:
+		lines = bad("No temperature", "")
 	case b.Kind == "no-temperature":
-		lines = bad("Closed", word("Temperature unknown", "No temperature", ""))
+		lines = bad("Closed", "Temperature unknown")
 	case b.Kind == "disk" && v.Disk != nil:
 		lines = bad(word("Closed: disk is full", "Disk is full", ""), fmt.Sprintf("%d of %d GiB free", *v.Disk>>30, v.MinDisk>>30))
-		reason = b.Why
+		reason = strings.TrimPrefix(b.Why, v.Name+" ")
 	case b.Kind == "off":
 		lines = bad(word("Closed: not running", "Not running", ""), "")
 	default: // a trouble, or a word that is not known here
 		reason = strings.TrimPrefix(b.Why, v.Name+": ")
-		if lines = bad("Closed", reason); old(a, v) && reason != "" { // the second line is for the time of the numbers
+		if lines = bad("Closed", reason); old(a, v) && reason != "" && !narrow { // the second line is for the time of the numbers
 			lines = bad("Closed: "+reason, "")
 		}
 	}
@@ -459,47 +381,23 @@ func (m Model) state(v *view.Machine, narrow bool) (lines []Span, reason string)
 	return lines, reason
 }
 
-// diskFree has at most 20 characters.
-func diskFree(bytes int64) string {
-	switch gib := bytes >> 30; {
-	case gib < 1000:
-		return fmt.Sprintf("%d GiB of disk free", gib)
-	case gib < 10_000:
-		return fmt.Sprintf("%.1f TiB of disk free", float64(gib)/1024)
-	default:
-		return fmt.Sprintf("%d TiB of disk free", gib>>10)
-	}
-}
-
 // ---- the lists ----
 
 // about is what the title of a list says.
 func (m Model) about(l List, p *plan) string {
 	list := m.list(l)
-	n, from := p.rows[l], p.top[l]
-	text := jobs(len(list))
-	if n < len(list) {
-		if text = fmt.Sprintf("%d to %d of %s", from+1, from+n, text); n == 1 {
-			text = fmt.Sprintf("%d of %s", from+1, jobs(len(list)))
-		}
-	}
+	n, text := p.rows[l], jobs(len(list))
 	if len(list) > 0 && m.Away != nil {
 		text += " at " + day(m.Data.Made, m.now(), "15:04:05")
 	}
-	switch down := from+n < len(list); {
-	case n == len(list):
-		if l == Running && n > 0 && m.Away == nil {
-			if slices.ContainsFunc(list, func(j view.Job) bool { v := machine(m.Data, j.Machine); return v != nil && !v.Open }) {
-				return "A closed machine takes no new job. Its jobs keep their seats"
-			}
-			text += ", used of held"
+	switch {
+	case n < len(list):
+		text = part(n, p.top[l], len(list), text)
+	case l == Running && n > 0 && m.Away == nil:
+		if slices.ContainsFunc(list, func(j view.Job) bool { v := machine(m.Data, j.Machine); return v != nil && !v.Open }) {
+			return "A closed machine takes no new job. Its jobs keep their seats"
 		}
-	case from > 0 && down:
-		text += ", PgUp PgDn for more"
-	case down:
-		text += ", PgDn for more"
-	default:
-		text += ", PgUp for more"
+		text += ", used of held"
 	}
 	if l == Waiting && m.Away == nil && slices.ContainsFunc(list, func(j view.Job) bool { return j.Important }) {
 		text += ", ! is important"
@@ -570,7 +468,7 @@ func (m Model) running(width int, p *plan) [][]Span {
 		case j.Phase == view.PhaseClosing:
 			since.Text = "Closing"
 		}
-		here := m.Focus == Running && j.ID == m.Selected
+		here := m.Focus == Running && m.Away == nil && j.ID == m.Selected
 		c := [][]Span{mark(here), row(strong(Text, j.ID)), row(say(Text, j.Name)), row(about), row(say(Text, j.Project)), row(say(Text, on(&j))), row(cpu), row(mem), row(since)}
 		if narrow {
 			c = slices.Delete(c, 3, 5)
@@ -621,7 +519,7 @@ func (m Model) waiting(width int, p *plan) [][]Span {
 		parked := j.Phase == view.PhaseParked
 		id := strong(Text, j.ID)
 		id.Bold = !parked
-		here := m.Focus == Waiting && j.ID == m.Selected
+		here := m.Focus == Waiting && m.Away == nil && j.ID == m.Selected
 		c := [][]Span{mark(here), important, row(id), row(say(Text, j.Name)), row(say(Text, j.Project)), row(say(Text, short(view.Threads(j.Asked.CPU)))), row(say(Text, short(view.GiB(j.Asked.Mem)))),
 			row(say(Text, view.Ago(time.Duration(j.Waited)*time.Second))), nil, row(say(Text, first))}
 		if narrow {
@@ -634,6 +532,9 @@ func (m Model) waiting(width int, p *plan) [][]Span {
 
 // selected says the rest about the selected job that waits, or to which nobody is connected: each job has only one line in the list.
 func (m Model) selected(width int) [][]Span {
+	if m.Away != nil { // then nothing has the mark
+		return nil
+	}
 	if j := m.marked(); j != nil {
 		return indent(2, append([][]Span{cut(row(say(Dim, j.Description)), width-4)}, m.alone(m.Data, j, width-4)...))
 	}
@@ -653,7 +554,7 @@ func (m Model) selected(width int) [][]Span {
 
 // marked is the selected job when nobody is connected to it.
 func (m Model) marked() *view.Job {
-	if at := find(m.list(Running), m.Selected); m.Focus == Running && at >= 0 && isApart(&m.list(Running)[at]) {
+	if at := find(m.list(Running), m.Selected); m.Focus == Running && m.Away == nil && at >= 0 && isApart(&m.list(Running)[at]) {
 		return &m.list(Running)[at]
 	}
 	return nil
@@ -695,7 +596,7 @@ func (m Model) strays(width int) [][]Span {
 			text += fmt.Sprintf(" %d", s.Containers)
 		}
 	}
-	return clip(flow(width, say(Text, text)), 3)
+	return clip(flow(width, say(Text, text)), 3, width)
 }
 
 func (m Model) countStrays() string {

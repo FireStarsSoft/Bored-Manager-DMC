@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -18,6 +19,7 @@ type Held struct {
 	Waits        bool   // it is about to start
 	Unsure       bool   // nobody can tell whether it works, so neither that nor the end is said
 	Since        time.Time
+	Drive, Kind  string // where it works, and of which kind that drive is; empty: not known
 
 	Cut, Suspends, Suspended, Ends time.Time
 	Over                           bool       // it was ended because nobody came back for it
@@ -27,7 +29,7 @@ type Held struct {
 // skew is how far the clock of the controller may be ahead of that of this computer.
 const skew = 5 * time.Minute
 
-// Stand is how the commands of dmc run --there in one seat stand: a Work with only its times, Held and Over. working are those that work.
+// Stand is how the commands of dmc run --there in one seat stand: a Work with only its times, Held, Drive and Over. working are those that work.
 // Several can: the seat counts as cut off or suspended when all of them are, and what becomes of it is what becomes of the last one. When
 // nobody knows that of one of them, nobody knows it of the seat.
 func Stand(w wire.Watch, held []Held) (s wire.Work, working []Held) {
@@ -64,13 +66,14 @@ func Stand(w wire.Watch, held []Held) (s wire.Work, working []Held) {
 	if blank {
 		s.Held = nil
 	}
+	s.Drive = driveOf(working)
 	switch {
 	case len(working) == 0:
 		// The numbers of jobs begin again when a controller loses its state: an old record with this one is not about this seat.
 		s.Over = over && !waits && !w.Started.IsZero() && newest.After(w.Started.Add(-skew))
 		return s, nil
 	case !cut:
-		return wire.Work{ID: w.ID, Held: s.Held}, working
+		return wire.Work{ID: w.ID, Held: s.Held, Drive: s.Drive}, working
 	case suspended:
 		s.Suspends = time.Time{}
 		if never {
@@ -83,6 +86,21 @@ func Stand(w wire.Watch, held []Held) (s wire.Work, working []Held) {
 		}
 	}
 	return s, working
+}
+
+// driveOf is the drive on which all of these work. nil: they are on several, or of one nobody knows it.
+func driveOf(working []Held) *view.Drive {
+	if len(working) == 0 || working[0].Drive == "" {
+		return nil
+	}
+	d := &view.Drive{Name: working[0].Drive}
+	for _, h := range working {
+		if h.Drive != d.Name {
+			return nil
+		}
+		d.Kind = cmp.Or(d.Kind, h.Kind)
+	}
+	return d
 }
 
 // later returns the later one, as it is given out.

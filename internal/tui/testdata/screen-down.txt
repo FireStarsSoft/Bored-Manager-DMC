@@ -2,17 +2,16 @@ Dev Machines  Overview                                                          
 The controller has not answered since 10:01:40. These are the numbers from then. The next try is in 5 seconds.
 the connection was cut
 Running jobs go on and connect again by themselves. A new job cannot start until then.
-Machines ────────────────────────────────────────────────────── /// Reserved  ▒▒▒ Other Load  ███ Held by Jobs  ··· Free
-Machine          IP Address         Ping Resource         Free  Total              Other Load  Held Status
-m1 win-1         192.0.2.11            ? CPU (Threads) Unknown   24.0 /▒▒▒█████···        5.2  10.0 Unknown
-                 ↑? ↓?            Mbit/s RAM (GiB)     Unknown   96.0 /▒▒▒▒▒▒██···       51.0  14.0
-                                         Commit (GiB)  Unknown  112.0 /▒▒▒▒▒▒▒▒██·       82.0  14.0
-  m2 win-1/wsl   in m1                   CPU (Threads) Unknown   24.0 /▒█·········        2.1   2.0 Unknown
-                                         RAM (GiB)     Unknown   48.0 /▒▒▒█·······       11.5   2.0
-m3 linux-1       192.0.2.13            ? CPU (Threads) Unknown   64.0 /▒▒███······       11.0  16.0 Unknown
-                 ↑? ↓?            Mbit/s RAM (GiB)     Unknown   64.0 /▒▒▒▒▒▒██···       33.5  12.0
-m4 lab-1         192.0.2.14            ? CPU (Threads) Unknown    8.0 ///▒········        0.7   0.0 Unknown
-                                         RAM (GiB)     Unknown   16.0 //▒▒········        2.3   0.0
+Machines, free of total ─────────────────────────────────────── /// Reserved  ▒▒▒ Other Load  ███ Held by Jobs  ··· Free
+  Machine         IP Address        Ping  CPU (Threads) RAM (GiB)     Disk (GiB)    CPU, Last Hour  Status
+  m1 win-1        192.0.2.11           ?  Unknown       Unknown       Unknown             ▂▃▂▂▂▂▂   Unknown
+                  ↑? ↓?           Mbit/s  /▒▒▒█████···  /▒▒▒▒▒▒██···  ▒▒▒▒▒▒▒▒····  ▅▅▄▄▅▅███████
+    m2 win-1/wsl  in m1                   Unknown       Unknown       Unknown                       Unknown
+                                          /▒█·········  /▒▒▒█·······  ▒▒▒▒▒·······  ▂▂▂▂▂▂▂▃▃▃▃▃▃
+  m3 linux-1      192.0.2.13           ?  Unknown       Unknown       Unknown                       Unknown
+                  ↑? ↓?           Mbit/s  /▒▒███······  /▒▒▒▒▒▒██···  ▒▒▒▒▒▒▒▒····  ▂▂▃▃▃▇▇▇▃▇▇▇▇
+  m4 lab-1        192.0.2.14           ?  Unknown       Unknown       Unknown                       Unknown
+                                          ///▒········  //▒▒········  ▒▒▒▒▒▒▒·····  ▂▂▂▂▂▂▂▂▁▁▁▁▁
 
 Running ───────────────────────────────────────────────────────────────────────────────────────────── 3 jobs at 10:01:40
   ID    Job         Description                        Project  Machine       CPU (Threads)  RAM (GiB)     Running
@@ -25,6 +24,7 @@ Waiting ────────────────────────
   ! j143  preflight   game                 8         24    9 min  On linux-1 after j142 ends
     j138  asset-bake  maps                 8         30   41 min  Parked: nobody waits for it, kept until 09:22 tomorrow
     j144  soak        chat                 4          8    6 min  On win-1/wsl after j140 or j141 ends
+
 
 
 ↑ ↓ Select   Tab Next List   ? Help   q Quit

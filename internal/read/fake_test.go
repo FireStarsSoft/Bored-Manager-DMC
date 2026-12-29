@@ -101,12 +101,15 @@ func (f tree) remove(path string) {
 // clock is moved by hand.
 type clock struct{ at time.Time }
 
-func newClock() *clock                 { return &clock{time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)} }
-func (c *clock) now() time.Time        { return c.at }
-func (c *clock) pass(d time.Duration)  { c.at = c.at.Add(d) }
-func id(first string) string           { return first + strings.Repeat("0", 64-len(first)) }
-func noFree(string) (int64, error)     { return 0, os.ErrNotExist }
-func someFree(p string) (int64, error) { return int64(len(p)) << 30, nil }
+func newClock() *clock                { return &clock{time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)} }
+func (c *clock) now() time.Time       { return c.at }
+func (c *clock) pass(d time.Duration) { c.at = c.at.Add(d) }
+func id(first string) string          { return first + strings.Repeat("0", 64-len(first)) }
+
+func noRoom(string) (free, size int64, err error) { return 0, 0, os.ErrNotExist }
+func someRoom(p string) (free, size int64, err error) {
+	return int64(len(p)) << 30, int64(len(p)) << 31, nil
+}
 
 // fakeDocker answers like Docker, and keeps what it was asked. The lock is for all fields: every request has a goroutine.
 type fakeDocker struct {

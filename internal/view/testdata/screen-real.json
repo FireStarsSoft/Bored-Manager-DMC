@@ -1,0 +1,333 @@
+{
+ "format": 1,
+ "made": "2026-12-27T03:02:15Z",
+ "controller": {
+  "version": "0.4.1",
+  "started": "2026-12-20T01:14:03Z",
+  "utc_offset_s": 25200,
+  "refresh_ms": 1000,
+  "times_s": {
+   "answer": 20,
+   "beat": 30,
+   "closed_door": 1800,
+   "door_window": 1800,
+   "grace": 120,
+   "head_start": 3600,
+   "holder_lost": 90,
+   "idle": 900,
+   "keep_finished": 604800,
+   "keep_parked": 86400,
+   "late": 35,
+   "load_window": 300,
+   "long_run": 14400,
+   "long_wait": 259200,
+   "stale": 15,
+   "tick": 5,
+   "warm_agent": 60,
+   "warm_boot": 300,
+   "warm_drop": 300
+  }
+ },
+ "machines": [
+  {
+   "name": "win-1",
+   "id": "m1",
+   "host": "WIN-1",
+   "address": "192.0.2.11",
+   "addresses": [
+    "192.0.2.11"
+   ],
+   "ping_ms": 0.8,
+   "kind": "windows",
+   "open": true,
+   "read": "2026-12-27T03:02:13Z",
+   "total": {
+    "cpu_milli": 16000,
+    "mem_bytes": 68397354189,
+    "commit_bytes": 85577223373
+   },
+   "reserve": {
+    "cpu_milli": 2000,
+    "mem_bytes": 8589934592,
+    "commit_bytes": 8589934592
+   },
+   "outside": {
+    "cpu_milli": 3100,
+    "mem_bytes": 31568009626,
+    "commit_bytes": 50680614093
+   },
+   "held": {
+    "cpu_milli": 0,
+    "mem_bytes": 0
+   },
+   "free": {
+    "cpu_milli": 10900,
+    "mem_bytes": 28239409971,
+    "commit_bytes": 26306674688
+   },
+   "disk_free_bytes": 971736350720,
+   "drives": [
+    {
+     "name": "c",
+     "kind": "nvme",
+     "size_bytes": 1023275958272,
+     "free_bytes": 442381631488
+    },
+    {
+     "name": "d",
+     "kind": "hdd",
+     "size_bytes": 2000381018112,
+     "free_bytes": 971736350720
+    }
+   ],
+   "restarts": 0,
+   "agent": "0.4.1"
+  },
+  {
+   "name": "win-1/wsl",
+   "id": "m2",
+   "parent": "win-1",
+   "kind": "wsl-vm",
+   "open": true,
+   "read": "2026-12-27T03:02:13Z",
+   "total": {
+    "cpu_milli": 16000,
+    "mem_bytes": 33500744909
+   },
+   "reserve": {
+    "cpu_milli": 1000,
+    "mem_bytes": 2147483648
+   },
+   "outside": {
+    "cpu_milli": 400,
+    "mem_bytes": 3435973837
+   },
+   "held": {
+    "cpu_milli": 0,
+    "mem_bytes": 0
+   },
+   "free": {
+    "cpu_milli": 14600,
+    "mem_bytes": 27917287424
+   },
+   "disk_free_bytes": 935229128704,
+   "disk_size_bytes": 1081258016768,
+   "restarts": 0,
+   "agent": "0.4.1"
+  },
+  {
+   "name": "linux-1",
+   "id": "m3",
+   "host": "linux-1",
+   "address": "192.0.2.13",
+   "addresses": [
+    "192.0.2.13"
+   ],
+   "ping_ms": 0.4,
+   "kind": "linux",
+   "open": true,
+   "read": "2026-12-27T03:02:13Z",
+   "total": {
+    "cpu_milli": 32000,
+    "mem_bytes": 67323612365
+   },
+   "reserve": {
+    "cpu_milli": 2000,
+    "mem_bytes": 2147483648
+   },
+   "outside": {
+    "cpu_milli": 1600,
+    "mem_bytes": 10522669875
+   },
+   "held": {
+    "cpu_milli": 0,
+    "mem_bytes": 0
+   },
+   "free": {
+    "cpu_milli": 28400,
+    "mem_bytes": 54653458842
+   },
+   "disk_free_bytes": 323196289024,
+   "drives": [
+    {
+     "name": "home",
+     "size_bytes": 979252543488,
+     "free_bytes": 323196289024
+    }
+   ],
+   "temp_c": 47,
+   "max_temp_c": 85,
+   "restarts": 0,
+   "agent": "0.4.1"
+  },
+  {
+   "name": "build-win-0001",
+   "id": "m4",
+   "host": "BUILD-WIN-0001",
+   "address": "192.0.2.104",
+   "addresses": [
+    "192.0.2.104"
+   ],
+   "ping_ms": 2.4,
+   "kind": "windows",
+   "open": true,
+   "read": "2026-12-27T03:02:13Z",
+   "total": {
+    "cpu_milli": 8000,
+    "mem_bytes": 34144990003,
+    "commit_bytes": 39406324941
+   },
+   "reserve": {
+    "cpu_milli": 2000,
+    "mem_bytes": 4294967296,
+    "commit_bytes": 4294967296
+   },
+   "outside": {
+    "cpu_milli": 900,
+    "mem_bytes": 12455405158,
+    "commit_bytes": 17072495002
+   },
+   "held": {
+    "cpu_milli": 0,
+    "mem_bytes": 0
+   },
+   "free": {
+    "cpu_milli": 5100,
+    "mem_bytes": 17394617549,
+    "commit_bytes": 18038862643
+   },
+   "disk_free_bytes": 687194767360,
+   "drives": [
+    {
+     "name": "c",
+     "kind": "nvme",
+     "size_bytes": 511101108224,
+     "free_bytes": 201863462912
+    },
+    {
+     "name": "f",
+     "kind": "hdd",
+     "size_bytes": 999653638144,
+     "free_bytes": 687194767360
+    }
+   ],
+   "restarts": 0,
+   "agent": "0.4.0",
+   "update": "0.4.1"
+  },
+  {
+   "name": "build-win-0001/wsl",
+   "id": "m5",
+   "parent": "build-win-0001",
+   "kind": "wsl-vm",
+   "open": true,
+   "read": "2026-12-27T03:02:13Z",
+   "total": {
+    "cpu_milli": 8000,
+    "mem_bytes": 16642998272
+   },
+   "reserve": {
+    "cpu_milli": 1000,
+    "mem_bytes": 1073741824
+   },
+   "outside": {
+    "cpu_milli": 200,
+    "mem_bytes": 2040109466
+   },
+   "held": {
+    "cpu_milli": 0,
+    "mem_bytes": 0
+   },
+   "free": {
+    "cpu_milli": 6800,
+    "mem_bytes": 13529146982
+   },
+   "disk_free_bytes": 1028644667392,
+   "restarts": 0,
+   "agent": "0.4.0"
+  }
+ ],
+ "runners": [
+  {
+   "name": "win-1",
+   "machine": "win-1",
+   "labels": [
+    "windows",
+    "x64"
+   ]
+  },
+  {
+   "name": "win-1-wsl",
+   "machine": "win-1/wsl",
+   "labels": [
+    "linux",
+    "x64",
+    "docker"
+   ]
+  },
+  {
+   "name": "linux-1",
+   "machine": "linux-1",
+   "labels": [
+    "linux",
+    "x64",
+    "docker"
+   ],
+   "ssh": "linux-1"
+  },
+  {
+   "name": "build-win-0001",
+   "machine": "build-win-0001",
+   "labels": [
+    "windows",
+    "x64"
+   ]
+  },
+  {
+   "name": "build-win-0001-wsl",
+   "machine": "build-win-0001/wsl",
+   "labels": [
+    "linux",
+    "x64",
+    "docker"
+   ]
+  }
+ ],
+ "strays": [
+  {
+   "machine": "linux-1",
+   "name": "shop-db",
+   "containers": 2,
+   "use": {
+    "cpu_milli": 300,
+    "mem_bytes": 1932735283
+   }
+  }
+ ],
+ "running": [],
+ "waiting": [],
+ "ended": null,
+ "ended_count": 0,
+ "works": null,
+ "load": null,
+ "speeds": [
+  {
+   "from": "win-1",
+   "bits_per_s": 310000000,
+   "back_bits_per_s": 870000000,
+   "at": "2026-12-27T00:31:40Z"
+  },
+  {
+   "from": "linux-1",
+   "bits_per_s": 940000000,
+   "back_bits_per_s": 940000000,
+   "at": "2026-12-27T00:31:40Z"
+  },
+  {
+   "from": "build-win-0001",
+   "bits_per_s": 94000000,
+   "back_bits_per_s": 93000000,
+   "at": "2026-12-27T00:31:40Z"
+  }
+ ]
+}

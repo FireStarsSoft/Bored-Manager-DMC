@@ -17,6 +17,7 @@ const (
 	unitCPU    = "CPU (Threads)"
 	unitRAM    = "RAM (GiB)"
 	unitCommit = "Commit (GiB)"
+	unitDisk   = "Disk (GiB)"
 )
 
 // short writes a whole number without its .0: 8, 2.5.

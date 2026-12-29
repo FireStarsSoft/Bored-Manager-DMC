@@ -95,6 +95,32 @@ func TestHowAJobStandsWithoutItsCaller(t *testing.T) {
 		then("an older agent", nil, nil)
 		then("below zero", &view.Held{Suspend: n(-1)}, nil)
 		then("longer than any time", &view.Held{Suspend: n(1800), End: n(math.MaxInt64)}, nil)
+
+		// So is where it works, as long as it does. Only a name and a kind that a drive can have are taken, and nothing else of it.
+		shown := func(what string, said, want *view.Drive) {
+			t.Helper()
+			says(func(w *wire.Work) { w.Drive = said })
+			w.pass(5 * time.Second)
+			for from, j := range map[string]view.Job{"queue": o.queue().Running[0], "job": d.job("j1")} {
+				if !reflect.DeepEqual(j.Drive, want) {
+					t.Errorf("%s, dmc %s: %+v, want %+v", what, from, j.Drive, want)
+				}
+			}
+		}
+		home := &view.Drive{Name: "home", Kind: view.DriveSSD}
+		shown("its drive", home, home)
+		shown("without a kind", &view.Drive{Name: "d"}, &view.Drive{Name: "d"})
+		shown("more than that", &view.Drive{Name: "home", Kind: view.DriveSSD, Size: 5, Free: n(3), Gone: true}, home)
+		shown("no name", &view.Drive{Kind: view.DriveSSD}, nil)
+		shown("no name of a drive", &view.Drive{Name: strings.Repeat("x", 200_000)}, nil)
+		shown("no such kind", &view.Drive{Name: "home", Kind: strings.Repeat("x", 200_000)}, nil)
+		shown("its drive again", home, home)
+		w.works["linux-1"] = nil // the seat is there, and nothing works in it
+		w.pass(5 * time.Second)
+		if j := d.job("j1"); j.Drive != nil || j.Phase != view.PhaseRunning {
+			t.Errorf("without its work: %+v, %s", j.Drive, j.Phase)
+		}
+		shown("an older agent", nil, nil)
 		if got := d.steps("j1"); !slices.Equal(got, []string{"queued", "granted", "running"}) {
 			t.Errorf("the steps are %q", got)
 		}

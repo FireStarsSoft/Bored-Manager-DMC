@@ -22,6 +22,8 @@ const Version = 1
 //	job       Job with Moments and Earlier; Running, Waiting, Machines, Runners and Speeds of the same moment
 //	mine      Running and Waiting of the project, and Ended of the last 7 days
 //	history   Ended and Works; with --load also Load
+//
+// The screen also asks for Curves, alone and more seldom than for the rest: see [Curve].
 type Answer struct {
 	Format     int        `json:"format"`
 	Made       time.Time  `json:"made"`
@@ -40,6 +42,9 @@ type Answer struct {
 	// Speeds are those to the controller in the order of Machines, then those between two computers. Absent: the command does not give
 	// them, or a controller that does not know them. One that is not known stands here too, with its Why.
 	Speeds []Speed `json:"speeds,omitzero"`
+	// Curves are for charts, in the order of Machines. A machine of which nothing is known in that time is not among them. Absent: they were not
+	// asked for.
+	Curves []Curve `json:"curves,omitzero"`
 }
 
 // Controller is the program that answers.
@@ -123,6 +128,7 @@ type Machine struct {
 	Held     Level     `json:"held"`
 	Free     Level     `json:"free"`                      // total - reserve - outside - held; below zero when overdrawn
 	Disk     *int64    `json:"disk_free_bytes,omitempty"` // with Drives: of the one with the most free space
+	DiskSize int64     `json:"disk_size_bytes,omitempty"` // only without Drives, which have their own; absent: its agent or the controller does not say it
 	MinDisk  int64     `json:"min_disk_bytes,omitempty"`
 	Drives   []Drive   `json:"drives,omitempty"` // in the order in which jobs shall take them; absent: its agent does not list them, or could not read the machine in the last round
 	TempC    float64   `json:"temp_c,omitempty"`
@@ -251,6 +257,7 @@ type Job struct {
 	Peak     *Amount   `json:"peak,omitempty"`
 	Runner   string    `json:"runner,omitempty"`
 	Machine  string    `json:"machine,omitempty"`
+	Drive    *Drive    `json:"drive,omitempty"`     // of a job of dmc run --there that works: where it has its place, with Name and Kind alone; absent: not known
 	Parts    []Part    `json:"parts"`               // what is seen of it now
 	OOM      int64     `json:"oom_kills,omitempty"` // how often something in its containers was seen to be killed for memory, also in those that are gone
 	Command  bool      `json:"command"`             // a command waits for it or works in it
@@ -348,6 +355,40 @@ type LoadRow struct {
 	Most    Level     `json:"most"`             // highest use of all together, or of the job
 	TempC   float64   `json:"temp_c,omitempty"`
 }
+
+// Curve is how a machine was used in a time that is over, for a chart: in steps of one length without a hole between them, as [Spans] says. Each
+// list has one number for every step, the oldest first; -1: nothing is known of that step. It is small where [Load] has everything.
+type Curve struct {
+	Machine string    `json:"machine"`
+	From    time.Time `json:"from"` // start of the first step. The last one ends with the last whole minute, or quarter of an hour, that is stored
+	Step    int64     `json:"step_s"`
+	CPU     *Taken    `json:"cpu_milli,omitempty"`
+	Mem     *Taken    `json:"mem_bytes,omitempty"` // absent: only the CPU was asked for
+	// Drives are those of Machine, in the same order, with those that were there in that time and are not there now behind them. The only one
+	// without a name is the disk of an agent that lists no drives. Absent: as Mem, or the controller kept nothing of them then.
+	Drives []DriveCurve `json:"drives,omitempty"`
+}
+
+// Taken is how much of a resource was not free. What is reserved is not counted.
+type Taken struct {
+	Total   int64   `json:"total"`   // the newest
+	Outside []int64 `json:"outside"` // mean
+	Held    []int64 `json:"held"`    // mean; -1 in the same steps as Outside
+}
+
+// DriveCurve is the free space of one drive. When it had another size before, Free is what would have been free with as much used, so that
+// Size less Free is always what was used, as far as there is room for it.
+type DriveCurve struct {
+	Name string  `json:"name,omitempty"`
+	Size int64   `json:"size_bytes"` // the newest
+	Free []int64 `json:"free_bytes"` // the lowest of each step: a drive that was full for a moment is what somebody looks for
+}
+
+// Span is a time that a [Curve] can go back, and the length of its steps, in seconds.
+type Span struct{ Long, Step int64 }
+
+// Spans are all of them. The first is the one of the Overview.
+var Spans = [...]Span{{3600, 60}, {6 * 3600, 180}, {24 * 3600, 900}, {7 * 24 * 3600, 3600}}
 
 // Agents counts the computers that need an agent, and those whose agent is connected and heard. A machine inside another has none of its own.
 func (a *Answer) Agents() (connected, all int) {

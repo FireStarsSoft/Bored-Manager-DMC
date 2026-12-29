@@ -3,7 +3,7 @@ Dev Machines  Overview                                        1 of 1 agents conn
 j151 soak ───────────────────────────────────────────────────────────────────────────────────────── Suspended on linux-1
 Lobby server with forty players until morning
 
-Holds 4 threads and 8 GiB until its work has ended.
+Holds 4 threads and 8 GiB of RAM until its work has ended.
 Suspended since 09:31: nobody has been connected to it since 09:01. It keeps its seat, its RAM and its work.
 dmc attach j151 connects again and it goes on. dmc stop j151 ends it now. Otherwise it ends at 09:31 tomorrow.
 

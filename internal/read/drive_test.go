@@ -533,7 +533,7 @@ func TestDrivesInARound(t *testing.T) {
 	f.machine()
 	l, c := newLinux(t, f, newFakeDocker(t))
 	there := true
-	l.disk.free = func(string) (int64, error) { t.Error("the one disk was looked at"); return 0, nil }
+	l.disk.room = func(string) (int64, int64, error) { t.Error("the one disk was looked at"); return 0, 0, nil }
 	l.drives = newDrives(Options{Drives: func() []Drive { return []Drive{{Name: "home", Folder: "/x", Home: true, Kind: "ssd"}} }},
 		func(Drive) (spot, error) {
 			if !there {
@@ -544,8 +544,8 @@ func TestDrivesInARound(t *testing.T) {
 	first(t, l)
 	c.pass(Usual)
 	f.put("proc/stat", stat("200 0 100 1100 100 0 0 0 50 0"))
-	if r := good(t, l); r.Disk != 7 || len(r.Drives) != 1 || r.Drives[0].Name != "home" || r.Drives[0].Size != 9 {
-		t.Errorf("%d, %+v", r.Disk, r.Drives)
+	if r := good(t, l); r.Disk != 7 || r.DiskSize != 0 || len(r.Drives) != 1 || r.Drives[0].Name != "home" || r.Drives[0].Size != 9 {
+		t.Errorf("%d of %d, %+v", r.Disk, r.DiskSize, r.Drives)
 	}
 	there = false
 	if _, err := l.Read(t.Context(), false); err == nil || !strings.Contains(err.Error(), "none of its drives for jobs is there: home") {
@@ -571,8 +571,8 @@ func TestTheDrivesOfThisMachine(t *testing.T) {
 		t.Fatalf("%v, %+v", err, seen)
 	}
 	d := seen[0]
-	if want, err := free(folder); err != nil || d.Gone != "" || d.Size < d.Free || d.Free <= 0 || max(want, d.Free)-min(want, d.Free) > 1<<30 || !slices.Contains([]string{"", "nvme", "ssd", "hdd"}, d.Kind) {
-		t.Errorf("%+v, %v; %d are free", d, err, want)
+	if want, all, err := room(folder); err != nil || all != d.Size || d.Gone != "" || d.Size < d.Free || d.Free <= 0 || max(want, d.Free)-min(want, d.Free) > 1<<30 || !slices.Contains([]string{"", "nvme", "ssd", "hdd"}, d.Kind) {
+		t.Errorf("%+v, %v; %d of %d are free", d, err, want, all)
 	}
 	if seen[1].Gone == "" {
 		t.Errorf("%+v", seen[1])

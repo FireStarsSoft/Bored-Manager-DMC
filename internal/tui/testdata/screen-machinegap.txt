@@ -1,0 +1,30 @@
+Dev Machines  Overview                      3 of 3 connected  27/12 10:02:15 +07
+
+m1 win-1 ───────────────────────────────────────── Open, 192.0.2.11, ping 0.6 ms
+Takes             Windows jobs
+Drives for Jobs   D NVMe, 295 of 930 GiB free; E HDD, 214 of 1863 GiB free. A
+                  job gets the first one that fits
+Commit            6.0 of 112 GiB free. It can run out while RAM is still free
+Holding Seats     j140 win-build: 8 threads, 12 GiB of RAM
+                  j141 api-test in win-1/wsl: 2 threads, 2 GiB of RAM
+
+Last 24 Hours ───────────────────────────────── ███ Other Load  ███ Held by Jobs
+Nothing was reported from 26/12 23:00 to 05:45.
+CPU (Threads)       6.8 of 24 free        RAM (GiB)          21.0 of 96 free
+   24                                        96
+                               ▁                                         ▁
+                             ▃ █ ▆              ▂▂▄▃▂▃▄▃▂▃▄▂▂▃▄        ▂▂▄▃▁
+   12                        █ ▁ █           48 ███████████████        █████
+      ▃▄█▇▃▅█▆▃▆█▅▃▇█        ▃▅█▆▂              ███████████████        █████
+      ███████████████        █████              ███████████████        █████
+      10:00   18:00  02:00   10:00              10:00   18:00  02:00   10:00
+
+Drive D (GiB)      295 of 930 free        Drive E (GiB)     214 of 1863 free
+  930                                      1863               ▂        ▂▂▂▂▂
+                              ▁▁▁▁              ▄▄▄▄▄▄▄▄▄▄▄▄▄▄█        █████
+      ▄▄▄▅▅▅▅▆▆▆▄▄▄▄▆        █████              ███████████████        █████
+  465 ███████████████        █████          932 ███████████████        █████
+      ███████████████        █████              ███████████████        █████
+      ███████████████        █████              ███████████████        █████
+      10:00   18:00  02:00   10:00              10:00   18:00  02:00   10:00
+Esc Back  ↑ ↓ Other Machines  ← → Time  ? Help  q Quit

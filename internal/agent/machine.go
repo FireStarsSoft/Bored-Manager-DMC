@@ -90,6 +90,9 @@ func (m *machine) reading(r read.Round) wire.Reading {
 	if m.Kind == view.KindWindows {
 		in.Docker = "" // it is that of WSL, and two machines with the same one are both closed
 	}
+	if len(r.Drives) == 0 { // each of them has its own
+		in.DiskSize = r.DiskSize
+	}
 	for _, d := range r.Drives {
 		in.Drives = append(in.Drives, Said(d))
 	}

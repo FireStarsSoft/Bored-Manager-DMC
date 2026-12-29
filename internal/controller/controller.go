@@ -118,18 +118,20 @@ type Controller struct {
 
 	past *past // the history, also for the goroutine that answers the read commands
 
-	// Of the goroutine that answers the read commands: the last overview, and what it was made from.
+	// Of the goroutine that answers the read commands: the last overview, and what it was made from. charts has the last curves of each question
+	// for them, of which there are no more than machines and view.Spans allow.
 	queue struct {
 		of   *board.Now
 		text json.RawMessage
 	}
+	charts map[chart]curves
 }
 
 // New reads the stored state and goes on from there. Nothing happens before [Controller.Serve].
 func New(o Options) (*Controller, error) {
 	at := o.Now()
 	n := &board.Now{Made: at, Started: at, Conf: o.Conf, Version: o.Version, Side: &board.Side{Format: board.SideFormat},
-		Live: &board.Live{Agents: map[string]board.Heard{}, Parts: map[string][]view.Part{}, Drives: map[string][]view.Drive{}, Held: map[string]board.Held{},
+		Live: &board.Live{Agents: map[string]board.Heard{}, Parts: map[string][]view.Part{}, Drives: map[string][]view.Drive{}, Sizes: map[string]int64{}, Held: map[string]board.Held{},
 			Speeds: map[board.Way]board.Speed{}, Gauges: map[string]bool{}}}
 	c := &Controller{
 		o: o, deciding: make(chan func()), reading: make(chan func()), over: make(chan struct{}),
@@ -137,7 +139,7 @@ func New(o Options) (*Controller, error) {
 		unsaved: true, // so the first Tick shows whether this folder can be written
 		waits:   map[string]map[string]bool{}, oom: map[string]map[string]int64{}, used: map[string]view.Level{}, written: map[string]bool{},
 		spans: []*span{{kind: store.Minutes, long: time.Minute}, {kind: store.Quarters, long: 15 * time.Minute}},
-		past:  &past{Store: o.Store, runs: map[[2]string][]run{}},
+		past:  &past{Store: o.Store, runs: map[[2]string][]run{}}, charts: map[chart]curves{},
 	}
 	if o.Untested != nil {
 		var err error

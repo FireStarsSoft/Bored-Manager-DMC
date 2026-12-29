@@ -1,0 +1,50 @@
+Dev Machines  Overview                                                  3 of 3 agents connected  Every 1000 ms  27/12 10:02:15 +07
+Machines, free of total ───────────────────────────────────────────────── /// Reserved  ▒▒▒ Other Load  ███ Held by Jobs  ··· Free
+  Machine                 IP Address        Ping  CPU (Threads) RAM (GiB)     Disk (GiB)    CPU, Last Hour    Status
+> m1 win-1                192.0.2.11      0.8 ms  10.9 of 16    26.3 of 64    905 of 1863    ▂▃▂▁   ▂▂▁       Open
+                          ↑310 ↓870       Mbit/s  //▒▒········  //▒▒▒▒▒·····  ▒▒▒▒▒▒······  ██████▇████▇▅▃▃   Commit 24.5 of 80
+    m2 win-1/wsl          in m1                   14.6 of 16    26.0 of 31    871 of 1007                     Open
+                                                  /▒··········  /▒··········  ▒▒··········  ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁
+  m3 linux-1              192.0.2.13      0.4 ms  28.4 of 32    50.9 of 63    301 of 912                      Open
+                          ↑940 ↓940       Mbit/s  /▒··········  /▒▒·········  ▒▒▒▒▒▒▒▒····  ▁▂▂▂▂▁▁▁▁▁▁▁▁▁▁   47 °C, limit 85
+  m4 build-win-0001       192.0.2.104     2.4 ms  5.1 of 8      16.2 of 32    640 of 931                      Open
+                          ↑94 ↓93         Mbit/s  ///▒········  //▒▒▒▒······  ▒▒▒▒········  ▃▂▂▁▁▁▁▂▁▁▁▁▁▁▂   Commit 16.8 of 37
+    m5 build-win-0001/wsl in m4                   6.8 of 8      12.6 of 16    958                             Open
+                                                  //▒·········  /▒··········                      ▁▁▁▁▁▁▁▁▁
+  Drives  win-1 C NVMe 412 of 953, D HDD 905 of 1863   build-win-0001 C NVMe 188 of 476, F HDD 640 of 931
+  Agents to update to 0.4.1: build-win-0001 (0.4.0)
+
+Running ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── No job
+No job holds a seat.
+
+Waiting ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── No job
+To run a job, type on any of the machines:
+dmc run --project demo --name build --desc "Build of the main branch" --cpus 4 --mem 6g -- make
+
+Without a Seat ─────────────────────────────────────────────────────────────────────────────── 2 containers, counted as other load
+linux-1: shop-db 2
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+↑ ↓ Select   Enter Details   + − Refresh Rate   ? Help   q Quit

@@ -1,21 +1,23 @@
 Dev Machines  Overview                                        2 of 3 agents connected  Every 1000 ms  27/12 10:02:15 +07
-Machines ────────────────────────────────────────────────────── /// Reserved  ▒▒▒ Other Load  ███ Held by Jobs  ··· Free
-Machine          IP Address         Ping Resource         Free  Total              Other Load  Held Status
-m1 win-1         192.0.2.11         Lost CPU (Threads)    None   24.0 /▒▒▒█████···        5.2  10.0 Closed: lost 4 min
-                 ↑240 ↓950        Mbit/s RAM (GiB)        None   96.0 /▒▒▒▒▒▒██···       51.0  14.0 Numbers of 09:58:11
-                                         Commit (GiB)     None  112.0 /▒▒▒▒▒▒▒▒██·       82.0  14.0
-  m2 win-1/wsl   in m1                   CPU (Threads)    None   24.0 /▒█·········        2.1   2.0 Closed with win-1
-                                         RAM (GiB)        None   48.0 /▒▒▒█·······       11.5   2.0
-m3 linux-1       192.0.2.13       0.4 ms CPU (Threads)    35.0   64.0 /▒▒███······       11.0  16.0 Open
-                 ↑940 ↓940        Mbit/s RAM (GiB)        16.5   64.0 /▒▒▒▒▒▒██···       33.5  12.0 210 GiB of disk free
-m4 lab-1         192.0.2.14         Here CPU (Threads)    None    8.0 ///▒········        0.7   0.0 Closed: 78 °C
-                                         RAM (GiB)        None   16.0 //▒▒········        2.3   0.0 Limit 75
+Machines, free of total ─────────────────────────────────────── /// Reserved  ▒▒▒ Other Load  ███ Held by Jobs  ··· Free
+  Machine         IP Address        Ping  CPU (Threads) RAM (GiB)     Disk (GiB)    CPU, Last Hour  Status
+  m1 win-1        192.0.2.11        Lost  None of 24    None of 96    None of 930         ▂▃▂▂▂▂    Closed: lost 4 min
+                  ↑240 ↓950       Mbit/s  /▒▒▒█████···  /▒▒▒▒▒▒██···  ▒▒▒▒▒▒▒▒····  ▅▅▄▄▅▅██████    Numbers of 09:58:11
+    m2 win-1/wsl  in m1                   None of 24    None of 48    None of 480                   Closed with win-1
+                                          /▒█·········  /▒▒▒█·······  ▒▒▒▒▒·······  ▂▂▂▂▂▂▂▃▃▃▃▃
+  m3 linux-1      192.0.2.13      0.4 ms  35.0 of 64    16.5 of 64    112 of 320                    Open
+                  ↑940 ↓940       Mbit/s  /▒▒███······  /▒▒▒▒▒▒██···  ▒▒▒▒▒▒▒▒····  ▂▂▃▃▃▇▇▇▃▇▇▇▇
+  m4 lab-1        192.0.2.14        Here  None of 8     None of 16    None of 110                   Closed: 78 °C
+                                          ///▒········  //▒▒········  ▒▒▒▒▒▒▒·····  ▂▂▂▂▂▂▂▂▁▁▁▁▁   Limit 75
+  Drives  linux-1 home SSD 112 of 320, data HDD not there
+  win-1 no contact: it is off, asleep, nobody is signed in there, or its network or agent is down
 
 Running ─────────────────────────────────────────────────── A closed machine takes no new job. Its jobs keep their seats
   ID    Job         Description                        Project  Machine       CPU (Threads)  RAM (GiB)     Running
   j140  win-build   Windows installer for the 2.3 re…  chat     win-1         Unknown        Unknown       31 min
   j141  api-test    API tests against the recorded t…  maps     win-1/wsl     Unknown        Unknown       24 min
-  j142  e2e-smoke   Checkout smoke test in three con…  shop     linux-1       9.3 of 16      7.1 of 12     14 min
+  j142  e2e-smoke   Cut off at 09:58, runs on          shop     linux-1       9.3 of 16      7.1 of 12     14 min
+  j142 its command was on win-1. It runs on to its end, because it uses containers. dmc attach j142 connects again
 
 Waiting ───────────────────────────────────────────────────────────────────────────────────────── 3 jobs, ! is important
     ID    Job         Project  CPU (Threads)  RAM (GiB)  Waiting  Starts
@@ -27,4 +29,5 @@ Waiting ────────────────────────
 
 Without a Seat ──────────────────────────────────────────────────────────────────── 18 containers, counted as other load
 linux-1: shop-stack 14, maps-db 3, quiet_turing 1
+
 ↑ ↓ Select   Enter Details   Tab Next List   + − Refresh Rate   ? Help   q Quit

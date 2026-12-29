@@ -22,9 +22,12 @@ func (m Model) help(width int) [][]Span {
 	about("Seat", "The CPU and RAM that a job holds until its work has ended")
 	about(unitCPU, "One thread is one logical processor. Used CPU is counted the same way: 2.5 is two and a half threads")
 	about(unitCommit, "The memory that Windows has promised to programs. It can run out while RAM is still free")
-	about(parts[0].name, "Never given to a job, so the machine stays usable")
-	about(parts[1].name, "Used by programs that have no seat")
-	about(parts[2].name, "What the jobs asked for, even while they use less")
+	about(unitDisk, "The room on the drive that has the most. What is used counts as other load, whoever wrote it")
+	about("Drive", "A disk that a machine offers to jobs. A job asks for a kind or a name, or gets the first that fits")
+	about(parts[0].char+" "+parts[0].name, "Never given to a job, so the machine stays usable")
+	about(parts[1].char+" "+parts[1].name, "Used by programs that have no seat")
+	about(parts[2].char+" "+parts[2].name, "What the jobs asked for, even while they use less")
+	about(parts[free].char+" "+parts[free].name, "What is left for new jobs")
 	if m.Data != nil {
 		for _, v := range m.Data.Machines {
 			if v.Parent != "" {
@@ -49,7 +52,11 @@ func (m Model) help(width int) [][]Span {
 	rows = append(rows, nil)
 
 	head("Keys")
-	about("Tab ↑ ↓", "The next list, and up and down in it. Enter opens the job marked with >")
+	about("Tab ↑ ↓", "The next list, and up and down in it. Enter opens the machine or job marked with >")
+	about("Shift+Tab", "The list before")
+	about("PgUp PgDn", "Further up or down, where not everything fits")
+	about("← →", "On the page of a machine: a shorter or a longer time")
 	about("+ −", "Refresh faster or slower, from every 100 ms to every 30000 ms")
+	about("Esc q", "Back to the Overview, and the end of the screen")
 	return append(rows, flow(width, say(Dim, "This screen only shows. Changes go through commands: dmc --help. History: dmc history"))...)
 }

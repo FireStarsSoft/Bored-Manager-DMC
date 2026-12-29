@@ -25,7 +25,7 @@ func here(o Options, f sys) *linux {
 	if o.Disk == "" {
 		o.Disk = "/"
 	}
-	return &linux{o: o, disk: disk{path: o.Disk, free: free}, drives: newDrives(o, f.lookAt, f.linuxKind), now: time.Now, docker: newDocker(dialSocket)}
+	return &linux{o: o, disk: disk{path: o.Disk, room: room}, drives: newDrives(o, f.lookAt, f.linuxKind), now: time.Now, docker: newDocker(dialSocket)}
 }
 
 // WSL is only there on Windows.
@@ -39,12 +39,12 @@ func InWSL() bool {
 	return strings.Contains(strings.ToLower(string(b)), "microsoft")
 }
 
-func free(path string) (int64, error) {
+func room(path string) (free, size int64, err error) {
 	var s unix.Statfs_t
 	if err := unix.Statfs(path, &s); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	return int64(s.Bavail) * int64(s.Frsize), nil // Bavail: for a user who is not root
+	return int64(s.Bavail) * int64(s.Frsize), int64(s.Blocks) * int64(s.Frsize), nil // Bavail: for a user who is not root
 }
 
 // theSys are the files of this kernel.

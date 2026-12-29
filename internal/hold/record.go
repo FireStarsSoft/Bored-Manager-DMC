@@ -18,8 +18,9 @@ import (
 type record struct {
 	Hold int `json:"hold"` // Language
 	Name
-	Machine string    `json:"machine"`         // of the seat
-	Drive   string    `json:"drive,omitempty"` // the name of the one with this file
+	Machine string    `json:"machine"`              // of the seat
+	Drive   string    `json:"drive,omitempty"`      // the name of the one with this file
+	Kind    string    `json:"drive_kind,omitempty"` // of Drive; absent: not known, or an older dmc-agent has written this
 	Key     string    `json:"key"`
 	Made    time.Time `json:"made"`  // not rounded: the steps of a job are shown in this order
 	State   string    `json:"state"` // see below
@@ -144,7 +145,7 @@ func (o Options) claim(q Request) error {
 		return err
 	}
 	now := time.Now().UTC().Round(time.Second)
-	r := record{Hold: Language, Name: q.Name, Machine: q.Machine, Drive: o.drive, Key: q.Key, Made: time.Now().UTC(), State: claimed, Since: now}
+	r := record{Hold: Language, Name: q.Name, Machine: q.Machine, Drive: o.drive, Kind: o.kind, Key: q.Key, Made: time.Now().UTC(), State: claimed, Since: now}
 	err := r.write(half)
 	if err == nil {
 		there := false

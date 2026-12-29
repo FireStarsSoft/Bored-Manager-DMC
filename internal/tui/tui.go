@@ -15,6 +15,9 @@ type Source interface {
 	Overview(ctx context.Context) (*view.Answer, error)       // dmc queue
 	Job(ctx context.Context, id string) (*view.Answer, error) // dmc job
 	Next() time.Time                                          // of the next try to connect; zero: connected
+	// Curves gives what is behind a time; long is that of one of view.Spans, in seconds. Without a machine it is the CPU of all of them. An error
+	// with a method Unknown that gives true says that this controller does not know the question.
+	Curves(ctx context.Context, machine string, long int64) (*view.Answer, error)
 }
 
 // Page is one of the pages.
@@ -25,15 +28,17 @@ const (
 	Overview Page = iota
 	Detail        // of the job Selected
 	Help
+	Machine // the one with the name Model.Machine
 )
 
-// List is one of the two lists of the Overview that scroll.
+// List is one of the lists of the Overview.
 type List int
 
-// The lists, in the order of the tab key.
+// The lists. On the screen and for the tab key Machines comes first.
 const (
 	Running List = iota
 	Waiting
+	Machines
 )
 
 // Model is all that the picture depends on, beside its size.
@@ -47,14 +52,23 @@ type Model struct {
 	Now      time.Time
 	Focus    List
 	Selected string // ID of a job in the list Focus; by ID, so the mark goes with it when the order changes
-	Top      [2]int // for each List: the first row that is shown when not all fit
+	Top      [3]int // for each List: the first entry that is shown when not all fit
 	Every    time.Duration
 	Chosen   bool // Every was set by hand: that of the controller does not count
 
+	Machine  string       // the name of the one with the mark in the list Machines, and of the one on its page
+	Span     int          // on that page: which of view.Spans
+	Hour     *view.Answer // the Curves of the Overview; nil: none yet
+	Course   *view.Answer // the Curves of Machine over Span; nil: none yet
+	NoCourse error        // why there is no newer Course, although the controller answers
+	NoCurves bool         // the controller does not know what Curves are
+	Mono     bool         // no colours: a chart with two of them has whole characters, each part its own
+	Whole    bool         // no block elements: every chart has whole characters
+
 	// The rest is about the size of the window: fit sets it, so that a key can move by what is on the screen.
-	Rows    [2]int // for each List: the rows that are shown
-	Skip    int    // Detail and Help: the first row that is shown when not all fit
-	Room    int    // Detail and Help: the rows that are shown
+	Rows    [3]int // for each List: the entries that are shown
+	Skip    int    // the other pages: the first row that is shown when not all fit
+	Room    int    // the other pages: the rows that are shown
 	Missing error  // why there are no details of the job, although the controller answers
 }
 
@@ -89,7 +103,10 @@ const (
 	KeyPgDn   Key = "pgdn"
 	KeyEnter  Key = "enter"
 	KeyEsc    Key = "esc"
+	KeyLeft   Key = "left"
+	KeyRight  Key = "right"
 	KeyTab    Key = "tab"
+	KeyBack   Key = "back" // Shift and Tab
 	KeyFaster Key = "+"
 	KeySlower Key = "-"
 	KeyHelp   Key = "?"
@@ -111,6 +128,8 @@ const (
 	Warn                 // F5B25E
 	Bad                  // FFA08F
 	Selected             // 2F4458: only behind text
+	Chart                // 6A7B8A: other load in a chart that also shows what jobs hold
+	Plot                 // 22303C: only behind such a chart
 )
 
 // Span is a piece of a row.
@@ -119,6 +138,8 @@ type Span struct {
 	Tone Tone
 	Bold bool
 	Back bool // on the ground of a selected row
+	// Under is the ground in a chart with two colours: Plot, or Held where the other load ends inside a cell and the rest of it is held. Text: none.
+	Under Tone
 }
 
 // Screen is the picture: rows of spans.

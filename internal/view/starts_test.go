@@ -189,6 +189,24 @@ func TestTheMostUsefulComesFirst(t *testing.T) {
 	}
 }
 
+// The sentence names the runner. A machine of the same name is not named again; another one is.
+func TestTheNameStandsOnce(t *testing.T) {
+	for _, c := range []struct {
+		block Block
+		want  string
+	}{
+		{Block{Kind: "disk", Machine: "linux-2", Why: "linux-2 has 9.0 GiB of free disk, less than 20.0 GiB"}, "has 9.0 GiB of free disk, less than 20.0 GiB"},
+		{Block{Kind: "trouble", Machine: "linux-2", Why: "linux-2: its drive data is not there: /mnt/data"}, "its drive data is not there: /mnt/data"},
+		{Block{Kind: "paused", Machine: "linux-2"}, "is paused"},
+		{Block{Kind: "silent", Machine: "linux-2", Why: "no contact with linux-2"}, "no contact with linux-2"},
+		{Block{Kind: "disk", Machine: "linux-20", Why: "linux-20 has 9.0 GiB of free disk"}, "linux-20 has 9.0 GiB of free disk"},
+	} {
+		if got := Starts(waits(on("linux-2", c.block)), false); !slices.Equal(got, []string{"Not on linux-2: " + c.want}) {
+			t.Errorf("%s: %q, want %q", c.block.Kind, got, c.want)
+		}
+	}
+}
+
 // The controller was off for a day, and Waited stood still: only the moment of the answer tells which day it is.
 func TestStartsAt(t *testing.T) {
 	j := waits(on("r", Block{Kind: "paused", Machine: "m", Ends: now.Add(time.Hour)}))

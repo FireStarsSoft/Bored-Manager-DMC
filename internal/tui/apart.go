@@ -75,6 +75,19 @@ func (m Model) alone(a *view.Answer, j *view.Job, width int) [][]Span {
 		flow(width, attach, say(Text, " connects again and it goes on. "), stop, say(Text, then))...)
 }
 
+// stays says why a job runs on to its end without its caller, when it is known to be because of its work.
+func stays(a *view.Answer, j *view.Job) string {
+	m := machine(a, j.Machine)
+	switch {
+	case j.Held != nil && !j.Held.Stays: // it is so in the settings of its computer
+	case slices.ContainsFunc(j.Parts, func(p view.Part) bool { return p.Kind == "container" }):
+		return ", because it uses containers"
+	case m != nil && m.Kind == view.KindWSL:
+		return ", because it works in WSL"
+	}
+	return ""
+}
+
 // without says what would become of a job of dmc run --there without its caller, who is still connected.
 func without(a *view.Answer, j *view.Job) string {
 	h := j.Held

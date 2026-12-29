@@ -50,7 +50,7 @@ func (m Model) fit(width, height int) Model {
 		m.Rows, m.Top = p.rows, p.top
 		return m
 	}
-	body, _ := m.text(width)
+	body, _ := m.text(width, height)
 	m.Skip, m.Room, _ = window(body, m.Skip, height-2)
 	return m
 }
@@ -101,7 +101,7 @@ func (m Model) connected(what string) []Span {
 
 // page draws a page of text: the header, what fits of the text, and the keys.
 func (m Model) page(width, height int) [][]Span {
-	body, keys := m.text(width)
+	body, keys := m.text(width, height)
 	skip, room, body := window(body, m.Skip, height-2)
 	if len(body) > room {
 		keys = slices.Insert(keys, 1, hint{key: "PgUp PgDn", does: "Scroll"})
@@ -127,9 +127,19 @@ func window(body [][]Span, skip, room int) (int, int, [][]Span) {
 	return min(max(skip, 0), max(0, len(body)-room)), room, body
 }
 
-func (m Model) text(width int) ([][]Span, []hint) {
-	if m.Page == Help {
+func (m Model) text(width, height int) ([][]Span, []hint) {
+	switch m.Page {
+	case Help:
 		return m.help(width), []hint{{key: "Esc", does: "Back"}, {key: "q", does: "Quit"}}
+	case Machine:
+		keys := []hint{{key: "Esc", does: "Back"}, {key: "↑ ↓", does: "Other Machines"}, {key: "← →", does: "1 Hour, 6 Hours, 24 Hours, 7 Days"}, {key: "?", does: "Help"}, {key: "q", does: "Quit"}}
+		switch {
+		case m.NoCurves:
+			keys = slices.Delete(keys, 2, 3)
+		case width < full:
+			keys[2].does = "Time"
+		}
+		return m.machinePage(width, height), keys
 	}
 	return m.detail(width), []hint{{key: "Esc", does: "Back"}, {key: "↑ ↓", does: "Other Jobs"}, {key: "?", does: "Help"}, {key: "q", does: "Quit"}}
 }

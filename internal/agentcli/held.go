@@ -33,7 +33,7 @@ func held(o hold.Options, say func(string)) func() []host.Held {
 			}
 		}
 		for _, s := range all {
-			h := host.Held{Project: s.Project, Job: s.Job, Machine: s.Machine, Unit: s.Unit, Working: s.Working, Waits: s.Waits, Unsure: s.Unsure, Since: s.Since,
+			h := host.Held{Project: s.Project, Job: s.Job, Machine: s.Machine, Unit: s.Unit, Working: s.Working, Waits: s.Waits, Unsure: s.Unsure, Since: s.Since, Drive: s.Drive, Kind: s.Kind,
 				Cut: s.Cut, Suspends: s.Suspends, Suspended: s.Suspended, Ends: s.Ends, Over: s.Over}
 			if s.Working && !s.Blank {
 				h.Then = then(times, s.Stays)

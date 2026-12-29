@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -37,29 +38,56 @@ type drawing struct {
 	selected      string
 	page          Page
 	change        func(*Model)
+	machine       string // the marked one, or that on the page
+	hour, course  string // the files of the Curves: that of the last hour, and that of the page of a machine
+	span          int
 }
 
 var drawings = []drawing{
-	{"main", 120, 30, "j143", Overview, nil},
-	{"narrow", 80, 30, "j143", Overview, nil},
-	{"waitingjob", 120, 31, "j143", Detail, nil},
-	{"runningjob", 120, 30, "j142", Detail, nil},
-	{"busy", 120, 31, "j161", Overview, nil},
-	{"trouble", 120, 30, "j143", Overview, nil},
-	{"start", 120, 30, "", Overview, nil},
+	{"main", 120, 30, "j143", Overview, nil, "", "main", "", 0},
+	{"narrow", 80, 30, "j143", Overview, nil, "", "main", "", 0},
+	{"waitingjob", 120, 31, "j143", Detail, nil, "", "", "", 0},
+	{"runningjob", 120, 32, "j142", Detail, nil, "", "", "", 0},
+	{"busy", 120, 33, "j151", Overview, func(m *Model) { // that nobody is connected to two of the jobs is not in the file: a replay of the scene has no way to it
+		at := func(hour, min int) time.Time { return time.Date(2026, 12, 27, hour-7, min, 0, 0, time.UTC) }
+		none, soak, api := int64(0), &m.Data.Running[1], &m.Data.Running[2]
+		soak.Used.CPU, soak.Cut, soak.Suspended, soak.Ends = none, at(9, 1), at(9, 31), at(9+24, 31)
+		api.Command, api.Cut, api.Suspends = false, at(9, 50), at(10, 20)
+	}, "", "busy", "", 0},
+	{"trouble", 120, 33, "j143", Overview, nil, "", "trouble", "", 0},
+	{"start", 120, 30, "", Overview, nil, "win-1", "start", "", 0},
 	{"down", 120, 30, "", Overview, func(m *Model) {
 		m.Away, m.Now, m.Next = errors.New("the connection was cut"), here.Add(35*time.Second), here.Add(40*time.Second)
-	}},
-	{"help", 120, 30, "j143", Help, nil},
-	{"held", 120, 30, "j151", Overview, nil},
-	{"heldjob", 120, 30, "j151", Detail, nil},
+	}, "", "main", "", 0},
+	{"help", 120, 39, "j143", Help, nil, "", "", "", 0},
+	{"held", 120, 30, "j151", Overview, nil, "", "busy", "", 0},
+	{"heldjob", 120, 30, "j151", Detail, nil, "", "", "", 0},
+	{"machine", 120, 30, "", Machine, nil, "linux-1", "main", "linux-1", 1},
+	{"machinegap", 80, 30, "", Machine, nil, "win-1", "main", "win-1", 2},
+	{"real", 130, 50, "", Overview, nil, "win-1", "real", "", 0},
+	{"realnarrow", 80, 24, "", Overview, nil, "win-1", "real", "", 0},
+}
+
+// file is where its data stands: some pictures are of one scene.
+func (d drawing) file() string {
+	from := map[string]string{"machine": "main", "machinegap": "main", "realnarrow": "real"}[d.name]
+	return "screen-" + cmp.Or(from, d.name)
 }
 
 func (d drawing) model(t testing.TB) Model {
-	a := answer(t, "screen-"+d.name)
+	a := answer(t, d.file())
 	m := Model{Page: d.page, Data: a, Detail: a, Got: here, Now: here, Focus: Waiting, Selected: d.selected, Every: time.Second}
 	if d.selected != "" && find(a.Running, d.selected) >= 0 {
 		m.Focus = Running
+	}
+	if m.Machine, m.Span = d.machine, d.span; d.machine != "" {
+		m.Focus = Machines
+	}
+	if d.hour != "" {
+		m.Hour = answer(t, "curves-"+d.hour)
+	}
+	if d.course != "" {
+		m.Course = answer(t, "curves-"+d.course)
 	}
 	if d.change != nil {
 		d.change(&m)
@@ -93,4 +121,50 @@ func TestTheDrawings(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The files name the colours of the charts with two of them, cell by cell: o is other load, h what jobs hold, b other load in front of what
+// jobs hold, and . the ground of the chart.
+func TestTheColoursOfTheCharts(t *testing.T) {
+	for _, d := range drawings {
+		if d.page != Machine {
+			continue
+		}
+		t.Run(d.name, func(t *testing.T) {
+			b, err := os.ReadFile("testdata/tones-" + d.name + ".txt")
+			if err != nil {
+				t.Fatal(err)
+			}
+			screen := d.model(t).Draw(d.width, d.height)
+			for y, want := range strings.Split(strings.TrimSuffix(string(b), "\n"), "\n") {
+				var got strings.Builder
+				if y < len(screen) {
+					for _, s := range screen[y] {
+						for _, r := range s.Text {
+							got.WriteByte(letter(s, r))
+						}
+					}
+				}
+				if row := strings.TrimRight(got.String(), " "); row != want {
+					t.Errorf("row %d\n got %q\nwant %q", y+1, row, want)
+				}
+			}
+		})
+	}
+}
+
+func letter(s Span, r rune) byte {
+	switch {
+	case s.Under == 0:
+		return ' '
+	case r == ' ' && s.Under == Plot:
+		return '.'
+	case s.Tone == Chart && s.Under == Plot:
+		return 'o'
+	case s.Tone == Held && s.Under == Plot:
+		return 'h'
+	case s.Tone == Chart && s.Under == Held:
+		return 'b'
+	}
+	return '?'
 }

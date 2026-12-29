@@ -42,13 +42,24 @@ func TestKeysMoveTheMark(t *testing.T) {
 		{"a page down", []Key{KeyPgDn}, Waiting, "j162", [2]int{0, 3}},
 		{"a page down and up", []Key{KeyPgDn, KeyPgUp}, Waiting, "j161", [2]int{0, 0}},
 		{"to the end", []Key{KeyPgDn, KeyPgDn, KeyPgDn, KeyPgDn, KeyPgDn}, Waiting, "j169", [2]int{0, 8}},
-		{"the other list", []Key{KeyTab}, Running, "j150", [2]int{0, 0}},
-		{"each list scrolls by itself; with the details gone five jobs are in sight", []Key{KeyPgDn, KeyTab, KeyPgDn}, Running, "j156", [2]int{4, 3}},
-		{"and keeps its place", []Key{KeyPgDn, KeyTab, KeyPgDn, KeyTab}, Waiting, "j162", [2]int{4, 3}},
+		{"the machines come after the last list", []Key{KeyTab}, Machines, "win-1", [2]int{0, 0}},
+		{"then the jobs that run", []Key{KeyTab, KeyTab}, Running, "j150", [2]int{0, 0}},
+		{"all around", []Key{KeyTab, KeyTab, KeyTab}, Waiting, "j161", [2]int{0, 0}},
+		{"and back", []Key{KeyBack}, Running, "j150", [2]int{0, 0}},
+		{"back to the machines", []Key{KeyBack, KeyBack}, Machines, "win-1", [2]int{0, 0}},
+		{"down in them", []Key{KeyTab, KeyDown, KeyDown}, Machines, "linux-1", [2]int{0, 0}},
+		{"not over their end", []Key{KeyTab, KeyPgDn, KeyDown}, Machines, "lab-1", [2]int{0, 0}},
+		{"they keep the mark", []Key{KeyTab, KeyDown, KeyTab, KeyBack}, Machines, "win-1/wsl", [2]int{0, 0}},
+		{"each list scrolls by itself; four jobs are in sight", []Key{KeyPgDn, KeyBack, KeyPgDn}, Running, "j155", [2]int{4, 3}},
+		{"and keeps its place", []Key{KeyPgDn, KeyBack, KeyPgDn, KeyTab}, Waiting, "j162", [2]int{4, 3}},
 	} {
 		m, _ := press(start(t, "screen-busy").fit(w, h), w, h, c.keys...)
-		if m.Focus != c.list || m.Selected != c.id || m.Top != c.top {
-			t.Errorf("%s: list %d, %s, from %v; want list %d, %s, from %v", c.name, m.Focus, m.Selected, m.Top, c.list, c.id, c.top)
+		id := m.Selected
+		if m.Focus == Machines {
+			id = m.Machine
+		}
+		if m.Focus != c.list || id != c.id || [2]int(m.Top[:2]) != c.top {
+			t.Errorf("%s: list %d, %s, from %v; want list %d, %s, from %v", c.name, m.Focus, id, m.Top, c.list, c.id, c.top)
 		}
 	}
 }
@@ -91,7 +102,7 @@ func TestPages(t *testing.T) {
 		t.Errorf("the end of the help is not reached:\n%s", text)
 	}
 	says(t, "keys of a long page", m.Draw(80, 24).Text(), "PgUp PgDn Scroll")
-	says(t, "keys of a page that fits", m.Draw(120, 60).Text(), "!!PgUp")
+	says(t, "keys of a page that fits", m.Draw(120, 60).Text(), "!!PgUp PgDn Scroll")
 	if up, _ := press(m, 80, 24, KeyUp); up.Skip != m.Skip-1 {
 		t.Errorf("up at the end: from %d to %d", m.Skip, up.Skip)
 	}
@@ -168,11 +179,24 @@ func TestTheMarkStaysOnItsJob(t *testing.T) {
 	}
 	a = answer(t, "screen-start")
 	m.Page = Overview
-	if m = m.take(a, here); m.Selected != "" {
-		t.Errorf("no job is left: %s", m.Selected)
+	if m = m.take(a, here); m.Selected != "" || m.Focus != Machines || m.Machine != "win-1" {
+		t.Errorf("no job is left: %q, list %d, %s", m.Selected, m.Focus, m.Machine)
 	}
-	if m = m.take(answer(t, "job"), here); m.Selected != "j143" {
-		t.Errorf("jobs again: %q", m.Selected)
+	m.Machine = "linux-1"
+	if m = m.take(answer(t, "job"), here); m.Focus != Machines || m.Machine != "linux-1" {
+		t.Errorf("jobs again: the mark leaves its machine for %q", m.Selected)
+	}
+	a = answer(t, "job")
+	a.Machines = slices.Delete(a.Machines, 2, 3)
+	if m = m.take(a, here); m.Machine != "lab-1" {
+		t.Errorf("the machine is gone: %q, want the one in its place", m.Machine)
+	}
+	a.Machines = nil
+	if m = m.take(a, here); m.Focus != Waiting || m.Selected != "j143" {
+		t.Errorf("no machine is left: list %d, %q", m.Focus, m.Selected)
+	}
+	if m = start(t, "screen-start"); m.Focus != Machines || m.Machine != "win-1" {
+		t.Errorf("at the start without a job: list %d, %q", m.Focus, m.Machine)
 	}
 }
 
@@ -197,8 +221,8 @@ func TestDetailsOfAnotherJobAreLate(t *testing.T) {
 
 // Any keys, answers and sizes, in any order: no panic, and the picture has its size.
 func TestRandomKeys(t *testing.T) {
-	keys := []Key{KeyUp, KeyDown, KeyPgUp, KeyPgDn, KeyEnter, KeyEsc, KeyTab, KeyFaster, KeySlower, KeyHelp, "x", KeyDown, KeyDown, KeyEnter}
-	all := samples(t)
+	keys := []Key{KeyUp, KeyDown, KeyPgUp, KeyPgDn, KeyEnter, KeyEsc, KeyTab, KeyBack, KeyLeft, KeyRight, KeyFaster, KeySlower, KeyHelp, "x", KeyDown, KeyDown, KeyEnter}
+	all, curves := samples(t), odd(t)
 	for seed := range uint64(300) {
 		r := rand.New(rand.NewPCG(seed, 1))
 		m, w, h := Model{}, 120, 30
@@ -218,6 +242,12 @@ func TestRandomKeys(t *testing.T) {
 					m = m.hear(news{data: a, detail: a, id: m.Selected}, here)
 				case n == 2:
 					m = m.hear(news{err: errors.New("cut")}, here)
+				case n == 3:
+					m = m.recall(past{question: question{machine: m.Machine, span: m.Span}, data: curves[r.IntN(len(curves))]})
+				case n == 4:
+					m = m.recall(past{data: curves[r.IntN(len(curves))]})
+				case n == 5:
+					m = m.recall(past{question: question{machine: m.Machine, span: m.Span}, err: errors.New(evil)})
 				default:
 					k := keys[r.IntN(len(keys))]
 					did = append(did, string(k))
@@ -237,7 +267,7 @@ func TestRandomKeys(t *testing.T) {
 func samples(t testing.TB) []*view.Answer {
 	all := []*view.Answer{hostile(t), {}, {Job: &view.Job{}}, crowded(t)}
 	for _, d := range drawings {
-		all = append(all, answer(t, "screen-"+d.name))
+		all = append(all, answer(t, d.file()))
 	}
 	return append(all, answer(t, "job"), answer(t, "closed"), answer(t, "history"))
 }

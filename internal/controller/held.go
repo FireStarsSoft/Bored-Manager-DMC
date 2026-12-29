@@ -5,13 +5,15 @@ import (
 	"time"
 
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/board"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/sched"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // held takes from an agent how a job of dmc run --there stands. It is only shown, so what makes no sense is left out.
 func held(w wire.Work) board.Held {
-	h := board.Held{Cut: whole(w.Heard), Suspended: whole(w.Suspended)}
+	h := board.Held{Cut: whole(w.Heard), Suspended: whole(w.Suspended), Drive: knownDrive(w.Drive)}
 	if t := w.Held; t != nil && !strange(t.Suspend) && !strange(t.End) {
 		h.Then = t
 	}
@@ -22,6 +24,17 @@ func held(w wire.Work) board.Held {
 		h.Suspends = whole(w.Suspends)
 	}
 	return h
+}
+
+// knownDrive takes from an agent on which drive a job works: the name and the kind, when a drive can have them. See knownDrives.
+func knownDrive(said *view.Drive) *view.Drive {
+	if said == nil {
+		return nil
+	}
+	if key, _ := conf.WrongDrive(said.Name, said.Kind); key != "" {
+		return nil
+	}
+	return &view.Drive{Name: said.Name, Kind: said.Kind}
 }
 
 // strange tells a time of agent.toml from one that can be in none: it would be no time any more.

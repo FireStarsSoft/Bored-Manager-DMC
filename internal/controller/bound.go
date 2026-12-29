@@ -19,9 +19,12 @@ import (
 //	           Readings, Troubles, NotRunning          one for each machine there is, else the report is refused
 //	           Boot, Docker of a reading               mostName, else the report is refused: a part of an identity is none
 //	           Drives of a reading                     conf.MostDrives, each with a name of conf.WrongDrive; see knownDrives
+//	           drives in a line over time              the first conf.MostDrives names of its time, see lowest; as many in curves
+//	           DiskSize of a reading                   a number, see seen
 //	           Reason of a trouble                     cut to mostText
 //	           Works                                   mostParts, each job once, else the report is refused
 //	           Parts of a job                          the first mostParts, with their names as short makes them
+//	           Drive of a job                          a name and a kind of conf.WrongDrive, else it is left out; see knownDrive
 //	           Strays                                  likewise
 //	           why it was refused                      cut to mostText
 //	           kills by the name of a part, see kills  mostParts names of a job

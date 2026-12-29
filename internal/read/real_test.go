@@ -16,8 +16,8 @@ import (
 // likely checks only what holds on every machine.
 func likely(t *testing.T, r Round) {
 	t.Helper()
-	if r.Boot == "" || r.Disk <= 0 {
-		t.Errorf("boot %q, disk %d", r.Boot, r.Disk)
+	if r.Boot == "" || r.Disk <= 0 || r.DiskSize < r.Disk {
+		t.Errorf("boot %q, disk %d of %d", r.Boot, r.Disk, r.DiskSize)
 	}
 	if r.Total.CPU < 1000 || r.Total.CPU%1000 != 0 || r.Used.CPU < 0 || r.Used.CPU > r.Total.CPU {
 		t.Errorf("CPU %d of %d", r.Used.CPU, r.Total.CPU)

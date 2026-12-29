@@ -22,7 +22,7 @@ func Here(o Options) (Reader, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &win{disk: disk{path: o.Disk, free: free}, drives: newDrives(o, lookAt, kindOf), boot: boot, jobs: o.Jobs}, nil
+	return &win{disk: disk{path: o.Disk, room: room}, drives: newDrives(o, lookAt, kindOf), boot: boot, jobs: o.Jobs}, nil
 }
 
 // WSL returns the reader of the virtual machine that all distributions share. It does not have to run now. Disk is a path inside
@@ -80,14 +80,14 @@ func (w *win) Killed(context.Context, string) bool { return false }
 
 func (w *win) Close() error { return nil }
 
-func free(path string) (int64, error) {
+func room(path string) (free, size int64, err error) {
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	var forMe uint64
-	err = windows.GetDiskFreeSpaceEx(p, &forMe, nil, nil)
-	return int64(forMe), err
+	var forMe, all uint64
+	err = windows.GetDiskFreeSpaceEx(p, &forMe, &all, nil)
+	return int64(forMe), int64(all), err
 }
 
 // hide keeps a program that is started away from the console: no window, and no Ctrl-C.

@@ -24,6 +24,8 @@ type Looked struct {
 	Waits   bool   // it has its name since a moment ago, and is about to start
 	Unsure  bool   // it may work: nobody sees its record, and the system does not say it either
 	Since   time.Time
+	Drive   string // the name of the one with its folder; empty: not known, as Kind
+	Kind    string // of Drive
 
 	Cut       time.Time // nobody is connected; when its caller was heard last
 	Suspends  time.Time // when it will be suspended if nobody comes back
@@ -222,7 +224,7 @@ func (s Looked) unseen(lives func(Name) (bool, bool), long bool) Looked {
 		return s
 	}
 	was := s
-	s = Looked{Name: s.Name, Unit: s.Unit, Machine: s.Machine, Since: s.Since, Working: works, Blank: works, Unsure: !works && !known}
+	s = Looked{Name: s.Name, Unit: s.Unit, Machine: s.Machine, Since: s.Since, Drive: s.Drive, Kind: s.Kind, Working: works, Blank: works, Unsure: !works && !known}
 	past := func(at time.Time) bool { return !at.IsZero() && at.Before(time.Now()) }
 	switch {
 	case works && was.Working && !past(was.Suspends) && !past(was.Ends): // its holder goes by its own clock all the same
@@ -339,7 +341,7 @@ func (r *record) seen(dir string, lives func(Name) (works, known bool)) Looked {
 	case works && !s.Working:
 		s.Working, s.Blank, s.Waits = true, true, false
 	case !works && s.Working && (known || !held(dir)): // where nobody knows it, the holder counts
-		return Looked{Name: s.Name, Unit: s.Unit, Machine: s.Machine, Since: s.Since}
+		return Looked{Name: s.Name, Unit: s.Unit, Machine: s.Machine, Since: s.Since, Drive: s.Drive, Kind: s.Kind}
 	}
 	return s
 }
@@ -352,7 +354,7 @@ func held(dir string) bool {
 
 // said is what a record says by itself.
 func (r *record) said() Looked {
-	s := Looked{Name: r.Name, Unit: r.unit(), Machine: r.Machine, Since: r.Since}
+	s := Looked{Name: r.Name, Unit: r.unit(), Machine: r.Machine, Since: r.Since, Drive: r.Drive, Kind: r.Kind}
 	switch r.State {
 	case claimed:
 		s.Waits = time.Since(r.Made).Abs() < startMost

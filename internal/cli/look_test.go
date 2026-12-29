@@ -223,7 +223,7 @@ func TestTheDayAfterTheControllerWasOff(t *testing.T) {
 		Choices: []view.Choice{{Runner: "linux-1", Machine: "linux-1", Blocks: []view.Block{{Kind: "paused", Machine: "linux-1", Ends: midnight.Add(12 * time.Hour).UTC()}}}}}
 	a.Job, a.Waiting = &j, []view.Job{j}
 	for name, text := range map[string]string{"queue": overview(a, 0), "job": jobText(a, 0)} {
-		if !strings.Contains(text, "linux-1 is paused until 12:00") || strings.Contains(text, "12:00 tomorrow") {
+		if !strings.Contains(text, "Not on linux-1: is paused until 12:00") || strings.Contains(text, "12:00 tomorrow") {
 			t.Errorf("dmc %s:\n%s", name, text)
 		}
 	}
@@ -393,6 +393,9 @@ func TestAnAddressThatAMachineNoLongerHas(t *testing.T) {
 // Only a machine that lists its drives has rows for them. Everything else stays as it is without that table.
 func TestTheDrivesOfDmcMachines(t *testing.T) {
 	_, a := example(t, "job.json")
+	for i := range a.Machines {
+		a.Machines[i].Drives = nil
+	}
 	before := machinesText(a, 0)
 	if strings.Contains(before, "Drive") {
 		t.Errorf("no machine lists drives:\n%s", before)

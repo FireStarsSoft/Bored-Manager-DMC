@@ -187,6 +187,10 @@ func each(path string, k Kind, from, to time.Time, f func(line []byte) error) er
 			return end
 		}
 		line = bytes.TrimSpace(line)
+		// Most lines of a file can be about another time. Those are not read any further: the last hour is a small part of its day.
+		if at, first := begins(line); k != Jobs && first && (at.Before(from) || at.After(to)) {
+			line = nil
+		}
 		// The start of an object is never an object, so this also finds the line that Add is writing at this moment.
 		var t struct {
 			Time  time.Time `json:"time"`
@@ -208,6 +212,17 @@ func each(path string, k Kind, from, to time.Time, f func(line []byte) error) er
 			return nil
 		}
 	}
+}
+
+// begins returns the time with which a line begins, as those of an Event and a Load do. false: it begins with something else.
+func begins(line []byte) (time.Time, bool) {
+	text, begun := bytes.CutPrefix(line, []byte(`{"time":"`))
+	text, _, ended := bytes.Cut(text, []byte{'"'})
+	if !begun || !ended {
+		return time.Time{}, false
+	}
+	at, err := time.Parse(time.RFC3339, string(text))
+	return at, err == nil && !at.IsZero()
 }
 
 // Prune removes each file whose last line may go. One that cannot be removed now, because it is being read, goes the next time.

@@ -60,7 +60,7 @@ func TestLook(t *testing.T) {
 		}
 		want = append(want, s)
 	}
-	add(one, "j1", rec("j1", "running", ""), true, seen("j1", func(s *Looked) { s.Working = true }))
+	add(one, "j1", rec("j1", "running", `,"drive":"home","drive_kind":"ssd"`), true, seen("j1", func(s *Looked) { s.Working, s.Drive, s.Kind = true, "home", "ssd" }))
 	add(one, "j2", rec("j2", "running", times), true, seen("j2", func(s *Looked) {
 		s.Working, s.Cut, s.Suspends = true, now.Add(-20*time.Minute), now.Add(10*time.Minute)
 	}))
@@ -69,7 +69,7 @@ func TestLook(t *testing.T) {
 	}))
 	add(one, "j12", rec("j12", "running", `,"stays":true`), true, seen("j12", func(s *Looked) { s.Working, s.Stays = true, true }))
 	add(one, "j4", rec("j4", "suspended", ""), true, seen("j4", func(s *Looked) { s.Working, s.Suspended = true, now.Add(-time.Minute) })) // it is never ended
-	add(one, "j5", rec("j5", "running", times), false, seen("j5", nil))                                                                    // its holder is dead
+	add(one, "j5", rec("j5", "running", times+`,"drive":"d"`), false, seen("j5", func(s *Looked) { s.Drive = "d" }))                       // its holder is dead
 	add(one, "j6", rec("j6", "ended", `,"end":{"what":"ended","in":0,"exit":1,"limit_s":86400}`), true, seen("j6", func(s *Looked) { s.Over = true }))
 	add(one, "j7", rec("j7", "ended", `,"end":{"what":"ended","in":0,"exit":1}`), false, seen("j7", nil))
 	add(one, "j8", rec("j8", "taken", `,"end":{"what":"ended","in":0,"exit":1,"limit_s":86400}`), false, seen("j8", nil))

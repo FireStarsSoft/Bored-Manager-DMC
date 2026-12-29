@@ -55,4 +55,7 @@ type Load struct {
 	Time     time.Time               `json:"time"` // its start; the Time of the rows is left empty
 	Machines map[string]view.LoadRow `json:"machines"`
 	Jobs     map[string]view.LoadRow `json:"jobs"`
+	// Drives are those of each machine, with the lowest Free of that time, and without Kind: a drive that was gone all the time is not among them,
+	// and one without a name is the disk of an agent that lists none. Absent: lines of an older controller, or no size was known.
+	Drives map[string][]view.Drive `json:"drives,omitempty"`
 }

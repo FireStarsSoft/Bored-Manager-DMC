@@ -153,6 +153,15 @@ func replay(t *testing.T, want view.Answer, before ...view.Job) *desk {
 	d.Started = want.Controller.Started
 	d.Side.Allow = []Allow{{Machine: "lab-1", Project: "shop", Until: time.Date(2026, 12, 31, 17, 0, 0, 0, time.UTC)}}
 	d.Live.Strays, d.Live.Speeds = want.Strays, tried(want.Speeds)
+	d.Live.Drives, d.Live.Sizes = map[string][]view.Drive{}, map[string]int64{}
+	for _, m := range want.Machines {
+		if m.Drives != nil {
+			d.Live.Drives[m.Name] = m.Drives
+		}
+		if m.DiskSize > 0 {
+			d.Live.Sizes[m.Name] = m.DiskSize
+		}
+	}
 	var all []happening
 	add := func(at time.Time, do func(time.Time)) { all = append(all, happening{at, do}) }
 

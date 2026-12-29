@@ -10,17 +10,17 @@ import (
 )
 
 func TestTheSpeedOfAMachine(t *testing.T) {
-	const unknown = "                 ↑? ↓?            Mbit/s RAM"
+	const unknown = "                  ↑? ↓?           Mbit/s  /▒"
 	for _, c := range []struct {
 		name   string
 		change func(*Model)
 		want   []string
 	}{
-		{"as it is", nil, []string{"                 ↑240 ↓950        Mbit/s RAM", "                 ↑940 ↓940        Mbit/s RAM"}},
-		{"four digits", func(m *Model) { m.Data.Speeds[0].Bits, m.Data.Speeds[0].Back = 2350e6, 9400e6 }, []string{"                 ↑2400 ↓9400      Mbit/s RAM"}},
-		{"five digits", func(m *Model) { m.Data.Speeds[0].Bits, m.Data.Speeds[0].Back = 99e9, 99e9 }, []string{"                 ↑99000 ↓99000    Mbit/s RAM"}},
-		{"slow", func(m *Model) { m.Data.Speeds[0].Bits = 2340000 }, []string{"                 ↑2.3 ↓950        Mbit/s RAM"}},
-		{"one way", func(m *Model) { m.Data.Speeds[0].Back = 0 }, []string{"                 ↑240 ↓?          Mbit/s RAM"}},
+		{"as it is", nil, []string{"                  ↑240 ↓950       Mbit/s  /▒", "                  ↑940 ↓940       Mbit/s  /▒"}},
+		{"four digits", func(m *Model) { m.Data.Speeds[0].Bits, m.Data.Speeds[0].Back = 2350e6, 9400e6 }, []string{"                  ↑2400 ↓9400     Mbit/s  /▒"}},
+		{"five digits", func(m *Model) { m.Data.Speeds[0].Bits, m.Data.Speeds[0].Back = 99e9, 99e9 }, []string{"                  ↑99000 ↓99000   Mbit/s  /▒"}},
+		{"slow", func(m *Model) { m.Data.Speeds[0].Bits = 2340000 }, []string{"                  ↑2.3 ↓950       Mbit/s  /▒"}},
+		{"one way", func(m *Model) { m.Data.Speeds[0].Back = 0 }, []string{"                  ↑240 ↓?         Mbit/s  /▒"}},
 		{"five hours", func(m *Model) { m.Data.Speeds[0].At = m.Data.Made.Add(-5 * time.Hour) }, []string{"↑240 ↓950", "!!↑?"}},
 		{"more", func(m *Model) { m.Data.Speeds[0].At = m.Data.Made.Add(-5*time.Hour - time.Second) }, []string{unknown, "!!↑240", "↑940"}},
 		{"not known", func(m *Model) { m.Data.Speeds[0] = view.Speed{From: "win-1", Why: "its agent is 0.3.1"} }, []string{unknown, "↑940"}},

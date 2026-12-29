@@ -94,6 +94,30 @@ func TestStand(t *testing.T) {
 			t.Errorf("%s: %+v, want %+v", name, got.Held, c.want)
 		}
 	}
+	// Where it works is said of all that work, when that is one place.
+	at := func(name, kind string) func(*Held) { return func(c *Held) { c.Drive, c.Kind = name, kind } }
+	home := &view.Drive{Name: "home", Kind: view.DriveSSD}
+	for name, c := range map[string]struct {
+		held []Held
+		want *view.Drive
+	}{
+		"connected":                       {[]Held{command(at("home", "ssd"))}, home},
+		"cut off":                         {[]Held{with(cut, at("home", "ssd"))}, home},
+		"suspended":                       {[]Held{with(still, at("home", "ssd"))}, home},
+		"its kind is not known":           {[]Held{command(at("d", ""))}, &view.Drive{Name: "d"}},
+		"two in one place":                {[]Held{command(at("home", "ssd")), command(at("home", ""))}, home},
+		"two in two places":               {[]Held{command(at("home", "ssd")), command(at("data", "hdd"))}, nil},
+		"two, and one is not known":       {[]Held{command(at("home", "ssd")), command(nil)}, nil},
+		"one that has ended is elsewhere": {[]Held{command(at("home", "ssd")), with(over, at("data", "hdd"))}, home},
+		"over":                            {[]Held{with(over, at("home", "ssd"))}, nil},
+	} {
+		for range 2 {
+			if got, _ := Stand(seat, c.held); !reflect.DeepEqual(got.Drive, c.want) {
+				t.Errorf("%s: %+v, want %+v", name, got.Drive, c.want)
+			}
+			slices.Reverse(c.held)
+		}
+	}
 	seat.Started = time.Time{}
 	if s, _ := Stand(seat, []Held{over}); s.Over {
 		t.Error("a seat in which nothing has begun is over")
@@ -117,7 +141,7 @@ func TestReportsWhatIsHeld(t *testing.T) {
 		busy := of("j4", "win-1")
 		busy.Working, busy.Over = false, true
 		half := int64(1800)
-		win.Then = &view.Held{Suspend: &half}
+		win.Then, win.Drive, win.Kind = &view.Held{Suspend: &half}, "d", view.DriveNVMe
 		d.held = []Held{win, of("j2", "win-1/wsl"), over, busy, of("j9", "win-1")}
 		d.readers["win-1"].round.Units = []read.Unit{{Name: "dmc-shop-j1", Use: view.Amount{CPU: 1500, Mem: 3 << 30}}, {Name: "dmc-shop-j4-s1", Use: view.Amount{CPU: 1}}}
 		d.link.connect(wire.Watched{Name: "win-1", Kind: view.KindWindows}, wire.Watched{Name: "win-1/wsl", Kind: view.KindWSL})
@@ -129,7 +153,7 @@ func TestReportsWhatIsHeld(t *testing.T) {
 		}
 		want := []wire.Work{
 			{ID: "j1", Use: view.Amount{CPU: 1500, Mem: 3 << 30}, Parts: unit("dmc-shop-j1", view.Amount{CPU: 1500, Mem: 3 << 30}),
-				Held: win.Then, Heard: win.Cut.UTC(), Suspended: win.Suspended.UTC(), Ends: win.Ends.UTC()},
+				Held: win.Then, Drive: &view.Drive{Name: "d", Kind: view.DriveNVMe}, Heard: win.Cut.UTC(), Suspended: win.Suspended.UTC(), Ends: win.Ends.UTC()},
 			{ID: "j4", Use: view.Amount{CPU: 1}, Parts: unit("dmc-shop-j4-s1", view.Amount{CPU: 1})},
 			{ID: "j3", Parts: []view.Part{}, Over: true},
 			{ID: "j2", Parts: []view.Part{{Kind: view.PartHeld, Name: "dmc-shop-j2"}}},

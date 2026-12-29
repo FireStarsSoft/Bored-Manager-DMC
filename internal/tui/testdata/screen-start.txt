@@ -2,17 +2,17 @@ Dev Machines  Overview                                        2 of 3 agents conn
 
 The controller restarted 20 seconds ago. A machine opens when it has reported for a minute.
 
-Machines ────────────────────────────────────────────────────── /// Reserved  ▒▒▒ Other Load  ███ Held by Jobs  ··· Free
-Machine          IP Address         Ping Resource         Free  Total              Other Load  Held Status
-m1 win-1         192.0.2.11       0.6 ms CPU (Threads)    None   24.0 /▒▒▒········        5.2   0.0 Opens in 40 s
-                 ↑240 ↓950        Mbit/s RAM (GiB)        None   96.0 /▒▒▒▒▒▒▒····       51.0   0.0
-                                         Commit (GiB)     None  112.0 /▒▒▒▒▒▒▒▒▒··       82.0   0.0
-  m2 win-1/wsl   in m1                   CPU (Threads)    None   24.0 /▒··········        2.1   0.0 Opens in 40 s
-                                         RAM (GiB)        None   48.0 /▒▒▒········       11.5   0.0
-m3 linux-1       192.0.2.13         Lost CPU (Threads)    None      ? No numbers            ?   0.0 No report yet
-                 ↑? ↓?            Mbit/s RAM (GiB)        None      ? No numbers            ?   0.0
-m4 lab-1         192.0.2.14         Here CPU (Threads)    None    8.0 ///▒········        0.7   0.0 Opens in 40 s
-                                         RAM (GiB)        None   16.0 //▒▒········        2.3   0.0
+Machines, free of total ─────────────────────────────────────── /// Reserved  ▒▒▒ Other Load  ███ Held by Jobs  ··· Free
+  Machine         IP Address        Ping  CPU (Threads) RAM (GiB)     Disk (GiB)    CPU, Last Hour  Status
+> m1 win-1        192.0.2.11      0.6 ms  None of 24    None of 96    None of 930                   Opens in 40 s
+                  ↑240 ↓950       Mbit/s  /▒▒▒········  /▒▒▒▒▒▒▒····  ▒▒▒▒▒▒▒▒····  ▅▅▄▄▅▅▅▄▄▃▃▃▃
+    m2 win-1/wsl  in m1                   None of 24    None of 48    None of 480                   Opens in 40 s
+                                          /▒··········  /▒▒▒········  ▒▒▒▒▒·······  ▂▂▂▂▂▂▂▂▂▁▁▁▁
+  m3 linux-1      192.0.2.13        Lost  None of ?     None of ?     None of ?     No numbers      No report yet
+                  ↑? ↓?           Mbit/s
+  m4 lab-1        192.0.2.14        Here  None of 8     None of 16    None of 110                   Opens in 40 s
+                                          ///▒········  //▒▒········  ▒▒▒▒▒▒▒·····  ▂▂▂▂▂▂▂▂▁▁▁▁▁
+  Agents to update to 0.4.2: win-1 (0.4.1)
 
 Running ───────────────────────────────────────────────────────────────────────────────────────────────────────── No job
 No job holds a seat.
@@ -27,4 +27,4 @@ Programs that run without asking for a seat are listed here. linux-1 has not rep
 
 
 
-+ − Refresh Rate   ? Help   q Quit
+↑ ↓ Select   Enter Details   + − Refresh Rate   ? Help   q Quit

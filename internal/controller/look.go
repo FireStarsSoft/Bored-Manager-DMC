@@ -23,6 +23,19 @@ func (c *Controller) look(k *conn, l wire.Line) {
 		k.answer(l.N, wire.Answer{View: c.queue.text})
 		return
 	}
+	// The curves change once a minute, or once a quarter of an hour, and are read from files.
+	var key chart
+	var course board.Course
+	if q.What == "curves" {
+		var err error
+		if course, err = board.CourseOf(n, q); err == nil { // else Build says what is wrong
+			key = chart{course.Machine, course.Long}
+			if last, known := c.charts[key]; known && last.end.Equal(course.End) {
+				k.answer(l.N, wire.Answer{View: last.text})
+				return
+			}
+		}
+	}
 	a, err := board.Build(n, c.past, q, k.hello.Machine)
 	var refused *board.Refused
 	switch {
@@ -41,8 +54,23 @@ func (c *Controller) look(k *conn, l wire.Line) {
 	if overview {
 		c.queue.of, c.queue.text = n, text
 	}
+	if a.Curves != nil {
+		c.charts[key] = curves{course.End, text}
+	}
 	k.answer(l.N, wire.Answer{View: text})
 }
+
+// chart is a question for curves, and curves is the answer to it.
+type (
+	chart struct {
+		machine string
+		long    int64
+	}
+	curves struct {
+		end  time.Time
+		text json.RawMessage
+	}
+)
 
 const (
 	hotFrom  = 85.0 // degrees of the machine of the controller, from which it does less for those who only look

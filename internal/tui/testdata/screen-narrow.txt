@@ -1,15 +1,15 @@
 Dev Machines  Overview                      3 of 3 connected  27/12 10:02:15 +07
-Machines ───────────────────────────────────────────────────────────────────────
-Machine          IP Address        Ping Resource         Free Status
-m1 win-1         192.0.2.11      0.6 ms CPU (Threads)     6.8 Open
-                 ↑240 ↓950       Mbit/s RAM (GiB)        21.0
-                                        Commit (GiB)      6.0
-  m2 win-1/wsl   in m1                  CPU (Threads)    17.9 Open
-                                        RAM (GiB)        32.5
-m3 linux-1       192.0.2.13      0.4 ms CPU (Threads)    35.0 Open
-                 ↑940 ↓940       Mbit/s RAM (GiB)        16.5
-m4 lab-1         192.0.2.14        Here CPU (Threads)     5.3 Open
-                                        RAM (GiB)        11.7
+Machines, free of total ────────────────────────────────────────────────────────
+  Machine        IP Address        Ping  CPU          RAM          Disk
+  m1 win-1       192.0.2.11      0.6 ms  6.8 of 24    21.0 of 96   295 of 930
+     ↑240 ↓950   Open            Mbit/s  /▒▒▒█████··· /▒▒▒▒▒▒██··· ▒▒▒▒▒▒▒▒····
+    m2 win-1/wsl in m1                   17.9 of 24   32.5 of 48   275 of 480
+                 Open                    /▒█········· /▒▒▒█······· ▒▒▒▒▒·······
+  m3 linux-1     192.0.2.13      0.4 ms  35.0 of 64   16.5 of 64   112 of 320
+     ↑940 ↓940   Open            Mbit/s  /▒▒███······ /▒▒▒▒▒▒██··· ▒▒▒▒▒▒▒▒····
+  m4 lab-1       192.0.2.14        Here  5.3 of 8     11.7 of 16   47 of 110
+                 Open                    ///▒········ //▒▒········ ▒▒▒▒▒▒▒·····
+  Other Drives  win-1 E HDD 214 of 1863   linux-1 data HDD 96 of 465
 
 Running ─────────────────────────────────────────────────── 3 jobs, used of held
   ID    Job          Machine       CPU (Threads)    RAM (GiB)        Running

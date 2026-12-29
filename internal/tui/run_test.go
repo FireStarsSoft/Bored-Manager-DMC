@@ -3,7 +3,9 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -93,7 +95,12 @@ type source struct {
 	slow  time.Duration
 	every time.Duration // the option --refresh
 	asked int
+	hour  *view.Answer // for every question for Curves; nil: an error
 	jobs  []string
+
+	lag        time.Duration // of an answer with Curves
+	past       []string      // what was asked for them
+	open, most int           // the questions for them that wait now, and at most
 }
 
 func (s *source) Overview(ctx context.Context) (*view.Answer, error) {
@@ -122,6 +129,22 @@ func (s *source) Job(_ context.Context, id string) (*view.Answer, error) {
 	return s.a, nil
 }
 
+func (s *source) Curves(_ context.Context, machine string, long int64) (*view.Answer, error) {
+	s.mu.Lock()
+	s.past = append(s.past, fmt.Sprintf("%s %d", machine, long))
+	s.open++
+	s.most = max(s.most, s.open)
+	s.mu.Unlock()
+	time.Sleep(s.lag)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.open--
+	if s.hour == nil {
+		return nil, errors.New("this source has no curves")
+	}
+	return s.hour, nil
+}
+
 func (s *source) Next() time.Time { return time.Now().Add(3 * time.Second) }
 
 func (s *source) count() int {
@@ -142,7 +165,7 @@ func session(t *testing.T, src *source, f func(s *screen, end chan os.Signal, ca
 		go func() {
 			defer close(done)
 			defer func() { panicked = recover() }()
-			err = show(ctx, src, s, None, end, src.every)
+			err = show(ctx, src, s, None, false, end, src.every)
 			if !s.readEnded && !strings.HasPrefix(errText(err), "the terminal is gone") {
 				t.Error("it came back while the reader could still take a key")
 			}
@@ -370,4 +393,52 @@ func TestHowOftenItAsks(t *testing.T) {
 			s.keys <- "q"
 		})
 	}
+}
+
+// One question for Curves at a time, beside the others: a slow one holds up neither the numbers nor the keys, and what was asked for while it was
+// open is asked for after it.
+func TestCurvesHoldNothingUp(t *testing.T) {
+	src := &source{a: answer(t, "screen-main"), hour: answer(t, "curves-main"), every: time.Second, lag: 3 * time.Second}
+	session(t, src, func(s *screen, _ chan os.Signal, _ func()) {
+		says(t, "before the first Curves", s.shown(), "CPU, Last Hour", "!!▅▅▄▄▅▅")
+		time.Sleep(2500 * time.Millisecond)
+		if n := src.count(); n != 3 {
+			t.Errorf("asked %d times for the numbers, want 3", n)
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		says(t, "the first Curves, which need no colour", s.shown(), "▅▅▄▄▅▅", "!!▒▒▒▒▒▒▒▒▒▒▒▒▒")
+		for _, k := range []string{"\t", "\r", "\x1b[C", "\x1b[C"} { // the page, and two longer times at once
+			s.keys <- k
+			synctest.Wait()
+		}
+		says(t, "the page", s.shown(), "Asking for the last 6 hours.", "Asking for the last 7 days.")
+		time.Sleep(6500 * time.Millisecond)
+		synctest.Wait()
+		says(t, "its Curves, which would need two", s.shown(), "▒▒▒▒▒", "Held by Jobs", "!!▃")
+		s.keys <- "q"
+	})
+	if want := []string{" 3600", "win-1 21600", "win-1 604800"}; !slices.Equal(src.past, want) || src.most != 1 {
+		t.Errorf("asked for %q, want %q; %d at a time", src.past, want, src.most)
+	}
+}
+
+func TestATerminalWithASCII(t *testing.T) {
+	src := &source{a: answer(t, "screen-main"), hour: answer(t, "curves-main"), every: time.Second}
+	src.a.Running[0].Description = "Größe 日本"
+	synctest.Test(t, func(t *testing.T) {
+		s, end, done := newScreen(), make(chan os.Signal, 1), make(chan struct{})
+		go func() {
+			defer close(done)
+			show(t.Context(), src, s, True, true, end, src.every)
+		}()
+		time.Sleep(100 * time.Millisecond)
+		s.keys <- "q"
+		<-done
+		out := s.shown()
+		if i := strings.IndexFunc(out, func(r rune) bool { return r >= 0x80 }); i >= 0 {
+			t.Errorf("not ASCII: %q", out[i:i+20])
+		}
+		says(t, "signs", out, "///", "===", "###", "...", "^240 v950", "Gr??e ????", "58 *C", "!!___")
+	})
 }

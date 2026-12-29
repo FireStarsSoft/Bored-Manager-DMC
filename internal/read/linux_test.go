@@ -43,7 +43,7 @@ func (f tree) group(path, usec, current string) {
 
 func newLinux(t *testing.T, f tree, d *fakeDocker) (*linux, *clock) {
 	c := newClock()
-	return &linux{o: Options{Disk: "/data", Temp: true}, root: f.root, disk: disk{path: "/data", free: someFree}, now: c.now, docker: newDocker(d.dial)}, c
+	return &linux{o: Options{Disk: "/data", Temp: true}, root: f.root, disk: disk{path: "/data", room: someRoom}, now: c.now, docker: newDocker(d.dial)}, c
 }
 
 func first(t *testing.T, r Reader) {
@@ -72,7 +72,7 @@ func TestMachineOfLinux(t *testing.T) {
 	f.put("proc/stat", stat("130 0 120 1100 110 10 10 20 80 0"))
 	got := good(t, l)
 	want := Round{Boot: strings.TrimSpace(bootID), Docker: "docker-1", Total: view.Level{CPU: 4000, Mem: 1000 << 10},
-		Used: view.Level{CPU: 1800, Mem: 600 << 10}, Disk: 5 << 30}
+		Used: view.Level{CPU: 1800, Mem: 600 << 10}, Disk: 5 << 30, DiskSize: 10 << 30}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
 	}
@@ -120,7 +120,7 @@ func TestWhatCannotBeRead(t *testing.T) {
 		"meminfo":      func(f tree, _ *linux) { f.remove("proc/meminfo") },
 		"no available": func(f tree, _ *linux) { f.put("proc/meminfo", "MemTotal: 1000 kB\n") },
 		"no total":     func(f tree, _ *linux) { f.put("proc/meminfo", "MemAvailable: 400 kB\n") },
-		"disk":         func(_ tree, l *linux) { l.disk.free = noFree },
+		"disk":         func(_ tree, l *linux) { l.disk.room = noRoom },
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newTree(t)
@@ -128,14 +128,14 @@ func TestWhatCannotBeRead(t *testing.T) {
 			l, c := newLinux(t, f, newFakeDocker(t))
 			first(t, l)
 			c.pass(time.Second)
-			free := l.disk.free
+			room := l.disk.room
 			broken(f, l)
 			if _, err := l.Read(t.Context(), false); err == nil || errors.Is(err, ErrFirst) {
 				t.Fatalf("got %v", err)
 			}
 			// It begins anew, so the time without numbers is in no mean.
 			f.machine()
-			l.disk.free = free
+			l.disk.room = room
 			f.put("proc/stat", stat("900 0 100 1000 100 0 0 0 50 0"))
 			first(t, l)
 		})
@@ -276,11 +276,11 @@ func TestPartOfACgroup(t *testing.T) {
 // A disk that hangs costs its machine the round, and not the program.
 func TestDiskThatHangs(t *testing.T) {
 	hang, asked := make(chan struct{}), 0
-	d := disk{path: "/data", free: func(string) (int64, error) { asked++; <-hang; return 7, nil }}
+	d := disk{path: "/data", room: func(string) (int64, int64, error) { asked++; <-hang; return 7, 9, nil }}
 	for range 3 {
 		begin := time.Now()
 		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
-		if _, err := d.look(ctx); err == nil || !strings.Contains(err.Error(), "does not answer") || !strings.Contains(err.Error(), "/data") {
+		if _, _, err := d.look(ctx); err == nil || !strings.Contains(err.Error(), "does not answer") || !strings.Contains(err.Error(), "/data") {
 			t.Errorf("got %v", err)
 		}
 		if took := time.Since(begin); took >= diskWait {
@@ -289,11 +289,11 @@ func TestDiskThatHangs(t *testing.T) {
 		cancel()
 	}
 	close(hang)
-	if n, err := d.look(t.Context()); n != 7 || err != nil || asked != 1 {
-		t.Errorf("%d, %v, asked %d times", n, err, asked)
+	if n, all, err := d.look(t.Context()); n != 7 || all != 9 || err != nil || asked != 1 {
+		t.Errorf("%d of %d, %v, asked %d times", n, all, err, asked)
 	}
-	if n, err := d.look(t.Context()); n != 7 || err != nil || asked != 2 {
-		t.Errorf("%d, %v, asked %d times", n, err, asked)
+	if n, all, err := d.look(t.Context()); n != 7 || all != 9 || err != nil || asked != 2 {
+		t.Errorf("%d of %d, %v, asked %d times", n, all, err, asked)
 	}
 	t.Run("in a round", func(t *testing.T) {
 		f := newTree(t)
@@ -301,7 +301,7 @@ func TestDiskThatHangs(t *testing.T) {
 		l, _ := newLinux(t, f, newFakeDocker(t))
 		hang := make(chan struct{})
 		defer close(hang)
-		l.disk.free = func(string) (int64, error) { <-hang; return 1, nil }
+		l.disk.room = func(string) (int64, int64, error) { <-hang; return 1, 2, nil }
 		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 		defer cancel()
 		if _, err := l.Read(ctx, false); err == nil || errors.Is(err, ErrFirst) {

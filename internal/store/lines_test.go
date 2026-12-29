@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -242,5 +243,75 @@ func TestPrune(t *testing.T) {
 	want := []string{"events/2020-01-01.txt", "events/2026-09-28.jsonl", "events/notes.jsonl", "jobs/2026-09.jsonl", "minute/2026-12-13.jsonl", "quarter/2026-09.jsonl"}
 	if got := files(t, d); !slices.Equal(got, want) {
 		t.Errorf("left: %v\nwant: %v", got, want)
+	}
+}
+
+// A line of 0.4.0 has no drives. And that version reads the lines of this one after a step back, with these types: they are its own, and stay
+// as they are. It skips the drives; this does not run the old program.
+func TestLoadsOfAnotherVersion(t *testing.T) {
+	type row struct {
+		Time    time.Time  `json:"time,omitzero"`
+		Open    float64    `json:"open"`
+		Total   view.Level `json:"total,omitzero"`
+		Outside view.Level `json:"outside,omitzero"`
+		Held    view.Level `json:"held,omitzero"`
+		Used    view.Level `json:"used"`
+		Most    view.Level `json:"most"`
+		TempC   float64    `json:"temp_c,omitempty"`
+	}
+	type load struct {
+		Time     time.Time      `json:"time"`
+		Machines map[string]row `json:"machines"`
+		Jobs     map[string]row `json:"jobs"`
+	}
+	d := open(t, t.TempDir())
+	at, free := time.Date(2026, 12, 27, 3, 1, 0, 0, time.UTC), int64(5)
+	level := view.Level{CPU: 7, Mem: 9}
+	was := load{Time: at, Machines: map[string]row{"linux-1": {Open: 1, Total: level, Used: level, Most: level}}, Jobs: map[string]row{"j1": {Used: level}}}
+	is := Load{Time: at.Add(time.Minute), Machines: map[string]view.LoadRow{"linux-1": {Open: 1, Total: level, Used: level, Most: level}}, Jobs: map[string]view.LoadRow{"j1": {Used: level}}}
+	is.Drives = map[string][]view.Drive{"linux-1": {{Name: "home", Size: 9, Free: &free}}}
+	for _, l := range []struct {
+		at   time.Time
+		line any
+	}{{was.Time, was}, {is.Time, is}} {
+		if err := d.Add(Minutes, l.at, l.line); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var older []load
+	var newer []Load
+	err := d.Each(Minutes, at, at.Add(time.Hour), func(line []byte) error {
+		older, newer = append(older, load{}), append(newer, Load{})
+		return errors.Join(json.Unmarshal(line, &older[len(older)-1]), json.Unmarshal(line, &newer[len(newer)-1]))
+	})
+	if err != nil || len(newer) != 2 {
+		t.Fatalf("%v, %d lines", err, len(newer))
+	}
+	if newer[0].Drives != nil || !reflect.DeepEqual(newer[0].Machines, is.Machines) || !reflect.DeepEqual(newer[1], is) {
+		t.Errorf("this version reads\n%+v, want\n%+v", newer, is)
+	}
+	older[1].Time = at
+	if !reflect.DeepEqual(older[0], was) || !reflect.DeepEqual(older[1], was) {
+		t.Errorf("the older one reads\n%+v, want twice\n%+v", older, was)
+	}
+}
+
+// What a line begins with only saves work: where its time stands changes nothing.
+func TestTheTimeOfALineAnywhere(t *testing.T) {
+	d := open(t, t.TempDir())
+	must(t, d.Add(Events, noon, event(noon, "a")))
+	at := func(m int) string { return noon.Add(time.Duration(m) * time.Minute).Format(time.RFC3339Nano) }
+	f, err := os.OpenFile(filepath.Join(d.path, files(t, d)[0]), os.O_APPEND|os.O_WRONLY, 0)
+	must(t, err)
+	for _, line := range []string{
+		`{"text":"b","time":"` + at(1) + `"}`, `{"text":"-","time":"` + at(9) + `"}`, `{ "time" : "` + at(2) + `", "text":"c"}`, `{"time":"` + at(9) + `","text":"-"}`,
+		`{"time":"` + at(9), `{"time":"` + at(3) + `","text":"half`, `{"time":"noon","text":"-"}`, `{"time":"0001-01-01T00:00:00Z","text":"d"}`, `{"text":"e"}`,
+	} {
+		_, err := f.WriteString(line + "\n")
+		must(t, err)
+	}
+	must(t, f.Close())
+	if got := texts(t, d, noon, noon.Add(5*time.Minute)); got != "a b c d e" {
+		t.Errorf("lines %q", got)
 	}
 }

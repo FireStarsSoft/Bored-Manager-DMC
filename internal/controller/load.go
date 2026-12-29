@@ -2,8 +2,12 @@ package controller
 
 import (
 	"math"
+	"slices"
 	"time"
 
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/board"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/sched"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/store"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
@@ -17,6 +21,7 @@ type span struct {
 	ticks          int64 // since start
 	open           map[string]int64
 	machines, jobs map[string]*mean
+	drives         map[string][]view.Drive // by machine, with the lowest free space so far
 }
 
 // mean adds up samples.
@@ -47,6 +52,42 @@ func (m *mean) line() view.LoadRow {
 	return r
 }
 
+// lowest takes one sample of the drives of a machine into those of a line. One that is gone says nothing, and one more than a computer can
+// offer has no room: other names each time would make a line without an end.
+func lowest(line, now []view.Drive) []view.Drive {
+	for _, d := range now {
+		if d.Gone {
+			continue
+		}
+		i := slices.IndexFunc(line, func(o view.Drive) bool { return o.Name == d.Name })
+		switch {
+		case i >= 0:
+		case len(line) < conf.MostDrives:
+			line = append(line, view.Drive{Name: d.Name, Size: d.Size, Free: d.Free})
+			continue
+		default:
+			continue
+		}
+		o := &line[i]
+		if o.Size != d.Size { // it got larger, or another one has its place: of the newest size as much is used as was
+			free := max(d.Size-(o.Size-*o.Free), 0)
+			o.Size, o.Free = d.Size, &free
+		}
+		if *d.Free < *o.Free {
+			o.Free = d.Free
+		}
+	}
+	return line
+}
+
+// disks are the drives of a machine now, or its one disk, which has no name. Without a size its free space alone would say nothing in a chart.
+func disks(n *board.Now, m sched.Machine) []view.Drive {
+	if size := n.Live.Sizes[m.Name]; size > 0 {
+		return []view.Drive{{Size: size, Free: &m.FreeDisk}}
+	}
+	return n.Live.Drives[m.Name]
+}
+
 func at(m map[string]*mean, name string) *mean {
 	if m[name] == nil {
 		m[name] = &mean{}
@@ -61,7 +102,7 @@ func (c *Controller) measure() {
 	for _, s := range c.spans {
 		if start := n.Made.UTC().Round(0).Truncate(s.long); !start.Equal(s.start) {
 			c.flush(s)
-			*s = span{kind: s.kind, long: s.long, start: start, open: map[string]int64{}, machines: map[string]*mean{}, jobs: map[string]*mean{}}
+			*s = span{kind: s.kind, long: s.long, start: start, open: map[string]int64{}, machines: map[string]*mean{}, jobs: map[string]*mean{}, drives: map[string][]view.Drive{}}
 		}
 		s.ticks++
 	}
@@ -97,6 +138,9 @@ func (c *Controller) measure() {
 			}
 			if fresh[m.Name] {
 				at(s.machines, m.Name).add(view.Level(m.Total), view.Level(m.Outside), view.Level(m.Held), used[m.Name], c.used[m.Name], m.TempC)
+				if list := lowest(s.drives[m.Name], disks(n, m)); list != nil {
+					s.drives[m.Name] = list
+				}
 			}
 		}
 	}
@@ -107,7 +151,7 @@ func (c *Controller) flush(s *span) {
 	if !c.writes() || len(s.machines)+len(s.jobs) == 0 {
 		return
 	}
-	l := store.Load{Time: s.start, Machines: map[string]view.LoadRow{}, Jobs: map[string]view.LoadRow{}}
+	l := store.Load{Time: s.start, Machines: map[string]view.LoadRow{}, Jobs: map[string]view.LoadRow{}, Drives: s.drives}
 	for name, m := range s.machines {
 		r := m.line()
 		r.Open = math.Round(float64(s.open[name])/float64(s.ticks)*1000) / 1000

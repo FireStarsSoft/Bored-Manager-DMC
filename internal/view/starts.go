@@ -102,7 +102,7 @@ func (c Choice) say(now time.Time, narrow bool) string {
 	b := c.block()
 	switch {
 	case c.Never:
-		return "Never on " + c.Runner + ": " + b.say(now, narrow)
+		return "Never on " + c.Runner + ": " + Without(c.Runner, b.say(now, narrow))
 	case b.Kind == "":
 		return "Fits on " + c.Runner + " now"
 	case b.Kind == "delays":
@@ -110,7 +110,15 @@ func (c Choice) say(now time.Time, narrow bool) string {
 	case b.Kind == "crowd":
 		return "Fits on " + c.Runner + " now, but might delay " + b.Job
 	}
-	return "Not on " + c.Runner + ": " + b.say(now, narrow)
+	return "Not on " + c.Runner + ": " + Without(c.Runner, b.say(now, narrow))
+}
+
+// Without takes the name of a machine off the front of a reason, for a place where it stands already.
+func Without(machine, why string) string {
+	if rest, ok := strings.CutPrefix(why, machine+": "); ok {
+		return rest
+	}
+	return strings.TrimPrefix(why, machine+" ")
 }
 
 // after says which jobs have to end. Sets of one job are alternatives that are easy to read; of larger ones only the first is said,

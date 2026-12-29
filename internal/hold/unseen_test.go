@@ -73,7 +73,7 @@ func TestLookAtWhatCannotBeSeen(t *testing.T) {
 			}
 			cut, on := time.Now().UTC().Truncate(time.Second).Add(-10*time.Minute), o.on(conf.Drive(*at.Drive))
 			suspends := time.Now().UTC().Add(cmp.Or(-c.since, 10*time.Minute))
-			text := fmt.Sprintf(`{"hold":1,"project":"test","job":%q,"machine":"win-2","key":%q,"state":"running","since":%[3]q,"cut":%[3]q,"suspends":%[4]q}`, q.Job, q.Key, cut.Format(time.RFC3339), suspends.Format(time.RFC3339))
+			text := fmt.Sprintf(`{"hold":1,"project":"test","job":%q,"machine":"win-2","key":%q,"state":"running","since":%[3]q,"cut":%[3]q,"suspends":%[4]q,"drive":"d","drive_kind":"ssd"}`, q.Job, q.Key, cut.Format(time.RFC3339), suspends.Format(time.RFC3339))
 			written(t, p.root("d"), q.String(), text)
 			setMade(t, o, q.Name, cut)
 			works = append(works, q.unit())
@@ -85,7 +85,7 @@ func TestLookAtWhatCannotBeSeen(t *testing.T) {
 			look := func(what string) (s Looked, wrong string) {
 				t.Helper()
 				list, all := d.Look()
-				if len(list) != 1 || list[0].Name != q.Name || list[0].Machine != "win-2" || list[0].Over {
+				if len(list) != 1 || list[0].Name != q.Name || list[0].Machine != "win-2" || list[0].Drive != "d" || list[0].Kind != "ssd" || list[0].Over {
 					t.Fatalf("%s: %+v, %q", what, list, all)
 				}
 				return list[0], strings.Join(all, "\n")
@@ -144,7 +144,9 @@ func TestLookAtARealOneWithoutItsDrive(t *testing.T) {
 		}
 		return works, known
 	}
-	was.Look()
+	if list, _ := was.Look(); len(list) != 1 || list[0].Drive != "d" || list[0].Kind != "ssd" {
+		t.Errorf("before: %+v", list)
+	}
 	p.pull("d")
 	pid := p.pid(q)
 	for what, l := range map[string]*Looker{"seen before": was, "a new agent": is} {

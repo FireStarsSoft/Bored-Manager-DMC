@@ -64,7 +64,7 @@ func TestTheHeldOnEveryDrive(t *testing.T) {
 		}
 		more := ""
 		if i == 1 {
-			more = `,"stays":true`
+			more = `,"stays":true,"drive":"e","drive_kind":"hdd"`
 		}
 		if err := os.WriteFile(filepath.Join(dir, "job.json"), []byte(`{"hold":1,"project":"shop","job":"`+job+`","machine":"win-2","state":"running"`+more+`}`), 0o600); err != nil {
 			t.Fatal(err)
@@ -95,7 +95,7 @@ func TestTheHeldOnEveryDrive(t *testing.T) {
 	} {
 		write(c.text)
 		list := look()
-		if len(list) != 2 || !list[0].Working || !list[1].Working || !reflect.DeepEqual(list[0].Then, c.want) || !reflect.DeepEqual(list[1].Then, &view.Held{Stays: !c.never}) {
+		if len(list) != 2 || !list[0].Working || !list[1].Working || !reflect.DeepEqual(list[0].Then, c.want) || !reflect.DeepEqual(list[1].Then, &view.Held{Stays: !c.never}) || list[0].Drive != "" || list[1].Drive != "e" || list[1].Kind != "hdd" {
 			b, _ := json.Marshal(list)
 			t.Errorf("%q: %s", c.text, b)
 		}

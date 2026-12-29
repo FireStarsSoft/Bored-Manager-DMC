@@ -7,7 +7,7 @@ the memory
 Starts on linux-1 when j142 ends.
 
 Project           game
-Asked For         8 threads, 24 GiB, a Linux machine
+Asked For         8 threads, 24 GiB of RAM, a Linux machine
 Important         ! Release gate for v2
 Asked From        win-1. Its command is still waiting there
 

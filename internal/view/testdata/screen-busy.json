@@ -67,7 +67,21 @@
     "cpu_milli": 2800,
     "mem_bytes": 16106127360
    },
-   "disk_free_bytes": 103079215104,
+   "disk_free_bytes": 300647710720,
+   "drives": [
+    {
+     "name": "d",
+     "kind": "nvme",
+     "size_bytes": 998579896320,
+     "free_bytes": 300647710720
+    },
+    {
+     "name": "e",
+     "kind": "hdd",
+     "size_bytes": 2000381018112,
+     "free_bytes": 229780750336
+    }
+   ],
    "restarts": 2,
    "agent": "0.1.0"
   },
@@ -98,7 +112,8 @@
     "cpu_milli": 13900,
     "mem_bytes": 28454158336
    },
-   "disk_free_bytes": 431644213248,
+   "disk_free_bytes": 279172874240,
+   "disk_size_bytes": 515396075520,
    "restarts": 3,
    "agent": "0.1.0"
   },
@@ -134,8 +149,22 @@
     "cpu_milli": 25000,
     "mem_bytes": 2684354560
    },
-   "disk_free_bytes": 225485783040,
+   "disk_free_bytes": 109521666048,
    "min_disk_bytes": 16106127360,
+   "drives": [
+    {
+     "name": "home",
+     "kind": "ssd",
+     "size_bytes": 343597383680,
+     "free_bytes": 109521666048
+    },
+    {
+     "name": "data",
+     "kind": "hdd",
+     "size_bytes": 499289948160,
+     "free_bytes": 97710505984
+    }
+   ],
    "restarts": 0,
    "agent": "0.1.0"
   },
@@ -171,7 +200,14 @@
     "cpu_milli": 5300,
     "mem_bytes": 12562779341
    },
-   "disk_free_bytes": 54760833024,
+   "disk_free_bytes": 50465865728,
+   "drives": [
+    {
+     "name": "home",
+     "size_bytes": 118111600640,
+     "free_bytes": 50465865728
+    }
+   ],
    "temp_c": 58,
    "max_temp_c": 75,
    "restarts": 0,

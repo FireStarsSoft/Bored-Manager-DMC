@@ -69,6 +69,7 @@ type Live struct {
 	Parts  map[string][]view.Part // by the ID of the job
 	Strays []view.Stray
 	Drives map[string][]view.Drive // by machine: those of its last round; none when that was a trouble
+	Sizes  map[string]int64        // by machine: how large its disk is, when its agent lists no drives and says it; from its last reading, as the free space
 	Held   map[string]Held         // by the ID of the job: those of dmc run --there
 	// Speeds are the lines that were tried; nil: nothing is ever measured. A Why there is only for a try that has failed. That there was no
 	// try, that an agent is not there, or that it is too old to measure, the answer finds by itself. Gauges has the agents that measure
@@ -81,6 +82,7 @@ type Live struct {
 type Held struct {
 	Cut, Suspends, Suspended, Ends time.Time
 	Then                           *view.Held
+	Drive                          *view.Drive // Name and Kind alone; nil: not known
 }
 
 // Heard is what is known of a connected agent.

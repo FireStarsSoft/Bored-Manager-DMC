@@ -64,7 +64,7 @@ type placed struct {
 
 // on gives the options for what stands on one drive.
 func (o Options) on(d conf.Drive) Options {
-	o.base, o.drive = d.Folder, d.Name
+	o.base, o.drive, o.kind = d.Folder, d.Name, d.Kind
 	return o
 }
 
@@ -460,7 +460,7 @@ func (o Options) sent() func() []Looked {
 			for _, e := range seats {
 				for _, w := range readSeat(filepath.Join(o.seats(), e.Name())) {
 					if w.Drive != nil && w.known() == nil {
-						all = append(all, Looked{Name: w.Name, Unit: w.unit(), Machine: w.Machine, Since: w.Made})
+						all = append(all, Looked{Name: w.Name, Unit: w.unit(), Machine: w.Machine, Since: w.Made, Drive: w.Drive.Name, Kind: w.Drive.Kind})
 					}
 				}
 			}

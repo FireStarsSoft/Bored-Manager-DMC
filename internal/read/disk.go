@@ -14,7 +14,7 @@ const diskWait = 2 * time.Second
 // there is never more than one.
 type disk struct {
 	path string
-	free func(path string) (int64, error)
+	room func(path string) (free, size int64, err error)
 	out  chan space // nil: no question is open
 }
 
@@ -29,28 +29,28 @@ func newDrives(o Options, look func(Drive) (spot, error), kind func(spot) string
 	return &drives{list: o.Drives, saw: o.Saw, look: look, kind: kind, now: time.Now, mounts: o.Mounts}
 }
 
-// room fills in the free space: that of the drives, when there is a list of them.
+// room fills in the free space: that of the drives, when there is a list of them. Without one also how large the disk is.
 func (k *kernel) room(ctx context.Context, one *disk, list *drives) (err error) {
 	if list != nil {
 		k.disk, k.drives, err = list.measure(ctx)
 	} else {
-		k.disk, err = one.look(ctx)
+		k.disk, k.size, err = one.look(ctx)
 	}
 	return err
 }
 
 type space struct {
-	free int64
-	err  error
+	free, size int64
+	err        error
 }
 
-// look returns the free bytes. After a question that was late, the next one takes its answer.
-func (d *disk) look(ctx context.Context) (int64, error) {
+// look returns the free bytes, and how many there are. After a question that was late, the next one takes its answer.
+func (d *disk) look(ctx context.Context) (free, size int64, err error) {
 	if d.out == nil {
-		out, free := make(chan space, 1), d.free
+		out, room := make(chan space, 1), d.room
 		go func() {
-			n, err := free(d.path)
-			out <- space{n, err}
+			free, size, err := room(d.path)
+			out <- space{free, size, err}
 		}()
 		d.out = out
 	}
@@ -60,11 +60,11 @@ func (d *disk) look(ctx context.Context) (int64, error) {
 	case s := <-d.out:
 		d.out = nil
 		if s.err != nil {
-			return 0, noSpace(d.path, s.err)
+			return 0, 0, noSpace(d.path, s.err)
 		}
-		return s.free, nil
+		return s.free, s.size, nil
 	case <-ctx.Done():
-		return 0, noSpace(d.path, errors.New("it does not answer"))
+		return 0, 0, noSpace(d.path, errors.New("it does not answer"))
 	}
 }
 

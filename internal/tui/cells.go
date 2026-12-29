@@ -105,13 +105,18 @@ func flow(n int, spans ...Span) [][]Span {
 	return out
 }
 
-// clip leaves out all but the first n rows, and says so.
-func clip(rows [][]Span, n int) [][]Span {
+// clip leaves out all but the first n rows, and says so in the last one of them. That one is shortened between words when it has no room for it,
+// so rows get their indent afterwards.
+func clip(rows [][]Span, n, width int) [][]Span {
 	if len(rows) <= n {
 		return rows
 	}
 	rows = slices.Clone(rows[:n])
-	rows[n-1] = append(slices.Clip(rows[n-1]), say(Text, " …"))
+	last := rows[n-1]
+	if cells(last) > width-2 {
+		last = flow(width-2, last...)[0]
+	}
+	rows[n-1] = append(slices.Clip(last), say(Text, " …"))
 	return rows
 }
 

@@ -1,15 +1,15 @@
 Dev Machines  Overview                                        3 of 3 agents connected  Every 1000 ms  27/12 10:02:15 +07
-Machines ────────────────────────────────────────────────────── /// Reserved  ▒▒▒ Other Load  ███ Held by Jobs  ··· Free
-Machine          IP Address         Ping Resource         Free  Total              Other Load  Held Status
-m1 win-1         192.0.2.11       0.6 ms CPU (Threads)     6.8   24.0 /▒▒▒█████···        5.2  10.0 Open
-                 ↑240 ↓950        Mbit/s RAM (GiB)        21.0   96.0 /▒▒▒▒▒▒██···       51.0  14.0
-                                         Commit (GiB)      6.0  112.0 /▒▒▒▒▒▒▒▒██·       82.0  14.0
-  m2 win-1/wsl   in m1                   CPU (Threads)    17.9   24.0 /▒█·········        2.1   2.0 Open
-                                         RAM (GiB)        32.5   48.0 /▒▒▒█·······       11.5   2.0
-m3 linux-1       192.0.2.13       0.4 ms CPU (Threads)    35.0   64.0 /▒▒███······       11.0  16.0 Open
-                 ↑940 ↓940        Mbit/s RAM (GiB)        16.5   64.0 /▒▒▒▒▒▒██···       33.5  12.0 210 GiB of disk free
-m4 lab-1         192.0.2.14         Here CPU (Threads)     5.3    8.0 ///▒········        0.7   0.0 Open
-                                         RAM (GiB)        11.7   16.0 //▒▒········        2.3   0.0 58 °C, limit 75
+Machines, free of total ─────────────────────────────────────── /// Reserved  ▒▒▒ Other Load  ███ Held by Jobs  ··· Free
+  Machine         IP Address        Ping  CPU (Threads) RAM (GiB)     Disk (GiB)    CPU, Last Hour  Status
+  m1 win-1        192.0.2.11      0.6 ms  6.8 of 24     21.0 of 96    295 of 930          ▂▃▂▂▂▂▂   Open
+                  ↑240 ↓950       Mbit/s  /▒▒▒█████···  /▒▒▒▒▒▒██···  ▒▒▒▒▒▒▒▒····  ▅▅▄▄▅▅███████   Commit 6.0 of 112
+    m2 win-1/wsl  in m1                   17.9 of 24    32.5 of 48    275 of 480                    Open
+                                          /▒█·········  /▒▒▒█·······  ▒▒▒▒▒·······  ▂▂▂▂▂▂▂▃▃▃▃▃▃
+  m3 linux-1      192.0.2.13      0.4 ms  35.0 of 64    16.5 of 64    112 of 320                    Open
+                  ↑940 ↓940       Mbit/s  /▒▒███······  /▒▒▒▒▒▒██···  ▒▒▒▒▒▒▒▒····  ▂▂▃▃▃▇▇▇▃▇▇▇▇
+  m4 lab-1        192.0.2.14        Here  5.3 of 8      11.7 of 16    47 of 110                     Open
+                                          ///▒········  //▒▒········  ▒▒▒▒▒▒▒·····  ▂▂▂▂▂▂▂▂▁▁▁▁▁   58 °C, limit 75
+  Drives  win-1 D NVMe 295 of 930, E HDD 214 of 1863   linux-1 home SSD 112 of 320, data HDD 96 of 465
 
 Running ─────────────────────────────────────────────────────────────────────────────────────────── 3 jobs, used of held
   ID    Job         Description                        Project  Machine       CPU (Threads)  RAM (GiB)     Running

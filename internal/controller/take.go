@@ -280,6 +280,12 @@ func seen(n *board.Now, r wire.Report) {
 		} else {
 			delete(n.Live.Drives, in.Machine)
 		}
+		// Like the free space from the same reading, it stays while the machine cannot be read. A size that makes no sense is left out.
+		if len(in.Drives) == 0 && in.DiskSize > 0 && in.DiskSize >= in.Disk {
+			n.Live.Sizes[in.Machine] = in.DiskSize
+		} else {
+			delete(n.Live.Sizes, in.Machine)
+		}
 	}
 }
 
@@ -306,6 +312,6 @@ func knownDrives(said []view.Drive) (list []view.Drive) {
 
 // copied returns a Live whose lists can be changed.
 func copied(l *board.Live) *board.Live {
-	return &board.Live{Agents: maps.Clone(l.Agents), Parts: maps.Clone(l.Parts), Strays: slices.Clone(l.Strays), Drives: maps.Clone(l.Drives), Held: maps.Clone(l.Held),
-		Speeds: l.Speeds, Gauges: l.Gauges}
+	return &board.Live{Agents: maps.Clone(l.Agents), Parts: maps.Clone(l.Parts), Strays: slices.Clone(l.Strays), Drives: maps.Clone(l.Drives), Sizes: maps.Clone(l.Sizes),
+		Held: maps.Clone(l.Held), Speeds: l.Speeds, Gauges: l.Gauges}
 }

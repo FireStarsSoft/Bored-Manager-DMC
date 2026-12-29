@@ -109,9 +109,9 @@ func TestApartInASmallWindow(t *testing.T) {
 		"j151": "  Suspended, ends 09:31 tomorrow. dmc attach j151 connects again.",
 		"j152": "  Cut off at 09:50, suspends 10:20. dmc attach j152 connects again.",
 	} {
-		last := 24
+		last := 23
 		if id == "j152" { // which has fewer rows, so there all of them have room
-			last = 23
+			last = 22
 		}
 		for height := 22; height <= last; height++ {
 			m := Model{Data: answer(t, "screen-held"), Got: here, Now: here, Focus: Running, Selected: id}

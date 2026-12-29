@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -46,6 +47,10 @@ func (s *helperSource) Overview(context.Context) (*view.Answer, error) {
 func (s *helperSource) Job(context.Context, string) (*view.Answer, error) {
 	return &view.Answer{Job: &view.Job{ID: "j2", Name: "two", Description: "THE SECOND"}}, nil
 }
+func (*helperSource) Curves(context.Context, string, int64) (*view.Answer, error) {
+	return nil, errors.New("this source has no curves")
+}
+
 func (s *helperSource) Next() time.Time { return time.Time{} }
 
 // child is that program in its terminal.
