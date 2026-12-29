@@ -107,6 +107,7 @@ func newYard(t *testing.T) *yard {
 	y.write("agents/agent-linux", "for linux")
 	y.write("agents/agent-windows.exe", "for windows")
 	y.write("home/.ssh/id_ed25519.pub", newPublicKey(t)+" anna@pc\n")
+	y.write("home/.ssh/id_ed25519", "nobody opens this\n")
 	y.site = &site.Site{Config: filepath.Join(dir, "machines.toml"), Door: filepath.Join(dir, "door.toml"), Agents: filepath.Join(dir, "agents"),
 		Socket: filepath.Join(dir, "door.sock"), Service: y, Back: 300 * time.Millisecond}
 	y.running, err = conf.LoadMachines(y.site.Config)
@@ -133,11 +134,17 @@ func newYard(t *testing.T) *yard {
 			y.looked, y.tried = true, append(y.tried, alias)
 			switch {
 			case y.known || !first && !y.stays:
-				return "hostname " + alias + "\nproxycommand /opt/dmc connect " + cmp.Or(y.leads[alias], "%h") + "\nhostkeyalias " + alias + "\n", nil
+				return "hostname " + alias + "\nproxycommand /opt/dmc connect " + cmp.Or(y.leads[alias], "%h") + "\nhostkeyalias " + alias + "\nidentityfile ~/.ssh/id_ed25519\n", nil
 			case y.other != "":
 				return y.other, nil
 			}
 			return "hostname " + alias + "\nproxycommand none\n", nil
+		},
+		tried:  sshTried,
+		keygen: func() string { return "" },
+		makeKey: func(context.Context, string, ...string) error {
+			t.Error("a key is made, and nobody has asked for that")
+			return nil
 		},
 		signIn: func(_ context.Context, alias string, _ io.Writer) (string, error) {
 			y.step("sign in")
@@ -557,7 +564,7 @@ func unseen(t *testing.T, text string, parts ...string) {
 	}
 }
 
-var windowsJobs = []string{"windows", "y", "", "shop", "n", "", "y", ""} // the last one is for the configuration of ssh
+var windowsJobs = []string{"windows", "1", "", "shop", "1", "", "y", "2"} // the last one is for the configuration of ssh
 
 func TestAddingAMachine(t *testing.T) {
 	y := newYard(t)
@@ -566,13 +573,15 @@ func TestAddingAMachine(t *testing.T) {
 		t.Fatalf("exit code %d\n%s", code, errs)
 	}
 	see(t, errs,
-		"Kind of computer, windows or linux:", "Takes jobs from other computers? [y/N]", "Public key that jobs sign in with [", "id_ed25519.pub]:",
-		"Projects that may send jobs there, with commas:", "Linux jobs too, through Docker Desktop and WSL? [y/N]",
-		"Kept free for you: 2 threads, 10 GiB of RAM, 20 GiB of each drive. Enter keeps it:",
+		"What system does win-2 run?\n  1  Windows\n  2  Linux\nYour choice: ", "What is win-2 for?\n  1  It runs jobs that other computers send\n  2  It is only measured\nYour choice [1]: ",
+		"Which SSH key do jobs sign in with? win-2 gets only its public half.\n  1  ~/.ssh/id_ed25519.pub\n  2  Another .pub file\nA key with a passphrase works for jobs only while ssh-agent holds it.\nYour choice [1]: ",
+		"Projects that may send jobs there, with commas:", "Which jobs?\n  1  Windows jobs\n  2  Windows jobs, and Linux jobs through Docker Desktop and WSL\nYour choice [1]: ",
+		"What stays free for the person at win-2?\n  1  2 threads, 10 GiB of RAM, 20 GiB of each drive\n  2  Other numbers\nYour choice [1]: ",
+		"\nwin-2:\n  System     Windows\n  For        It runs jobs that other computers send\n  Key        ~/.ssh/id_ed25519.pub\n  Projects   shop\n  Jobs       Windows jobs\n  Kept free  2 threads, 10 GiB of RAM, 20 GiB of each drive\n",
 		"win-2 becomes m5, in ~/.config/dmc/machines.d/win-2.toml on the controller.", "The controller restarts", "Create it? [y/N]",
 		"Smart App Control", "On win-2, as the person who uses it", "It works once, until ", "Waiting for win-2. Ctrl+C only ends the waiting",
 		"  ok    Joined         as anna", "  ok    First report   16 threads, 64 GiB of RAM, 96 GiB of disk free", "  ok    SSH server     answers on win-2",
-		"Add this to ", "Then press Enter:", "If ssh asks about a fingerprint, it must be the one on the screen of win-2.", "Starting a test command on win-2. This can take up to 3 minutes.", "the line is down: x", "Trying again", "  ok    ssh win-2      works, as anna; jobs start on the drive C:",
+		"Add this to ", "  1  Add it for me\n  2  I have added it myself\nYour choice: ", "If ssh asks about a fingerprint, it must be the one on the screen of win-2.", "Starting a test command on win-2. This can take up to 3 minutes.", "the line is down: x", "Trying again", "  ok    ssh win-2      works, as anna; jobs start on the drive C:",
 		"win-2 is open for jobs. dmc run gets the seat and starts the command there:",
 		`dmc run --project shop --name build --desc "Build" --size m --runner win-2 --there -- <command>`, "Jobs use C: (NVMe, 96 of 475 GiB free)", "on win-2, in cmd:\n", `  "%LocalAppData%\dmc-agent\dmc-agent.exe" drive`)
 	if got, want := y.happened(), "restart, code, sign in, start"; got != want {
@@ -592,7 +601,7 @@ func TestAddingAMachine(t *testing.T) {
 
 func TestAMachineThatIsOnlyMeasured(t *testing.T) {
 	y := newYard(t)
-	out, errs, code := y.add("win-2", "windows", "n", "4 16 50", "y")
+	out, errs, code := y.add("win-2", "windows", "2", "4 16 50", "y")
 	if code != codeOK || strings.Contains(out, "--jobs") || strings.Contains(y.file("win-2.toml"), "runner") {
 		t.Errorf("exit code %d\n%s\n%s", code, out, errs)
 	}
@@ -602,11 +611,11 @@ func TestAMachineThatIsOnlyMeasured(t *testing.T) {
 		t.Errorf("%s, marks %q", y.happened(), y.marks())
 	}
 	// Later it shall take jobs: a runner, and a new line with the key.
-	out, errs, code = y.add("win-2", "y", "", "shop", "n", "y", "")
+	out, errs, code = y.add("win-2", "1", "", "shop", "1", "y", "2")
 	if code != codeOK {
 		t.Fatalf("exit code %d\n%s", code, errs)
 	}
-	see(t, errs, "win-2 is only measured. Takes jobs from other computers? [y/N]", "win-2 gets a runner", "win-2 is open for jobs")
+	see(t, errs, "win-2 is only measured.\nWhat is win-2 for?\n", "\nwin-2:\n  For        It runs jobs that other computers send\n  Key        ~/.ssh/id_ed25519.pub\n  Projects   shop\n  Jobs       Windows jobs\nwin-2 gets a runner", "win-2 is open for jobs")
 	see(t, out, " --jobs ")
 	see(t, y.file("win-2.toml"), "[node.win-2]", "min_disk_gib = 50", "[runner.win-2]")
 	if got := y.happened(); got != "restart, code, sign in, start" {
@@ -616,13 +625,13 @@ func TestAMachineThatIsOnlyMeasured(t *testing.T) {
 
 func TestNo(t *testing.T) {
 	y := newYard(t)
-	_, errs, code := y.add("win-2", "windows", "y", "", "shop", "n", "", "n")
+	_, errs, code := y.add("win-2", "windows", "1", "", "shop", "1", "", "n")
 	see(t, errs, "Create it? [y/N]", "Nothing was changed.")
 	if code != codeWrite || y.happened() != "" || y.file("win-2.toml") != "" {
 		t.Errorf("exit code %d, %s", code, y.happened())
 	}
 	// Nobody at the keyboard is no yes.
-	if _, errs, code = y.add("win-2", "windows", "y"); code != codeWrong || y.happened() != "" {
+	if _, errs, code = y.add("win-2", "windows", "1"); code != codeWrong || y.happened() != "" {
 		t.Errorf("exit code %d, %s\n%s", code, y.happened(), errs)
 	}
 	see(t, errs, "nobody answers here")
@@ -649,8 +658,8 @@ func TestGoingOn(t *testing.T) {
 		t.Fatalf("exit code %d, open %v, marks %q", code, y.isOpen("win-2"), y.marks())
 	}
 	y.onCode = func(y *yard) { y.join("win-2") }
-	out, errs, code := y.add("win-2", "", "")
-	see(t, errs, "Public key", "Joined", "win-2 is open for jobs")
+	out, errs, code := y.add("win-2", "", "2")
+	see(t, errs, "Which SSH key", "Joined", "win-2 is open for jobs")
 	unseen(t, errs, "has to be ended first") // there was never one
 	see(t, out, "dmc-join-1.code2")
 	if code != codeOK || y.happened() != "code, sign in, start" || len(y.marks()) > 0 {
@@ -669,7 +678,7 @@ func TestTheSignInFails(t *testing.T) {
 	}
 	// Then it works. The machine is there and well, so a new line comes only after a question.
 	y.login = nil
-	out, errs, code := y.add("win-2", "n", "", "")
+	out, errs, code := y.add("win-2", "n", "", "2")
 	see(t, errs, "Make a new line for win-2? [y/N]", "win-2 is open for jobs")
 	if code != codeOK || strings.Contains(out, "powershell") || y.happened() != "sign in, start" {
 		t.Errorf("exit code %d, %s\n%s", code, y.happened(), out)
@@ -689,7 +698,7 @@ func TestTheTestCommandDoesNotStart(t *testing.T) {
 
 func TestLinuxWithContainers(t *testing.T) {
 	yes, no := true, false
-	answers := []string{"linux", "y", "", "shop", "y", "", "y", ""}
+	answers := []string{"linux", "1", "", "shop", "2", "", "y", "2"}
 	y := newYard(t)
 	y.start = func() (string, error) { return "/home", nil }
 	y.onCode = func(y *yard) {
@@ -700,7 +709,7 @@ func TestLinuxWithContainers(t *testing.T) {
 	}
 	y.docker = &no
 	out, errs, code := y.add("linux-2", answers...)
-	see(t, errs, "Container jobs too? [y/N]", "2 threads, 2 GiB of RAM, 15 GiB of each drive", "without sudo", "If it says FAILED there, the controller has another file now: Ctrl+C, then dmc agent add linux-2 for a new line.", "Waiting for", "linux-2 takes no container jobs: Docker does not answer there. When it does, type dmc agent add linux-2 again.", "linux-2 is open for jobs")
+	see(t, errs, "Which jobs?\n  1  Commands and scripts\n  2  These, and jobs in containers\n", "2 threads, 2 GiB of RAM, 15 GiB of each drive", "without sudo", "If it says FAILED there, the controller has another file now: Ctrl+C, then dmc agent add linux-2 for a new line.", "Waiting for", "linux-2 takes no container jobs: Docker does not answer there. When it does, type dmc agent add linux-2 again.", "linux-2 is open for jobs")
 	unseen(t, errs, "dmc-agent install --docker") // the line had it
 	see(t, out, "http://192.0.2.10:7443/l && ", " --docker\n")
 	if code != codeOK || strings.Contains(y.file("linux-2.toml"), "docker") {
@@ -708,8 +717,8 @@ func TestLinuxWithContainers(t *testing.T) {
 	}
 
 	// Again, and still no Docker: what to type there.
-	_, errs, code = y.add("linux-2", "y", "n", "", "")
-	see(t, errs, "Container jobs too? [y/N]", "Make a new line for linux-2? [y/N]", "takes no container jobs", "on linux-2:", "  ~/.local/bin/dmc-agent install --docker", "is open")
+	_, errs, code = y.add("linux-2", "2", "n", "", "2")
+	see(t, errs, "Which jobs?", "Make a new line for linux-2? [y/N]", "takes no container jobs", "on linux-2:", "  ~/.local/bin/dmc-agent install --docker", "is open")
 	if code != codeOK {
 		t.Errorf("exit code %d", code)
 	}
@@ -720,14 +729,14 @@ func TestLinuxWithContainers(t *testing.T) {
 	y.refuses = func(m *conf.Machines) bool {
 		return slices.Contains(m.Sched.Runners[len(m.Sched.Runners)-1].Labels, "docker")
 	}
-	_, errs, code = y.add("linux-2", "y", "n", "", "")
+	_, errs, code = y.add("linux-2", "2", "n", "", "2")
 	see(t, errs, "the file of linux-2 from before is back and the controller runs as before", "linux-2 is open for jobs")
 	if code != codeAway || y.file("linux-2.toml") != before || y.happened() != "sign in, start, restart, restart" {
 		t.Errorf("exit code %d, %s\n%s", code, y.happened(), y.file("linux-2.toml"))
 	}
 
 	y.refuses = nil
-	_, errs, code = y.add("linux-2", "y", "n", "", "")
+	_, errs, code = y.add("linux-2", "2", "n", "", "2")
 	see(t, errs, "Docker         answers on linux-2", "linux-2 is open for jobs")
 	if code != codeOK || !strings.Contains(y.file("linux-2.toml"), `"remote", "docker"]`) {
 		t.Errorf("exit code %d\n%s", code, y.file("linux-2.toml"))
@@ -735,9 +744,9 @@ func TestLinuxWithContainers(t *testing.T) {
 
 	// Docker has answered once and is silent now: the agent closes the machine, and nobody says that it is open.
 	y.trouble = "docker does not answer"
-	_, errs, code = y.add("linux-2", "n", "", "")
+	_, errs, code = y.add("linux-2", "n", "", "2")
 	see(t, errs, "linux-2 works, but it is not open: docker does not answer", "start Docker, or restart dmc-agent if Docker was removed")
-	unseen(t, errs, "is open for jobs", "Container jobs too?") // it has the label
+	unseen(t, errs, "is open for jobs", "Which jobs?") // it has the label
 	if code != codeAway {
 		t.Errorf("exit code %d", code)
 	}
@@ -755,7 +764,7 @@ func TestTheLabelComesBeforeTheOpening(t *testing.T) {
 		}
 		return false
 	}
-	_, errs, code := y.add("linux-2", "linux", "y", "", "shop", "y", "", "y", "")
+	_, errs, code := y.add("linux-2", "linux", "1", "", "shop", "2", "", "y", "2")
 	if code != codeOK || y.happened() != "restart, code, sign in, start, restart" {
 		t.Errorf("exit code %d, %s\n%s", code, y.happened(), errs)
 	}
@@ -765,7 +774,7 @@ func TestAPauseOfTheOwner(t *testing.T) {
 	y := newYard(t)
 	y.add("win-2", windowsJobs...)
 	y.paused["win-2"] = time.Time{}
-	_, errs, code := y.add("win-2", "n", "", "")
+	_, errs, code := y.add("win-2", "n", "", "2")
 	see(t, errs, "win-2 works, but it stays paused: you have done that yourself. Open it with dmc resume win-2")
 	unseen(t, errs, "is open")
 	if code != codeOK || !y.isPaused("win-2") {
@@ -774,13 +783,13 @@ func TestAPauseOfTheOwner(t *testing.T) {
 	// Also one with an end that he has set while the machine was not finished.
 	y.write("machines.d/.win-2.add", "{}\n")
 	y.paused["win-2"] = time.Now().Add(time.Hour)
-	if y.add("win-2", "n", "", ""); !y.isPaused("win-2") || time.Until(y.paused["win-2"]) < 59*time.Minute {
+	if y.add("win-2", "n", "", "2"); !y.isPaused("win-2") || time.Until(y.paused["win-2"]) < 59*time.Minute {
 		t.Errorf("a pause of the owner was ended or changed: %v", y.paused)
 	}
 	// And he may have ended it.
 	y.write("machines.d/.win-2.add", "{}\n")
 	delete(y.paused, "win-2")
-	_, errs, _ = y.add("win-2", "n", "", "")
+	_, errs, _ = y.add("win-2", "n", "", "2")
 	see(t, errs, "win-2 is open")
 	if len(y.marks()) > 0 {
 		t.Errorf("%s, marks %q", y.happened(), y.marks())
@@ -799,7 +808,7 @@ func TestNoSSHServerYet(t *testing.T) {
 		return "win-2 says: nothing listens for jobs"
 	}
 	y.onCode = nil
-	out, errs, code := y.add("win-2", "", "")
+	out, errs, code := y.add("win-2", "", "2")
 	unseen(t, errs, "Make a new line")
 	see(t, errs, "  wait  SSH server     win-2 says: nothing listens for jobs", "  ok    SSH server", "is open")
 	see(t, out, "powershell", " --jobs ")
@@ -816,7 +825,7 @@ func TestANewLineForAMachineThatIsWell(t *testing.T) {
 	y.onCode = func(y *yard) {
 		time.AfterFunc(50*time.Millisecond, func() { y.mu.Lock(); defer y.mu.Unlock(); y.events = append(y.events, "joins"); y.join("win-2") })
 	}
-	out, errs, code := y.add("win-2", "y", "", "")
+	out, errs, code := y.add("win-2", "y", "", "2")
 	see(t, out, "dmc-join-1.code2")
 	see(t, errs, "win-2 takes no new job from now on, until it is tested. Jobs that run there go on.")
 	if code != codeOK || y.happened() != "code, joins, sign in, start" {
@@ -827,9 +836,9 @@ func TestANewLineForAMachineThatIsWell(t *testing.T) {
 func TestWSLWithoutDockerDesktop(t *testing.T) {
 	y := newYard(t)
 	y.inner = "WSL is not running"
-	out, errs, code := y.add("win-2", "windows", "y", "", "shop", "y", "", "y", "")
+	out, errs, code := y.add("win-2", "windows", "1", "", "shop", "2", "", "y", "2")
 	see(t, out, " --wsl }")
-	see(t, errs, "win-2 is open for jobs", "Jobs for win-2/wsl wait until that is open too: WSL is not running")
+	see(t, errs, "  Jobs       Windows jobs, and Linux jobs through Docker Desktop and WSL\n", "win-2 is open for jobs", "Jobs for win-2/wsl wait until that is open too: WSL is not running")
 	see(t, y.file("win-2.toml"), `[node."win-2/wsl"]`, `id      = "m6"`, "[runner.win-2-wsl]")
 	if code != codeOK {
 		t.Errorf("exit code %d", code)
@@ -919,7 +928,7 @@ func (y *yard) remove(name string) (errs string, code int) {
 
 func TestRemovingAMachine(t *testing.T) {
 	y := newYard(t)
-	y.add("win-2", "windows", "y", "", "shop", "y", "", "y", "")
+	y.add("win-2", "windows", "1", "", "shop", "2", "", "y", "2")
 	y.rights = []view.Runner{{Machine: "win-2/wsl", Allow: []view.Allow{{Project: "chat", Until: time.Now().Add(time.Hour)}}}}
 	y.jobs = []view.Job{{ID: "j7", Name: "build", Project: "shop", Machine: "win-2/wsl", Phase: view.PhaseRunning}, {ID: "j8", Machine: "pc"}}
 	errs, code := y.remove("win-2")
@@ -952,7 +961,7 @@ func TestWhoMayNot(t *testing.T) {
 		}
 		out, errs, code := y.add("win-2", windowsJobs...)
 		see(t, errs, "is one for CI or for an agent, which may not do this")
-		unseen(t, errs, "Kind of computer")
+		unseen(t, errs, "What system")
 		if code != codeAway || out != "" || y.happened() != "" {
 			t.Errorf("exit code %d, %s, %s", code, out, y.happened())
 		}

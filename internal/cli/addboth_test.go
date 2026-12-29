@@ -24,7 +24,7 @@ func TestAFirstRunnerIsNeverAsItWas(t *testing.T) {
 		y.Helper()
 		ctx, stop := context.WithCancel(context.Background())
 		y.onCode = func(*yard) { then(); stop() }
-		if _, errs, code := y.addWith(ctx, "win-2", strings.NewReader("n\ny\ny\n\n")); code != codeStopped {
+		if _, errs, code := y.addWith(ctx, "win-2", strings.NewReader("2\ny\n")); code != codeStopped {
 			y.Errorf("exit code %d\n%s", code, errs)
 		}
 	}
@@ -43,7 +43,7 @@ func TestAFirstRunnerIsNeverAsItWas(t *testing.T) {
 			writes(y)
 			y.Restart(context.Background())
 			y.shut("win-2")
-			_, errs, code := y.add("win-2", "n", "", "")
+			_, errs, code := y.add("win-2", "n", "", "2")
 			unseen(t, errs, "Open it again as it was?")
 			if code != codeOK || y.happened() != "sign in, start" || !y.isOpen("win-2") {
 				t.Errorf("exit code %d, %s\n%s", code, y.happened(), errs)
@@ -101,7 +101,7 @@ func TestEverySSHLeadsToTheMachine(t *testing.T) {
 				}
 				return c.after, nil
 			}
-			out, errs, code := y.add("win-2", "n", "", "")
+			out, errs, code := y.add("win-2", "n", "", "2")
 			if code != c.code || y.isOpen("win-2/wsl") != (code == codeOK) || (len(y.marks()) == 0) != (code == codeOK) || seen == 0 {
 				t.Errorf("exit code %d, marks %q\n%s", code, y.marks(), errs)
 			}
@@ -138,7 +138,7 @@ func TestTheSSHChangesDuringTheTest(t *testing.T) {
 			}
 			return "C:", nil
 		}
-		_, errs, code := y.add("win-2", "n", "", "")
+		_, errs, code := y.add("win-2", "n", "", "2")
 		if restarts {
 			see(t, errs, "the runners of win-2, or the ssh of one, have changed since the test began, so nobody has tested how jobs get there now. Type dmc agent add win-2 again\n")
 		} else {
@@ -364,13 +364,13 @@ func TestTheSentencesLeadToATest(t *testing.T) {
 				}
 				return usual(ctx, alias)
 			}
-			_, errs, _ := y.add("win-2", "n", "", "")
+			_, errs, _ := y.add("win-2", "n", "", "2")
 			see(t, errs, c.says)
 			unseen(t, errs, "systemctl")
 
 			y.write("machines.d/win-2.toml", c.becomes)
 			y.happened()
-			_, errs, code := y.add("win-2", "n", "", "")
+			_, errs, code := y.add("win-2", "n", "", "2")
 			see(t, errs, "win-2 takes no new job until it is tested. Restart the controller on its machine: systemctl --user restart dmc-controller.service. Then type dmc agent add win-2 again\n")
 			if code != codeAway || len(y.marks()) != 1 || y.happened() != "" {
 				t.Errorf("exit code %d, marks %q\n%s", code, y.marks(), errs)
@@ -379,7 +379,7 @@ func TestTheSentencesLeadToATest(t *testing.T) {
 			y.Restart(context.Background())
 			y.shut("win-2")
 			y.happened()
-			_, errs, code = y.add("win-2", "n", "", "")
+			_, errs, code = y.add("win-2", "n", "", "2")
 			unseen(t, errs, "Open it again as it was?")
 			if code != codeOK || y.happened() != "sign in, start" || !y.isOpen("win-2") || len(y.marks()) > 0 {
 				t.Errorf("exit code %d, marks %q\n%s", code, y.marks(), errs)
@@ -431,20 +431,20 @@ func TestWhatTheSilentSignInSays(t *testing.T) {
 // Windows has no folder with such a name, and the machine can be one when this computer is none.
 func TestAProjectWithTheNameOfADevice(t *testing.T) {
 	y := newYard(t)
-	_, errs, code := y.add("win-2", "windows", "y", "", "shop, aux", "com1", "shop", "n", "", "y", "")
+	_, errs, code := y.add("win-2", "windows", "1", "", "shop, aux", "com1", "shop", "1", "", "y", "2")
 	see(t, errs, "Windows can have no folder with the name aux, so this project cannot work there. Give it another name", "the name com1,", "win-2 is open for jobs")
 	if code != codeOK {
 		t.Errorf("exit code %d", code)
 	}
 	y.write("machines.d/win-2.toml", strings.ReplaceAll(y.file("win-2.toml"), `["shop"]`, `["nul", "chat"]`))
 	y.Restart(context.Background())
-	if _, errs, code = y.add("win-2", "n", "", ""); code != codeOK || y.project != "chat" {
+	if _, errs, code = y.add("win-2", "n", "", "2"); code != codeOK || y.project != "chat" {
 		t.Errorf("exit code %d, tested for %q\n%s", code, y.project, errs)
 	}
 
 	y = newYard(t)
 	y.onCode = func(y *yard) { y.join("linux-2") }
-	if _, errs, code = y.add("linux-2", "linux", "y", "", "aux", "n", "", "y", ""); code != codeOK || y.project != "aux" {
+	if _, errs, code = y.add("linux-2", "linux", "1", "", "aux", "1", "", "y", "2"); code != codeOK || y.project != "aux" {
 		t.Errorf("exit code %d, tested for %q\n%s", code, y.project, errs)
 	}
 	if runtime.GOOS != "windows" {

@@ -24,6 +24,11 @@ import (
 type probes struct {
 	// config returns what ssh -G says of an alias.
 	config func(ctx context.Context, alias string) (string, error)
+	// tried returns what it would say if its configuration were in this file.
+	tried func(ctx context.Context, file, alias string) (string, error)
+	// keygen returns the ssh-keygen of this computer, or nothing, and makeKey runs it.
+	keygen  func() string
+	makeKey func(ctx context.Context, program string, args ...string) error
 	// signIn runs whoami there and returns what it says. ssh can ask about the key of the server, on the terminal. errs gets what else it says.
 	signIn func(ctx context.Context, alias string, errs io.Writer) (string, error)
 	// silent signs in once more, and nobody can be asked: this is how dmc run and all jobs do it. Its error is what ssh has said.
@@ -35,7 +40,7 @@ type probes struct {
 	status func(ctx context.Context, alias, kind string) (*host.Status, error)
 }
 
-var way = probes{sshConfig, signIn, signInSilently, startThere, statusThere}
+var way = probes{sshConfig, sshTried, findKeygen, runKeygen, signIn, signInSilently, startThere, statusThere}
 
 // A command for a machine that nobody has tested can hang. After startWithin it is ended, and after leaveWithin more nobody waits for that.
 const (
@@ -134,11 +139,19 @@ func sshTo(ctx context.Context, options []string, alias, command string) (*exec.
 }
 
 func sshConfig(ctx context.Context, alias string) (string, error) {
+	return sshSays(ctx, "-G", "--", alias)
+}
+
+func sshTried(ctx context.Context, file, alias string) (string, error) {
+	return sshSays(ctx, "-G", "-F", file, "--", alias)
+}
+
+func sshSays(ctx context.Context, args ...string) (string, error) {
 	ssh, err := link.SSH()
 	if err != nil {
 		return "", err
 	}
-	out, err := exec.CommandContext(ctx, ssh, "-G", "--", alias).Output()
+	out, err := exec.CommandContext(ctx, ssh, args...).Output()
 	return string(out), err
 }
 

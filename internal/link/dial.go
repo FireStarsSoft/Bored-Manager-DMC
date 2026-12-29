@@ -144,7 +144,7 @@ func start(name string, args []string) (*process, error) {
 	}
 	p.Writer, p.stdin, p.Reader = in, in, out
 	p.cmd.Stderr = &p.said // not on the terminal: the work of the user or the screen is there
-	p.cmd.SysProcAttr = apart()
+	p.cmd.SysProcAttr = Apart()
 	p.cmd.WaitDelay = time.Second // a program that ssh has started may keep stderr open
 	if err := p.cmd.Start(); err != nil {
 		return nil, err

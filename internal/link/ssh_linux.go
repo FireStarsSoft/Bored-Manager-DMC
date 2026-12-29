@@ -14,5 +14,5 @@ func sshPath() (string, error) {
 	return path, nil
 }
 
-// apart starts a program in a group of its own: the terminal sends a Ctrl-C to the whole group in front.
-func apart() *syscall.SysProcAttr { return &syscall.SysProcAttr{Setpgid: true} }
+// Apart starts a program in a group of its own: the terminal sends a Ctrl-C to the whole group in front.
+func Apart() *syscall.SysProcAttr { return &syscall.SysProcAttr{Setpgid: true} }

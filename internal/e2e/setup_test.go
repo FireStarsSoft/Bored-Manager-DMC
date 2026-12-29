@@ -596,7 +596,7 @@ func TestThePrintedLine(t *testing.T) {
 		return line
 	}
 
-	add := begin(map[bool]string{true: "n\n\n", false: "n\n"}[jobs], "agent", "add", "linux-1")
+	add := begin(map[bool]string{true: "1\n\n", false: "2\n"}[jobs], "agent", "add", "linux-1")
 	line := printed(add)
 	out := paste(shells[0], line)
 	if !strings.Contains(out, "Connected: the controller took the first report of linux-1 at ") {

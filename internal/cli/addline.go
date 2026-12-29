@@ -80,7 +80,11 @@ func (v invitation) line() (string, error) {
 // publicKey returns the key in a .pub file, without its type and its comment. Only such a file is ever opened: the one beside it is
 // secret, and somebody may name that by mistake.
 func publicKey(path string) (string, error) {
-	real, err := filepath.EvalSymlinks(path)
+	real := path
+	is, err := os.Lstat(path)
+	if err == nil && !is.Mode().IsRegular() { // only then: on Windows it fails when a folder above is a junction
+		real, err = filepath.EvalSymlinks(path)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -108,17 +112,6 @@ func publicKey(path string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("%s is no public SSH key", path)
-}
-
-// usualKey is the public key that is proposed, or nothing.
-func usualKey(home string) string {
-	for _, name := range []string{"id_ed25519.pub", "id_ecdsa.pub", "id_rsa.pub"} {
-		path := filepath.Join(home, ".ssh", name)
-		if i, err := os.Stat(path); err == nil && i.Mode().IsRegular() {
-			return path
-		}
-	}
-	return ""
 }
 
 // entry is the part of ~/.ssh/config for a machine that is reached through its agent.

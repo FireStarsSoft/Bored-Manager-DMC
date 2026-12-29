@@ -163,6 +163,8 @@ out again. Then it prints the line to paste on the new machine, waits for it,
 tests the way for jobs, and opens it. Until then no job goes there, and dmc
 resume does not change that. The same command goes on where the one before was
 ended. A machine that you have paused yourself stays paused.
+When you choose so in its menus, it also makes the key ~/.ssh/dmc_ed25519 and
+adds the entry to ~/.ssh/config here; the file from before is kept beside it.
 The controller must run as a user service there, with dmc door beside it.
 `
 

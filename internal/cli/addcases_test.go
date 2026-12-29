@@ -62,7 +62,7 @@ func TestTheConnectionBreaksDuringTheChange(t *testing.T) {
 			}
 			return "", errors.New("no")
 		}
-		_, _, code = y.add("win-2", "", "")
+		_, _, code = y.add("win-2", "", "2")
 		if code != codeAway || y.happened() != "code, sign in, start" {
 			t.Errorf("exit code %d, %s", code, y.happened())
 		}
@@ -72,14 +72,14 @@ func TestTheConnectionBreaksDuringTheChange(t *testing.T) {
 		y := newYard(t)
 		y.measured("win-2")
 		y.cut = "put"
-		_, errs, code := y.add("win-2", "y", "", "shop", "n", "y")
+		_, errs, code := y.add("win-2", "1", "", "shop", "1", "y")
 		y.halves.Wait()
 		see(t, errs, "it is not known whether the change was made")
 		if code != codeAway || !strings.Contains(y.file("win-2.toml"), "[runner.win-2]") {
 			t.Fatalf("exit code %d, %s, marks %q", code, y.happened(), y.marks())
 		}
 		y.shut("win-2")
-		_, errs, code = y.add("win-2", "n", "", "")
+		_, errs, code = y.add("win-2", "n", "", "2")
 		see(t, errs, "win-2 is open for jobs")
 		if code != codeOK || y.happened() != "sign in, start" || len(y.marks()) > 0 {
 			t.Errorf("exit code %d, %s, marks %q", code, y.happened(), y.marks())
@@ -90,7 +90,7 @@ func TestTheConnectionBreaksDuringTheChange(t *testing.T) {
 		y := newYard(t)
 		y.docker, y.cut = &yes, "docker"
 		y.onCode = func(y *yard) { y.join("linux-2") }
-		_, errs, code := y.add("linux-2", "linux", "y", "", "shop", "y", "", "y", "")
+		_, errs, code := y.add("linux-2", "linux", "1", "", "shop", "2", "", "y", "2")
 		y.halves.Wait()
 		see(t, errs, "it is not known whether the change was made")
 		unseen(t, errs, "takes no container jobs", "is open")
@@ -114,7 +114,7 @@ func TestTheConnectionBreaksDuringTheChange(t *testing.T) {
 		y := newYard(t)
 		y.add("win-2", windowsJobs...)
 		y.cut = "invite"
-		out, errs, code := y.add("win-2", "y", "", "")
+		out, errs, code := y.add("win-2", "y", "", "2")
 		y.halves.Wait()
 		see(t, errs, "it is not known whether the change was made")
 		if code != codeAway || out != "" {
@@ -191,7 +191,7 @@ func TestCtrlCDuringTheChange(t *testing.T) {
 	y.measured("win-2")
 	ctx, stop = context.WithCancel(context.Background())
 	y.refuses = func(m *conf.Machines) bool { stop(); return m.Files["win-2"] != "" }
-	_, errs, _ = y.addWith(ctx, "win-2", answers("y", "", "shop", "n", "y"))
+	_, errs, _ = y.addWith(ctx, "win-2", answers("1", "", "shop", "1", "y"))
 	see(t, errs, "win-2 is only measured, as before", "Stopped.")
 	if len(y.marks()) > 0 {
 		t.Errorf("%s, marks %q", y.happened(), y.marks())
@@ -222,14 +222,14 @@ func TestAPauseThatEndsByItself(t *testing.T) {
 	until := time.Now().Add(time.Hour)
 	y.paused["win-2"] = until
 	y.start = func() (string, error) { return "", errors.New("no") }
-	if _, errs, code := y.add("win-2", "y", "", "shop", "n", "y", "", ""); code != codeAway || y.happened() != "restart, code, sign in, start" {
+	if _, errs, code := y.add("win-2", "1", "", "shop", "1", "y", "2"); code != codeAway || y.happened() != "restart, code, sign in, start" {
 		t.Fatalf("exit code %d, %s\n%s", code, y.happened(), errs)
 	}
 	delete(y.paused, "win-2") // as when its time is over
 	y.shut("win-2")
 	y.paused["win-2"] = until
 	y.start = func() (string, error) { return "C:", nil }
-	_, errs, code := y.add("win-2", "n", "", "")
+	_, errs, code := y.add("win-2", "n", "", "2")
 	see(t, errs, "win-2 works, but it stays paused until ")
 	if got, _ := y.pausedUntil("win-2"); code != codeOK || !got.Equal(until) || len(y.marks()) > 0 {
 		t.Errorf("exit code %d, paused until %v, marks %q", code, got, y.marks())
@@ -241,7 +241,7 @@ func TestNoJobsAfterAll(t *testing.T) {
 	y := newYard(t)
 	y.measured("win-2")
 	y.write("machines.d/.win-2.add", "{}\n")
-	if _, errs, code := y.add("win-2", "n", "n"); code != codeOK || len(y.marks()) > 0 {
+	if _, errs, code := y.add("win-2", "2", "n"); code != codeOK || len(y.marks()) > 0 {
 		t.Errorf("exit code %d, marks %q\n%s", code, y.marks(), errs)
 	}
 }
@@ -417,7 +417,7 @@ func TestANewMachineWhoseNameHasAKey(t *testing.T) {
 	// And without a yes it keeps the key.
 	y = newYard(t)
 	y.join("win-2")
-	if y.add("win-2", "windows", "n", "", "n"); y.happened() != "" {
+	if y.add("win-2", "windows", "2", "", "n"); y.happened() != "" {
 		t.Error(y.happened())
 	}
 }
@@ -429,7 +429,7 @@ func TestAKeyWithoutAnAgentHasNotJoined(t *testing.T) {
 	y.joined["win-2"].Reports, y.joined["win-2"].Stands = 0, false
 	y.sshd = func() string { return "win-2 is not connected" }
 	y.onCode, y.left = nil, 0
-	_, errs, code := y.add("win-2", "", "")
+	_, errs, code := y.add("win-2", "", "2")
 	see(t, errs, "has not joined, and the line is no longer good")
 	unseen(t, errs, "Joined", "Trying again")
 	if code != codeAway {
@@ -444,7 +444,7 @@ func TestAKeyWithoutAnAgentHasNotJoined(t *testing.T) {
 		}
 		return ""
 	}
-	if _, errs, code = y.add("win-2", "", ""); code != codeOK || !strings.Contains(errs, "Joined") {
+	if _, errs, code = y.add("win-2", "", "2"); code != codeOK || !strings.Contains(errs, "Joined") {
 		t.Errorf("exit code %d\n%s", code, errs)
 	}
 }
@@ -464,7 +464,7 @@ func TestATroubleBeforeTheFirstReport(t *testing.T) {
 			}
 		}
 	}
-	_, errs, code := y.add("linux-2", "linux", "y", "", "shop", "y", "", "y", "")
+	_, errs, code := y.add("linux-2", "linux", "1", "", "shop", "2", "", "y", "2")
 	see(t, errs, "Joined", "linux-2 is connected, but it reports a trouble in place of its readings: linux-2: Docker does not answer", "On linux-2: start Docker, or restart dmc-agent if Docker was removed.", "First report", "is open for jobs")
 	if code != codeOK || strings.Count(errs, "in place of its readings") != 1 {
 		t.Errorf("exit code %d\n%s", code, errs)
@@ -476,7 +476,7 @@ func TestAPausedMachineWithATrouble(t *testing.T) {
 	y.add("win-2", windowsJobs...)
 	y.paused["win-2"] = time.Time{}
 	y.trouble = "win-2: every drive for jobs is gone"
-	_, errs, code := y.add("win-2", "n", "", "")
+	_, errs, code := y.add("win-2", "n", "", "2")
 	see(t, errs, "win-2 works, but it stays paused", "Without the pause it would not be open either: win-2: every drive for jobs is gone")
 	if code != codeAway {
 		t.Errorf("exit code %d", code)
@@ -493,8 +493,8 @@ func TestGoingOnWithAnotherKey(t *testing.T) {
 	out, _, _ := y.add("win-2", answers...)
 	see(t, out, "IdentityFile ~/keys/jobs\n")
 	y.login = nil
-	out, errs, code := y.add("win-2", "n", "~/keys/jobs.pub", "")
-	see(t, errs, "Public key that jobs sign in with [", "Add this to ")
+	out, errs, code := y.add("win-2", "n", "~/keys/jobs.pub", "2")
+	see(t, errs, "Which key did win-2 get with its line?", "Add this to ")
 	see(t, out, "IdentityFile ~/keys/jobs\n")
 	if code != codeOK {
 		t.Errorf("exit code %d", code)
@@ -552,8 +552,8 @@ func TestAReportThatIsRefused(t *testing.T) {
 
 func TestAddingAMachineWithWSLAgain(t *testing.T) {
 	y := newYard(t)
-	y.add("win-2", "windows", "y", "", "shop", "y", "", "y", "")
-	out, _, code := y.add("win-2", "y", "", "")
+	y.add("win-2", "windows", "1", "", "shop", "2", "", "y", "2")
+	out, _, code := y.add("win-2", "y", "", "2")
 	see(t, out, " --jobs ", " --wsl }")
 	if code != codeOK {
 		t.Errorf("exit code %d", code)
@@ -564,7 +564,7 @@ func TestDockerIsNotKnown(t *testing.T) {
 	y := newYard(t)
 	y.onCode = func(y *yard) { y.join("linux-2") }
 	y.status = errors.New("exit status 127")
-	_, errs, code := y.add("linux-2", "linux", "y", "", "shop", "y", "", "y", "")
+	_, errs, code := y.add("linux-2", "linux", "1", "", "shop", "2", "", "y", "2")
 	see(t, errs, "does not say whether Docker answers (exit status 127)", "is open for jobs")
 	if code != codeAway || strings.Contains(y.file("linux-2.toml"), "docker") {
 		t.Errorf("exit code %d", code)

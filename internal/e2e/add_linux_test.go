@@ -42,7 +42,7 @@ func (d *desk) lab() *lab {
 	}
 	// A key with a forced command starts that, whatever it is asked for.
 	script("ssh", `echo "$@" >> DIR/ssh.log
-if [ "$1" = -G ]; then echo "hostname $3"; echo "proxycommand dmc connect %h"; exit; fi
+if [ "$1" = -G ]; then echo "hostname $3"; echo "proxycommand dmc connect %h"; echo "identityfile ~/.ssh/id_ed25519"; exit; fi
 while true; do case "$1" in -T|--) shift;; -o) shift 2;; *) break;; esac; done
 if [ -e DIR/$1.env ]; then . DIR/$1.env; fi
 shift
@@ -127,7 +127,7 @@ func TestAddingOverSSH(t *testing.T) {
 	for _, role := range []string{"ci --machine linux-1", "agent --machine linux-1", "view"} {
 		d.write("forced", dmc+" gateway --role "+role)
 		for _, args := range [][]string{{"agent", "add", "linux-2"}, {"agent", "remove", "linux-1"}, {"agent", "line", "linux"}} {
-			p := l.begin("linux\nn\n\ny\n", args...)
+			p := l.begin("linux\n2\n\ny\n", args...)
 			if code := p.code(); code == 0 || !strings.Contains(p.text(), "is one for CI or for an agent") || p.out.String() != "" {
 				t.Errorf("%s with the key for %s: code %d\n%s%s", strings.Join(args, " "), role, code, p.out.String(), p.text())
 			}
@@ -140,7 +140,7 @@ func TestAddingOverSSH(t *testing.T) {
 		t.Fatalf("a key that may not has changed something: %v\n%s", err, l.read("systemctl.log"))
 	}
 
-	p := l.begin("linux\nn\n\ny\n", "agent", "add", "linux-2")
+	p := l.begin("linux\n2\n\ny\n", "agent", "add", "linux-2")
 	var code string
 	d.until("the line is there", func() string {
 		if code = regexp.MustCompile(`dmc-join-1\.\S+`).FindString(p.out.String()); code == "" {
@@ -193,6 +193,7 @@ func TestAddingAMachineForJobs(t *testing.T) {
 		}
 	}
 	d.write("home/.ssh/id_ed25519.pub", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f anna@win-1\n")
+	d.write("home/.ssh/id_ed25519", "nobody opens this\n")
 	w := d.way()
 	d.write("config/dmc/door.toml", fmt.Sprintf("listen = %q\n", w.address))
 	l.controller()
@@ -218,7 +219,7 @@ func TestAddingAMachineForJobs(t *testing.T) {
 	}
 
 	project := "test-" + strings.ToLower(rand.Text()[:8])
-	p := l.begin("linux\ny\n\n"+project+"\nn\n\ny\n\n", "agent", "add", "linux-2")
+	p := l.begin("linux\n1\n\n"+project+"\n1\n\ny\n\n", "agent", "add", "linux-2")
 	var code string
 	d.until("the line is there", func() string {
 		if code = regexp.MustCompile(`dmc-join-1\.\S+`).FindString(p.out.String()); code == "" {

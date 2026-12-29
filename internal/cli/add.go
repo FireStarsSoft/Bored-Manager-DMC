@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -68,6 +67,9 @@ type adding struct {
 	alias string // of its runner for ssh
 	job   string // that runner
 	key   string // the .pub file
+
+	makes  bool   // that one is not there yet: dmc makes it after the last yes
+	keygen string // with this program
 
 	jobs, containers bool // wanted
 	labelled         bool // the runner of a Linux machine has the label docker
@@ -283,21 +285,15 @@ func (a *adding) line(ctx context.Context) error {
 }
 
 // create asks about a new machine and puts it into the configuration.
-func (a *adding) create(ctx context.Context) (err error) {
-	for a.kind == "" {
-		text, err := a.ask(ctx, "Kind of computer, windows or linux:")
-		if err != nil {
-			return err
-		}
-		if text = strings.ToLower(text); text == view.KindLinux || text == view.KindWindows {
-			a.kind = text
-		}
+func (a *adding) create(ctx context.Context) error {
+	if err := a.askKind(ctx); err != nil {
+		return err
 	}
 	// Whether there is a program to give away is better known before anything is changed.
 	if _, err := a.there(ctx, site.Ask{Want: site.File, Kind: a.kind}); err != nil {
 		return err
 	}
-	if a.jobs, err = a.yes(ctx, "Takes jobs from other computers?"); err != nil {
+	if err := a.askUse(ctx); err != nil {
 		return err
 	}
 	p := conf.Propose(a.name, a.kind)
@@ -310,12 +306,15 @@ func (a *adding) create(ctx context.Context) (err error) {
 	if err := a.askReserve(ctx, &p); err != nil {
 		return err
 	}
-	a.blank()
+	a.summary(&p, false)
 	a.tell("%s becomes %s, in ~/.config/dmc/machines.d/%s.toml on the controller.", a.name, p.ID, a.name)
 	if a.k.Door != nil {
 		a.tell("A computer has joined as %s before, and still has a key at the door. That key is forgotten then, and its connections are cut.", a.name)
 	}
 	if ok, err := a.agreed(ctx, "Create it?"); err != nil || !ok {
+		return err
+	}
+	if err := a.makeKey(ctx); err != nil {
 		return err
 	}
 	if a.k.Door != nil {
@@ -342,108 +341,6 @@ func (a *adding) agreed(ctx context.Context, question string) (bool, error) {
 		return false, errNo
 	}
 	return ok, err
-}
-
-// askJobs asks what a machine for jobs needs.
-func (a *adding) askJobs(ctx context.Context, p *conf.Plan, wsl bool) (err error) {
-	a.alias, a.job = a.name, a.name
-	p.Jobs = true
-	if err := a.askKey(ctx); err != nil {
-		return err
-	}
-	for len(p.Projects) == 0 {
-		text, err := a.ask(ctx, "Projects that may send jobs there, with commas:")
-		if err != nil {
-			return err
-		}
-		p.Projects = projects(text)
-		for _, name := range p.Projects {
-			why := conf.WrongProject(name)
-			if why == "" && a.noFolder(name) {
-				why = fmt.Sprintf("Windows can have no folder with the name %s, so this project cannot work there. Give it another name", name)
-			}
-			if why != "" {
-				a.tell("%s", why)
-				p.Projects = nil
-				break
-			}
-		}
-	}
-	if a.kind == view.KindLinux {
-		a.containers, err = a.yes(ctx, "Container jobs too?")
-		return err
-	}
-	if wsl {
-		a.containers, err = a.yes(ctx, "Linux jobs too, through Docker Desktop and WSL?")
-		p.WSL = a.containers
-	}
-	return err
-}
-
-// deviceName is what Windows keeps for its devices. A job there works in a folder with the name of its project.
-var deviceName = regexp.MustCompile(`^(con|prn|aux|nul|com[1-9]|lpt[1-9])$`)
-
-func (a *adding) noFolder(project string) bool {
-	return a.kind == view.KindWindows && deviceName.MatchString(project)
-}
-
-// askKey asks for the public key, once.
-func (a *adding) askKey(ctx context.Context) error {
-	usual := usualKey(a.home)
-	question := "Public key that jobs sign in with, a file such as id_ed25519.pub:"
-	if usual != "" {
-		question = "Public key that jobs sign in with [" + usual + "]:"
-	}
-	for a.key == "" {
-		path, err := a.ask(ctx, "%s", question)
-		if err != nil {
-			return err
-		}
-		if path = strings.Trim(path, `"`); path == "" {
-			path = usual
-		}
-		if path == "" {
-			continue
-		}
-		if rest, ok := strings.CutPrefix(filepath.ToSlash(path), "~/"); ok {
-			path = filepath.Join(a.home, rest)
-		}
-		if path, err = filepath.Abs(path); err != nil {
-			return err
-		}
-		if _, err := publicKey(path); err != nil {
-			a.tell("%v", err)
-			if path == usual {
-				usual, question = "", "Another one:"
-			}
-			continue
-		}
-		a.key = path
-	}
-	return nil
-}
-
-func (a *adding) askReserve(ctx context.Context, p *conf.Plan) error {
-	for {
-		text, err := a.ask(ctx, "Kept free for you: %d threads, %d GiB of RAM, %d GiB of each drive. Enter keeps it:", p.CPU, p.RAM, p.Disk)
-		if err != nil || text == "" {
-			return err
-		}
-		var n []int
-		for _, word := range strings.FieldsFunc(text, func(r rune) bool { return r == ' ' || r == ',' }) {
-			if one, err := strconv.ParseUint(word, 10, 16); err == nil {
-				n = append(n, int(one))
-			} else {
-				n = nil
-				break
-			}
-		}
-		if len(n) == 3 {
-			p.CPU, p.RAM, p.Disk = n[0], n[1], n[2]
-			return nil
-		}
-		a.tell("Write three numbers in this order, such as: %d %d %d", p.CPU, p.RAM, p.Disk)
-	}
 }
 
 // known goes on with a machine that is configured.
@@ -491,8 +388,7 @@ func (a *adding) known(ctx context.Context) error {
 	} else if a.labelled = slices.Contains(r.Labels, "docker"); a.labelled {
 		a.containers = true
 	} else if r.Machine == a.name { // only its own runner gets the label
-		var err error
-		if a.containers, err = a.yes(ctx, "Container jobs too?"); err != nil {
+		if err := a.askWhich(ctx); err != nil {
 			return err
 		}
 	}
@@ -528,7 +424,8 @@ func goes(ssh string) bool { return ssh != "" && ssh != "local" }
 
 // watched is a machine that is only measured, and may take jobs from now on.
 func (a *adding) watched(ctx context.Context) (err error) {
-	if a.jobs, err = a.yes(ctx, "%s is only measured. Takes jobs from other computers?", a.name); err != nil {
+	a.tell("%s is only measured.", a.name)
+	if err := a.askUse(ctx); err != nil {
 		return err
 	}
 	if !a.jobs {
@@ -547,9 +444,12 @@ func (a *adding) watched(ctx context.Context) (err error) {
 	if err := a.askJobs(ctx, &p, len(a.k.Tree) == 1); err != nil {
 		return err
 	}
-	a.blank()
+	a.summary(&p, true)
 	a.tell("%s gets a runner, in ~/.config/dmc/machines.d on the controller.", a.name)
 	if ok, err := a.agreed(ctx, "Write it?"); err != nil || !ok {
+		return err
+	}
+	if err := a.makeKey(ctx); err != nil {
 		return err
 	}
 	// It has an agent that works, and could get a job at once: the other half closes it before that.
@@ -579,7 +479,10 @@ func (a *adding) stuck(err error) error {
 // invite prints the line for the new machine and waits until that has joined.
 func (a *adding) invite(ctx context.Context) error {
 	if a.jobs {
-		if err := a.askKey(ctx); err != nil {
+		if err := a.askKey(ctx, keyForLine); err != nil {
+			return err
+		}
+		if err := a.makeKey(ctx); err != nil {
 			return err
 		}
 	}
@@ -824,7 +727,7 @@ func (a *adding) aboutDocker(why string) {
 
 // part returns what belongs into the configuration of ssh for a runner. Which key it is was only asked when there was a line to make.
 func (a *adding) part(ctx context.Context, r site.Runner) (string, error) {
-	if err := a.askKey(ctx); err != nil {
+	if err := a.askKey(ctx, keyOfLine); err != nil {
 		return "", err
 	}
 	user := ""
@@ -883,7 +786,7 @@ func (a *adding) test(ctx context.Context) (ways []string, err error) {
 		}
 		a.step("fail", "ssh "+a.alias, "%s", what)
 		if !entered {
-			if err := a.show(ctx, runner, "%s has an entry for %s already. The usual one is:", a.configFile(), a.alias); err != nil && ctx.Err() == nil {
+			if _, err := a.show(ctx, runner, "%s has an entry for %s already. The usual one is:", a.configFile(), a.alias); err != nil && ctx.Err() == nil {
 				a.tell("%v", err)
 			}
 		}
@@ -944,11 +847,11 @@ func (a *adding) advice(why error) string {
 // configFile is the one of ssh on this computer.
 func (a *adding) configFile() string { return filepath.Join(a.home, ".ssh", "config") }
 
-// show prints the part for the configuration of ssh under a sentence.
-func (a *adding) show(ctx context.Context, r site.Runner, format string, args ...any) error {
-	part, err := a.part(ctx, r)
+// show prints the part for the configuration of ssh under a sentence, and returns it.
+func (a *adding) show(ctx context.Context, r site.Runner, format string, args ...any) (part string, err error) {
+	part, err = a.part(ctx, r)
 	if err != nil {
-		return err
+		return "", err
 	}
 	a.tell(format, args...)
 	var b strings.Builder
@@ -956,9 +859,9 @@ func (a *adding) show(ctx context.Context, r site.Runner, format string, args ..
 		b.WriteString("  " + line)
 	}
 	if _, err := fmt.Fprintln(a.out, b.String()); err != nil {
-		return &failure{codeWrite, err}
+		return "", &failure{codeWrite, err}
 	}
-	return nil
+	return part, nil
 }
 
 // leads looks whether the alias of a runner goes to the machine through its agent, and says what belongs into the configuration of ssh when it does
@@ -976,22 +879,43 @@ func (a *adding) leads(ctx context.Context, r site.Runner) (entered bool, err er
 		return says, leads(r.SSH, a.name, a.self, says), nil
 	}
 	says, right, err := ssh()
+	if err == nil && right && a.key != "" && !a.uses(says) { // the entry is older than the line. Whether it does all the same, the sign-in tells
+		key := filepath.ToSlash(a.atHome(private(a.key)))
+		if quoted, err := quote("the path of the key", key); err == nil {
+			key = quoted
+		}
+		a.tell("ssh %s is not set to use the key that is in the line. In %s, set IdentityFile %s for %s.", r.SSH, config, key, r.SSH)
+		if _, err := a.ask(ctx, "Then press Enter:"); err != nil {
+			return false, err
+		}
+		says, right, err = ssh() // it can lead to another computer now
+	}
 	if err != nil || right {
 		return false, err
 	}
 	// Behind an entry of another sort there can be another computer than the one that has joined, and the test would say nothing about that one.
-	text := fmt.Sprintf("Add this to %s:", config)
-	if hasEntry(r.SSH, says) {
+	text, other := fmt.Sprintf("Add this to %s:", config), hasEntry(r.SSH, says)
+	if other {
 		text = fmt.Sprintf("ssh %s does not go through dmc connect %s now, so it can lead to another computer than the one that has joined. In %s, put this in the place of what is there for %s:", r.SSH, a.name, config, r.SSH)
 	}
 	if r.SSH != a.alias {
 		text = fmt.Sprintf("Jobs for the runner %s go through ssh %s, as ~/.config/dmc/%s says. Write ssh = %q there and type dmc agent add %s again, or let %s lead to %s too. %s", r.Name, r.SSH, r.File, a.alias, a.name, r.SSH, a.name, text)
 	}
-	if err := a.show(ctx, r, "%s", text); err != nil {
+	part, err := a.show(ctx, r, "%s", text)
+	if err != nil {
 		return true, err
 	}
-	if _, err := a.ask(ctx, "Then press Enter:"); err != nil {
-		return true, err
+	byHand := true
+	if !other && r.SSH == a.alias && r.SSH == a.name {
+		var added bool
+		if added, byHand, err = a.offer(ctx, part, ssh); err != nil || added {
+			return true, err
+		}
+	}
+	if byHand {
+		if _, err := a.ask(ctx, "Then press Enter:"); err != nil {
+			return true, err
+		}
 	}
 	if _, right, err = ssh(); err != nil {
 		return true, err

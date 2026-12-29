@@ -122,7 +122,7 @@ func TestALineThatNobodyHasUsed(t *testing.T) {
 	stopped(y, "y\n\n")
 	y.join("win-2")
 	y.tested("win-2")
-	_, errs, _ = y.add("win-2", "n", "", "")
+	_, errs, _ = y.add("win-2", "n", "", "2")
 	unseen(t, errs, question)
 	see(t, errs, "win-2 stays closed.")
 	y.shut("win-2")
@@ -142,7 +142,7 @@ func TestALineThatNobodyHasUsed(t *testing.T) {
 	y = newYard(t)
 	y.add("win-2", windowsJobs...)
 	y.onCode, y.left = nil, 0
-	_, errs, code = y.add("win-2", "y", "", "")
+	_, errs, code = y.add("win-2", "y", "", "2")
 	see(t, errs, "win-2 has not joined, and the line is no longer good. Type dmc agent add win-2 for a new one.", "Nobody has used the line, so nothing is different from before it. win-2 is open for jobs.")
 	if code != codeAway || !y.isOpen("win-2") || len(y.marks()) > 0 {
 		t.Errorf("exit code %d, marks %q", code, y.marks())
@@ -215,7 +215,7 @@ func TestSSHLeadsToAnotherComputer(t *testing.T) {
 		y := newYard(t)
 		y.other, y.stays = other, true
 		out, errs, code := y.add("win-2", windowsJobs...)
-		see(t, errs, "press Enter:", "ssh win-2 still does not go through dmc connect win-2, so win-2 is not tested. win-2 stays closed. Change ", " as it is shown above, then type dmc agent add win-2 again.")
+		see(t, errs, map[bool]string{true: "I have added it myself", false: "press Enter:"}[other == ""], "ssh win-2 still does not go through dmc connect win-2, so win-2 is not tested. win-2 stays closed. Change ", " as it is shown above, then type dmc agent add win-2 again.")
 		see(t, out, "ProxyCommand ")
 		if unseen(t, errs, "is open", "fingerprint"); code != codeAway || y.happened() != "restart, code" {
 			t.Errorf("exit code %d, %s", code, y.happened())
@@ -342,7 +342,7 @@ func TestTheSameNameTwice(t *testing.T) {
 	t.Run("it was only measured, and has got its runner", func(t *testing.T) {
 		y := newYard(t)
 		y.measured("win-2")
-		_, errs, code := y.addWith(context.Background(), "win-2", &answers{lines: []string{"y", "", "shop", "n", "y", "", ""}, before: map[int]func(){4: func() {
+		_, errs, code := y.addWith(context.Background(), "win-2", &answers{lines: []string{"1", "", "shop", "1", "y", "", ""}, before: map[int]func(){4: func() {
 			does(y, site.Ask{Want: site.Put, Plan: plan(true)})
 		}}})
 		see(t, errs, "win-2 has the runner win-2 already: somebody has changed that meanwhile")
@@ -355,7 +355,7 @@ func TestTheSameNameTwice(t *testing.T) {
 		y := newYard(t)
 		y.measured("win-2")
 		y.write("machines.d/.win-2.add", "{}\n")
-		_, errs, code := y.addWith(context.Background(), "win-2", &answers{lines: []string{"n", "n"}, before: map[int]func(){0: func() {
+		_, errs, code := y.addWith(context.Background(), "win-2", &answers{lines: []string{"2", "n"}, before: map[int]func(){0: func() {
 			does(y, site.Ask{Want: site.Put, Plan: plan(true)})
 		}}})
 		see(t, errs, "win-2 is not tested, so it stays closed")
@@ -383,7 +383,7 @@ func TestALineIsOnlyForAMachineThatIsClosed(t *testing.T) {
 		if errs, code := y.removeWith(context.Background(), "linux-2", "y\n"); code != codeAway || y.joined["linux-2"] != nil {
 			t.Fatalf("exit code %d\n%s", code, errs)
 		}
-		_, errs, code := y.add("linux-2", "", "")
+		_, errs, code := y.add("linux-2", "", "2")
 		see(t, errs, "It works once", "Joined", "linux-2 stays closed.")
 		if code != codeAway || y.happened() != "code, sign in, start" {
 			t.Errorf("exit code %d, %s", code, y.happened())
@@ -399,7 +399,7 @@ func TestALineIsOnlyForAMachineThatIsClosed(t *testing.T) {
 			return ""
 		}
 		y.joined["linux-2"].Reports, y.joined["linux-2"].Stands = 0, false
-		y.add("linux-2", "", "")
+		y.add("linux-2", "", "2")
 		y.shut("linux-2")
 	})
 	t.Run("the owner has paused it", func(t *testing.T) {
@@ -407,7 +407,7 @@ func TestALineIsOnlyForAMachineThatIsClosed(t *testing.T) {
 		delete(y.joined, "linux-2")
 		y.paused["linux-2"] = time.Time{}
 		y.start = func() (string, error) { return "/home", nil }
-		_, errs, code := y.add("linux-2", "", "")
+		_, errs, code := y.add("linux-2", "", "2")
 		see(t, errs, "linux-2 works, but it stays paused: you have done that yourself")
 		if code != codeOK || y.happened() != "code, sign in, start" || !y.isPaused("linux-2") || len(y.marks()) > 0 {
 			t.Errorf("exit code %d, %s, marks %q", code, y.happened(), y.marks())
@@ -416,7 +416,7 @@ func TestALineIsOnlyForAMachineThatIsClosed(t *testing.T) {
 	t.Run("the controller is older than the marks", func(t *testing.T) {
 		y := start(t)
 		y.older = true
-		_, errs, code := y.add("linux-2", "y", "", "")
+		_, errs, code := y.add("linux-2", "y", "", "2")
 		see(t, errs, "the controller did not close linux-2 within", "it does not say that the machine is untested")
 		if code != codeAway || y.codes > 0 || len(y.marks()) > 0 || !y.isOpen("linux-2") {
 			t.Errorf("exit code %d, %d codes, marks %q", code, y.codes, y.marks())
@@ -485,7 +485,7 @@ func TestAnAliasThatDoesNotFit(t *testing.T) {
 	y.measured("win-2")
 	y.write("machines.d/jobs.toml", "[runner.big]\nnode = \"win-2\"\nlabels = [\"windows\"]\nssh = \"win-2 *\"\n")
 	y.Restart(context.Background())
-	out, errs, code := y.add("win-2", "n", "", "")
+	out, errs, code := y.add("win-2", "n", "", "2")
 	see(t, errs, `"win-2 *", the value of ssh of [runner.big] in ~/.config/dmc/machines.d/jobs.toml, does not fit into a configuration of ssh: only letters, digits, dot, - and _ do. Change it there, then type dmc agent add win-2 again`)
 	if code == codeOK || out != "" {
 		t.Errorf("exit code %d\n%s", code, out)
@@ -548,7 +548,7 @@ func TestTheOtherHalfIsNewer(t *testing.T) {
 	}
 	out, errs, code := y.add("win-2", windowsJobs...)
 	see(t, errs, "the dmc on the controller is newer than this one. Update dmc here")
-	unseen(t, errs, "Kind of computer")
+	unseen(t, errs, "What system")
 	if code != codeAway || out != "" {
 		t.Errorf("exit code %d, %s", code, out)
 	}

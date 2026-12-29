@@ -28,7 +28,7 @@ func sshPath() (string, error) {
 	return path, nil
 }
 
-// apart starts a program with a console of its own that has no window: Windows sends a Ctrl-C to every program of a console.
-func apart() *syscall.SysProcAttr {
+// Apart starts a program with a console of its own that has no window: Windows sends a Ctrl-C to every program of a console.
+func Apart() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
 }

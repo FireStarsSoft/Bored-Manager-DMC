@@ -218,17 +218,16 @@ type person struct {
 }
 
 func (p *person) Read(b []byte) (int, error) {
-	text := p.saw.String()
-	text = text[strings.LastIndex(text, "\n")+1:]
+	text := p.saw.String() // the answers are not on this screen
 	at, says := -1, ""
 	for _, c := range []struct {
 		asked string
 		says  string
 	}{
-		{"Kind of computer", "windows"}, {"Takes jobs from other computers?", "y"}, {"Public key", ""}, {"Projects that may", "shop"}, {"Linux jobs too", "n"}, {"Kept free", ""},
-		{"Create it?", "y"}, {"Write it?", "y"}, {"Make a new line", map[bool]string{true: "y", false: "n"}[p.g.line]}, {"Open it again as it was?", "n"}, {"press Enter", ""}, {"Do the rest now", "y"},
+		{"What system", "windows"}, {"What is win-2 for?", "1"}, {"Which SSH key", ""}, {"Which key did", ""}, {"Projects that may", "shop"}, {"Which projects may", "shop"}, {"Which jobs?", "1"}, {"What stays free", ""},
+		{"Create it?", "y"}, {"Write it?", "y"}, {"Make a new line", map[bool]string{true: "y", false: "n"}[p.g.line]}, {"Open it again as it was?", "n"}, {"press Enter", ""}, {"Do the rest now", "y"}, {"I have added it myself", "2"},
 	} {
-		if i := strings.LastIndex(text, c.asked); i > at { // the ones before it stand in the same line: the answers are not on this screen
+		if i := strings.LastIndex(text, c.asked); i > at { // the one that was asked last
 			at, says = i, c.says
 		}
 	}
@@ -236,7 +235,8 @@ func (p *person) Read(b []byte) (int, error) {
 		p.g.Errorf("nobody knows an answer to %q", text)
 		return 0, io.EOF
 	}
-	p.g.before("the answer to " + text[at:])
+	question, _, _ := strings.Cut(text[at:], "\n")
+	p.g.before("the answer to " + question)
 	return copy(b, says+"\n"), nil
 }
 

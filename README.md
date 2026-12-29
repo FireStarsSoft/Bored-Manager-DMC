@@ -310,9 +310,11 @@ and listens on one port. Each computer there runs `dmc-agent`, which has a key o
 be called.
 
 `dmc agent add <name>`, typed on your computer, writes the file of the new machine, prints one line to paste there, and,
-if the machine is to take jobs, opens it when a test has passed. `dmc agent remove <name>` forgets its key, cuts its
-connections, and takes it out of the configuration when no job has a seat there; `dmc-agent uninstall` on that machine
-removes the agent. The files that the door needs are in [packaging](packaging/README.md).
+if the machine is to take jobs, opens it when a test has passed. If you choose so in its menus, it also makes a key only
+for dmc, `~/.ssh/dmc_ed25519`, and adds the entry for the machine to `~/.ssh/config` on your computer; the file from before
+is kept beside it. `dmc agent remove <name>` forgets its key, cuts its connections, and takes it out of the configuration
+when no job has a seat there; `dmc-agent uninstall` on that machine removes the agent. The files that the door needs are in
+[packaging](packaging/README.md).
 
 A machine that takes jobs needs an SSH server. On Windows `dmc-agent install` sets up one that only that computer itself
 can reach. On Linux it uses the one of the system; where there is none, it asks before it installs one, and that one
