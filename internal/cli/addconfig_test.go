@@ -231,6 +231,20 @@ func TestTheEntryWouldNotWork(t *testing.T) {
 		before = strings.Replace(before, "INCLUDED\n", y.included("User bob\n"), 1)
 		y.write("home/.ssh/config", before)
 		y.realSSH(nil)
+		if before == "ProxyJump none\n" { // it stands in the way of one ssh (9.5 of Windows), and not of another (9.2 of Debian)
+			y.write("home/.ssh/config", before+y.part("win-2"))
+			said, err := sshTried(context.Background(), y.config(), "win-2")
+			if err != nil {
+				t.Fatal(err)
+			}
+			y.write("home/.ssh/config", before)
+			if strings.Contains(said, "\nproxycommand ") {
+				if _, errs, code := y.add("win-2", adds...); code != codeOK || !strings.Contains(errs, "Added to ") {
+					t.Errorf("below %q, which changes nothing for this ssh: exit code %d\n%s", before, code, errs)
+				}
+				continue
+			}
+		}
 		_, errs, code := y.add("win-2", adds...)
 		if says == "" { // that is an entry for every computer
 			see(t, errs, "ssh win-2 does not go through dmc connect win-2 now", "Then press Enter:")
