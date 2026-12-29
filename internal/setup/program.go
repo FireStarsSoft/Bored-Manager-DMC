@@ -2,6 +2,7 @@ package setup
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -9,10 +10,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/FireStarsSoft/DevMachinesController/internal/far"
 	"github.com/FireStarsSoft/DevMachinesController/internal/host"
+	"github.com/FireStarsSoft/DevMachinesController/internal/view"
 )
 
 // agentName is that of the service or the task of the agent.
@@ -32,6 +36,10 @@ type defined struct {
 
 // errStopped is a Ctrl-C.
 var errStopped = errors.New("it was stopped")
+
+// ErrGone is the cause of a context that has ended because the window or the session of this program did, and not by a Ctrl-C. What was changed
+// here is taken back all the same. Only an update in a unit of its own goes on: nobody wanted that to stop.
+var ErrGone = errors.New("the window or the session has ended")
 
 // errCutOff: see cutOff.
 var errCutOff = errors.New("this session comes through dmc-agent")
@@ -106,8 +114,7 @@ func (s *setup) put(ctx context.Context) (how string, undo func() (left []string
 		return "", nil, err
 	}
 	same := alike(s.Self, target)
-	st, works := s.status()
-	up := works && (st == nil && s.own.HasJoined() || st != nil && st.State == host.Up)
+	_, works := s.status()
 	off, err := s.off(ctx, was)
 	if err != nil {
 		return "", nil, err
@@ -122,10 +129,11 @@ func (s *setup) put(ctx context.Context) (how string, undo func() (left []string
 		}
 		return inPlace, s.turned(ctx, off, steps{again}.take), nil
 	}
-	if s.agentWorks() && s.throughServer() {
+	runs := s.agentWorks() // also without a status: a session can go through it all the same
+	if runs && s.throughServer() {
 		return "", nil, errCutOff
 	}
-	if works && s.own.SSHPort != nil {
+	if runs && s.own.SSHPort != nil {
 		n := carried(*s.own.SSHPort)
 		if n > 0 { // one can be the look of this run at the server, which closes just now
 			time.Sleep(lookAgain)
@@ -157,14 +165,15 @@ func (s *setup) put(ctx context.Context) (how string, undo func() (left []string
 			return "", nil, err
 		}
 	}
-	if up && inOwnUnit {
+	s.wasUp = s.trial(staged, false).up
+	if runs && inOwnUnit { // whatever its connection is: a session goes through it without the controller too
 		err := s.swapApart(ctx, staged)
 		if err == nil && !alike(s.Self, target) { // it was done by another program, so its word is not enough
 			err = fmt.Errorf("the update has ended, and %s is still another program. That one goes on", target)
 		}
 		return how, nil, err
 	}
-	undo, err = s.swap(ctx, staged, up, off)
+	undo, err = s.swap(ctx, staged, off)
 	if err == nil && len(off) > 0 {
 		undo = s.turned(ctx, off, undo)
 	}
@@ -184,10 +193,43 @@ func (s *setup) turned(ctx context.Context, off []string, undo func() (left []st
 	}
 }
 
-// swap puts staged in the place of the program, writes the definition of its service, and starts it; without staged only the last two. up says
-// that the agent before was connected: then this one has to be let in by the door too, else that one comes back. off are the tasks that are
-// turned on with it. undo does what an error does here by itself: it brings back all that was before.
-func (s *setup) swap(ctx context.Context, staged string, up bool, off []string) (undo func() (left []string), err error) {
+// trial is what the agent that is started has to show before it may stay, beside that it runs.
+type trial struct {
+	up   bool   // the one before was connected, so this one has to be let in by the door too
+	door bool   // the one before was not. This one has to be let in, unless something keeps every version out: see tried
+	why  string // why the one before was not connected, as far as it has said that
+}
+
+// trial looks at the agent before it ends. staged is empty when the program stays the same: then only a connection that is lost can be a reason
+// to go back. moves: a new code follows, and with it another connection, maybe to another door.
+func (s *setup) trial(staged string, moves bool) trial {
+	st, works := s.status()
+	switch {
+	case !s.own.HasJoined():
+		return trial{}
+	case works && (st == nil || st.State == host.Up):
+		return trial{up: true}
+	case staged == "" || moves:
+		return trial{}
+	case st == nil || st.Why == host.First: // it was about to be connected, so nothing kept it out
+		return trial{door: true}
+	}
+	return trial{door: true, why: st.Why}
+}
+
+// awaits says what is waited for, and for how long; empty: nobody has to wait for the door. staged is as in swap.
+func (s *setup) awaits(t trial, staged string) string {
+	if !t.up && !t.door {
+		return ""
+	}
+	return fmt.Sprintf("Waiting until the door lets %s in, for %s at most. When it does not, the one before comes back.",
+		map[bool]string{true: "the repaired agent", false: "the new version"}[staged == ""], view.Ago(s.Waits.Door))
+}
+
+// swap puts staged in the place of the program, writes the definition of its service, and starts it; without staged only the last two. When it
+// does not show what it has to, see trial, the one before comes back. off are the tasks that are turned on with it. undo does what an error does
+// here by itself: it brings back all that was before.
+func (s *setup) swap(ctx context.Context, staged string, off []string) (undo func() (left []string), err error) {
 	still := context.WithoutCancel(ctx) // what is undone after a Ctrl-C has to work
 	target := s.target()
 	was, err := s.before(ctx)
@@ -217,6 +259,8 @@ func (s *setup) swap(ctx context.Context, staged string, up bool, off []string) 
 			}
 		}
 	}()
+	s.gone = func() bool { return errors.Is(context.Cause(ctx), ErrGone) }
+	t := s.trial(staged, s.Join != nil && !s.again())
 	s.stop(still, agentName)
 	icon := s.endIcon()
 	if was.there {
@@ -281,15 +325,11 @@ func (s *setup) swap(ctx context.Context, staged string, up bool, off []string) 
 	if err := s.start(ctx, agentName); err != nil {
 		return nil, err
 	}
-	most := s.Waits.Start
-	if up {
-		most = s.Waits.Door
+	if text := s.awaits(t, staged); text != "" && !s.apart {
+		s.say("%s Keep this window open.", text)
 	}
-	if why := s.wait(ctx, up, most); why != "" {
-		if up {
-			return nil, fmt.Errorf("the door has not let the new version in within %s: %s", most, why)
-		}
-		return nil, errors.New(why)
+	if err := s.shows(ctx, t); err != nil {
+		return nil, err
 	}
 	if icon != nil {
 		if err := icon(); err != nil {
@@ -297,6 +337,65 @@ func (s *setup) swap(ctx context.Context, staged string, up bool, off []string) 
 		}
 	}
 	return back.take, nil
+}
+
+// shows waits until the agent that was started has shown what it has to.
+func (s *setup) shows(ctx context.Context, t trial) error {
+	why, unsure := "", ""
+	if t.up {
+		why = s.wait(ctx, true, s.Waits.Door)
+	} else if why = s.wait(ctx, false, s.Waits.Start); why != "" {
+		return errors.New(why)
+	} else if t.door {
+		why, unsure = s.tried(ctx, t.why)
+	}
+	if why != "" {
+		return fmt.Errorf("the door has not let the new version in within %s: %s", s.Waits.Door, why)
+	}
+	if unsure != "" {
+		s.say("The new version runs. Nobody can tell yet whether it gets a connection: %s. The one before had none either, so the new one stays.", strings.TrimRight(unsure, "."))
+	}
+	return nil
+}
+
+// ofNoVersion are the beginnings of what an agent says when something keeps it out that has nothing to do with its version. To hear them it has
+// come to the door, and was understood there: the controller behind it does not run, or the key of this computer was removed.
+var ofNoVersion = []string{"the door says: the controller does not answer", "the door does not know the key of this computer"}
+
+const (
+	reachMost  = 3 * time.Second  // for a port to answer
+	reachAgain = 10 * time.Second // between two looks at it: the door has only so many places
+)
+
+// tried waits until the door lets the new version in, when the one before was not connected, for the reason before. why is why the new one has to
+// go. unsure is why nobody can tell, and then it stays: the door cannot be reached, or it has said no to both.
+func (s *setup) tried(ctx context.Context, before string) (why, unsure string) {
+	began, looked := time.Now(), time.Time{}
+	for {
+		if why = s.wait(ctx, true, 0); why == "" || ctx.Err() != nil {
+			return why, ""
+		}
+		over := time.Since(began) > s.Waits.Door
+		if st, _ := s.status(); st != nil && (over || st.Why != "") { // one that has just begun says nothing
+			if slices.ContainsFunc(ofNoVersion, func(text string) bool { return strings.HasPrefix(st.Why, text) }) ||
+				st.Why == before && before != "" && (over || time.Since(began) > s.Waits.Start) {
+				return "", st.Why
+			}
+			if over || time.Since(looked) > reachAgain {
+				looked = time.Now()
+				if _, err := far.Reach(ctx, st.Address, reachMost); err != nil && ctx.Err() == nil {
+					return "", cmp.Or(st.Why, err.Error())
+				}
+			}
+		}
+		if over {
+			return why, ""
+		}
+		select {
+		case <-time.After(lookAgain):
+		case <-ctx.Done():
+		}
+	}
 }
 
 // wordsName is the file in which an update in a unit of its own leaves its last words for the program that has asked for it.
@@ -308,6 +407,11 @@ const swapped = "done"
 // Swap is what the new program does in a unit of its own: it takes the place of the one at work, and gives it back when the door does not let
 // the new one in. The session that has asked for the update may be gone by then.
 func Swap(ctx context.Context, o Options) int {
+	if o.turn = new(turn); !o.take(unitMost) { // the file with its words would be in the way of the other one
+		o.Say(takenNow)
+		return Failed
+	}
+	defer o.turn.give()
 	var words []string // what else goes only to the journal. The first line says whether it is done
 	done := ""
 	say := o.Say
@@ -319,20 +423,22 @@ func Swap(ctx context.Context, o Options) int {
 	if s == nil {
 		return code
 	}
+	s.apart = true
 	staged := stagedName(s.target())
 	if !sameFile(staged, s.Self) { // the paths can differ: the system says its own without the links on the way
 		staged = ""
 	}
-	if _, err := s.swap(ctx, staged, true, nil); err != nil {
+	if _, err := s.swap(ctx, staged, nil); err != nil {
 		s.say("%v", err)
 		return Failed
 	}
 	done = swapped
-	say(fmt.Sprintf("dmc-agent %s is in place and connected", host.Version))
+	say(fmt.Sprintf("dmc-agent %s is in place%s", host.Version, map[bool]string{true: " and connected"}[s.wait(ctx, true, 0) == ""]))
 	return OK
 }
 
-// Wake starts the agent when it is installed and does not run, and waits until it does. When it is not installed, nothing happens.
+// Wake starts the agent when it is installed and does not run, and waits until it does. When it is not installed, nothing happens, nor while an
+// install, an update or an uninstall is at work: that one starts what has to run.
 func Wake(ctx context.Context, o Options) {
 	s := &setup{Options: o}
 	if _, err := os.Lstat(s.target()); err != nil {
@@ -341,6 +447,12 @@ func Wake(ctx context.Context, o Options) {
 	if _, works := s.status(); works {
 		return
 	}
+	quiet := o
+	quiet.turn, quiet.Say = new(turn), func(string) {}
+	if !quiet.take(0) {
+		return
+	}
+	defer quiet.turn.give()
 	if d, err := s.defined(ctx, agentName); err == nil && d.there && d.other == "" && s.start(ctx, agentName) == nil {
 		s.wait(ctx, false, o.Waits.Start)
 	}

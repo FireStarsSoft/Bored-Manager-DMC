@@ -58,6 +58,7 @@ SSH server
   Found     no sshd in PATH or /usr/sbin, no ssh.service
   Installs  openssh-server, with: sudo apt-get install openssh-server
   Changes   a system service, and port 22 is open in every network of this computer
+            Who knows the password of an account here can sign in with it too, unless this system forbids that.
   Without   linux-2 is measured but takes no job
 Install the SSH server? [y/N] yes
 
@@ -329,7 +330,8 @@ func TestAnUpdateFromAfarHasItsOwnUnit(t *testing.T) {
 	o.Terminal = false
 	b.ends(Unasked, o)
 	b.has("Updated: " + b.target())
-	want := "systemd-run --user --quiet --unit=dmc-agent-update " + b.target() + ".new swap"
+	want := "systemd-run --user --quiet --unit=dmc-agent-update --property=ExecStopPost=" +
+		`-/bin/sh -c '[ "$EXIT_CODE" = exited ] && [ "$EXIT_STATUS" -le 1 ] || systemctl --user start dmc-agent.service' ` + b.target() + ".new swap"
 	if !slices.Contains(b.runs, want) {
 		t.Errorf("it has run %q", b.runs)
 	}
@@ -386,5 +388,118 @@ func TestUninstallNamesWhatStays(t *testing.T) {
 	}
 	if len(b.shows) > 0 {
 		t.Errorf("it has run %q", b.shows)
+	}
+}
+
+// Who adds a key learns who else can sign in, before and after it. Nothing is taken away here: the file is that of the account.
+func TestTheOtherKeysAreNamed(t *testing.T) {
+	b, d := newBench(t), newDoor(t)
+	linux.linger = true
+	port, _ := sshServer(t)
+	b.sshPort(port)
+	path := filepath.Join(b.home, ".ssh", "authorized_keys")
+	one, two := publicKey(t, 2), publicKey(t, 3)
+	file := one.kind + " " + one.text + " anna@\x1b[31mwin-1\n" + two.kind + " " + two.text + "\n"
+	must(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	must(t, os.WriteFile(path, []byte(file), 0o600))
+	o := b.options()
+	o.Join, o.Key = d.code("linux-2"), publicKey(t, 1)
+	b.answers = []string{"y"}
+	b.ends(OK, o)
+	list := "  " + one.Fingerprint() + " \"anna@win-1\"\n@  " + two.Fingerprint() + " without a comment\n"
+	b.hasNamed("  Changes   who has that key can sign in here as anna\n            2 other keys may sign in here already:\n            "+
+		strings.ReplaceAll(list, "@  ", "              ")+"  Without   ",
+		"\n2 other keys in /home/user/.ssh/authorized_keys may sign in here too:\n"+strings.ReplaceAll(list, "@  ", "  ")+"To take one away, delete its line there.\n")
+	if c, _ := os.ReadFile(path); string(c) != file+o.Key.line() {
+		t.Errorf("the file is %q", c)
+	}
+	b.forget()
+	b.ends(OK, o)
+	b.hasNot("[y/N]")
+	b.has("2 other keys in ")
+}
+
+// The name in the environment can be another one than that of the account, and what is asked and typed has to be about the account.
+func TestLingeringIsForThisAccount(t *testing.T) {
+	for name, says := range map[string]string{
+		"anna.real": "exit status 1. An administrator can type: sudo loginctl enable-linger anna.real",
+		"":          "exit status 1. An administrator can turn on lingering for this account. The system does not tell its name, so there is no command here",
+	} {
+		b := newBench(t)
+		linux.name, linux.groups = name, name
+		b.shown = func(string) error { return errors.New("exit status 1") }
+		b.reply = func(line string) (string, error, bool) {
+			return "", errors.New("exit status 1"), strings.HasPrefix(line, "loginctl show-user ") // it knows only who is signed in
+		}
+		s, _ := begin(b.options())
+		if err := s.linger(t.Context()).do(t.Context()); err == nil || err.Error() != says {
+			t.Errorf("it says %v", err)
+		}
+		if name == "" {
+			continue
+		}
+		b.put("/var/lib/systemd/linger/"+name, "", 0o644)
+		b.tool("docker")
+		if left := s.leaves(t.Context()); !strings.HasPrefix(left[0], "lingering of ") {
+			t.Errorf("lingering is on, and it says %q", left)
+		}
+		b.mu.Lock()
+		asks := strings.Join(b.runs, "\n")
+		b.mu.Unlock()
+		if !strings.Contains(asks, "loginctl show-user anna.real --property=Linger") || !strings.Contains(asks, "id -nG anna.real") {
+			t.Errorf("it asks\n%s", asks)
+		}
+	}
+}
+
+func TestThePasswordsAreNamedBefore(t *testing.T) {
+	b := newBench(t)
+	o := b.options()
+	o.Key = publicKey(t, 1)
+	b.ends(OK, o)
+	b.has("  Changes   a system service, and port 22 is open in every network of this computer\n" +
+		"            Who knows the password of an account here can sign in with it too, unless this system forbids that.\n")
+}
+
+func TestThePathInAHintIsQuoted(t *testing.T) {
+	b := newBench(t)
+	b.home = filepath.Join(b.dir, "anna's home")
+	o := b.options()
+	o.Key = publicKey(t, 1)
+	path := filepath.Join(b.home, ".ssh", "authorized_keys")
+	must(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	must(t, os.WriteFile(path, []byte(o.Key.line()), 0o600))
+	must(t, os.Chmod(path, 0o666))
+	s, _ := begin(o)
+	if p, want := s.keyForJobs(), "Type: chmod go-w '"+strings.ReplaceAll(path, "'", `'\''`)+"'"; !strings.HasSuffix(p.Text, want) {
+		t.Errorf("it says %q, and not %q", p.Text, want)
+	}
+}
+
+// The name of an account can come from the environment, and a right must not go to somebody else.
+func TestTheRightsAreForThisAccount(t *testing.T) {
+	for name, real := range map[string]string{"another name": "anna.real", "nobody can tell": ""} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			b.tool("docker")
+			linux.docker, linux.dockErr = "permission denied while trying to connect", errors.New("exit status 1")
+			linux.name = real
+			b.put("/dev/kvm", "", 0)
+			o := b.options()
+			o.Docker, o.Key = true, publicKey(t, 1)
+			s, _ := begin(o)
+			for _, p := range s.parts(t.Context()) {
+				if p.Name != "Docker right" && p.Name != "KVM" {
+					continue
+				}
+				text := p.Text
+				if p.ask != nil {
+					text += p.ask.what
+				}
+				if real == "" && (p.ask != nil || strings.Contains(text, "usermod")) || real != "" && !strings.Contains(text, " anna.real") {
+					t.Errorf("%s: %s, asked: %v", p.Name, text, p.ask != nil)
+				}
+			}
+		})
 	}
 }

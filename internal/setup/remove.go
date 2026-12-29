@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,10 +15,16 @@ import (
 	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
 	"github.com/FireStarsSoft/DevMachinesController/internal/hold"
 	"github.com/FireStarsSoft/DevMachinesController/internal/host"
+	"github.com/FireStarsSoft/DevMachinesController/internal/view"
 )
 
 // Uninstall is dmc-agent uninstall. It takes away what is only for dmc-agent, and names the rest: that may be in use by others by now.
 func Uninstall(ctx context.Context, o Options) int {
+	if o.turn = new(turn); !o.take(0) {
+		o.Say(takenNow)
+		return Failed
+	}
+	defer o.turn.give()
 	s, code := beginWith(o, func(path string) (*conf.OwnAgent, error) {
 		own, err := conf.WatchOwnAgent(path)
 		if err != nil { // a slip in the file must not keep the agent here
@@ -68,16 +75,21 @@ func Uninstall(ctx context.Context, o Options) int {
 	}
 	paused := s.paused()
 	folders, lost := s.folders() // before what says it goes
+	var behind []string
 	for _, path := range files {
-		if err := s.clear(path); err != nil {
+		more, err := s.clear(path)
+		if err != nil {
 			stays = append(stays, err.Error())
 		}
+		behind = append(behind, more...)
 	}
-	left := slices.Concat(others, s.emptied(folders), lost)
+	left := slices.Concat(others, behind, s.emptied(folders), lost)
 	if len(stays) > 0 {
 		s.say("Not all could be taken away: %s", strings.Join(stays, "; "))
 	} else {
-		s.say("dmc-agent was taken away: its program, its key, its settings%s.", map[bool]string{true: ", and " + strings.Join(ours, " and ") + " (" + kindOfService + ")"}[len(ours) > 0])
+		s.say("dmc-agent was taken away%s: its program, its key, its settings%s.",
+			map[bool]string{true: " as far as it could be found"}[slices.ContainsFunc(behind, func(text string) bool { return strings.HasPrefix(text, unseen) })],
+			map[bool]string{true: ", and " + strings.Join(ours, " and ") + " (" + kindOfService + ")"}[len(ours) > 0])
 	}
 	if paused != "" && !there(s.Files.Pause) {
 		s.say("%s", paused)
@@ -96,6 +108,144 @@ func Uninstall(ctx context.Context, o Options) int {
 		return Failed
 	}
 	return OK
+}
+
+// ownFiles are the names of all that this program writes into its folders, in small letters. They count only where a folder of it is a link:
+// what lies beside them there may be of anybody. <seat> and <release> are the folders that only this program names so, see known.
+var ownFiles = append([]string{
+	"agent.toml", "agent.toml.lock", "agent.toml.[0-9]*.tmp", "key", "key." + anyText + ".tmp", "pause.json", "pause.json.[0-9]*.tmp",
+	"status.json", "status.json.tmp", "speed.json", "speed.json.tmp", "agent.log", "agent.log.old",
+	"dmc-agent.exe", "dmc-agent.new.exe", "dmc-agent.before.exe", "dmc-agent.before-[0-9]*.exe", "dmc-agent-removed-[0-9]*.exe", "dmc-agent.task.xml", "dmc-ssh.task.xml",
+	"jobs/<seat>/where.json", "jobs/<seat>/where.json.tmp", "jobs/<seat>/where-s*.json", "jobs/<seat>/where-s*.json.tmp",
+	"jobs/<seat>/works", "jobs/<seat>/works-s*", "jobs/<seat>/lock", "jobs/<seat>/old",
+	"openssh/sshd_config", "openssh/host_key", "openssh/host_key.pub", "openssh/authorized_keys", "openssh/authorized_keys.tmp", "openssh/sshd.log",
+}, releaseFiles...)
+
+// anyText is what rand.Text makes, in small letters.
+var anyText = strings.Repeat("[a-z2-7]", 26)
+
+// ownFolders are the folders in them.
+var ownFolders = []string{"jobs", "jobs/<seat>", "openssh", "openssh/<release>", "openssh/<release>/_manifest", "openssh/<release>/_manifest/spdx_[0-9]*"}
+
+func isOne(patterns []string, name string) bool {
+	name = strings.ToLower(known(name))
+	return slices.ContainsFunc(patterns, func(p string) bool { ok, _ := path.Match(p, name); return ok })
+}
+
+// known writes <seat> for the folder of a job, and <release> for that of a version of OpenSSH. A folder of somebody else keeps its name.
+func known(name string) string {
+	words := strings.Split(name, "/")
+	if len(words) < 2 {
+		return name
+	}
+	switch {
+	case words[0] == "jobs":
+		if n, ok := hold.NameOf(words[1]); ok && n.Step == "" {
+			words[1] = "<seat>"
+		}
+	case words[0] == "openssh" && releaseFolder.MatchString(words[1]):
+		words[1] = "<release>"
+	}
+	return strings.Join(words, "/")
+}
+
+// isLink tells whether a folder is a link, or a junction of Windows. To remove it removes nothing of what is behind it.
+func isLink(dir string) bool {
+	i, err := os.Lstat(dir)
+	return err == nil && i.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0
+}
+
+// clearLinks is for a folder of dmc-agent that is a link, or has one in it: what this program has written behind it is removed by its name, and
+// then the link. left names the real folder, and what is still there. keep is a file that stays for now.
+func clearLinks(dir, keep string) (left []string, err error) {
+	if isLink(dir) {
+		return clearLink(dir, "", keep)
+	}
+	for _, name := range []string{"jobs", "openssh"} {
+		if in := filepath.Join(dir, name); isLink(in) {
+			more, wrong := clearLink(in, name, keep)
+			left, err = append(left, more...), errors.Join(err, wrong)
+		}
+	}
+	return left, err
+}
+
+func clearLink(link, name, keep string) (left []string, err error) {
+	i, err := os.Stat(link)
+	if err == nil && !i.IsDir() {
+		return nil, os.Remove(link) // to a file, and that is no folder of dmc-agent
+	}
+	to := behindLinks(link)
+	if err != nil {
+		if text, wrong := os.Readlink(link); wrong == nil {
+			to = text
+		}
+		return []string{fmt.Sprintf(unseen+"%s, which cannot be looked at. %s was a link to it", to, link)}, os.Remove(link)
+	}
+	strange, _, err := clearOwn(to, name, keep)
+	if err != nil {
+		return nil, err // the link stays too: the next uninstall needs it
+	}
+	text := "the folder " + to + ", which is empty now"
+	if keep != "" && sameFile(filepath.Dir(keep), to) {
+		text = "the folder " + to + ", in which there is only this program now"
+	}
+	if len(strange) > 0 {
+		text = "the folder " + to + " with what is not of dmc-agent: " + strings.Join(strange[:min(len(strange), mostNamed)], ", ")
+		if n := len(strange) - mostNamed; n > 0 {
+			text += fmt.Sprintf(" and %d more", n)
+		}
+	}
+	return []string{text + ". " + link + " was a link to it"}, os.Remove(link)
+}
+
+// unseen begins what is said of a folder that is behind a link and is not there, such as that of a drive that is away: its key is there too.
+const unseen = "what may be in the folder "
+
+// mostNamed is how many files of others are named.
+const mostNamed = 5
+
+// clearOwn removes the files of this program in a folder, and the folders in it that are empty after that. name is that of the folder, from the
+// folder of dmc-agent on, or empty. strange is what else is in it.
+func clearOwn(dir, name, keep string) (strange []string, some bool, err error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, false, err
+	}
+	for _, e := range entries {
+		file, as := filepath.Join(dir, e.Name()), path.Join(name, e.Name())
+		i, wrong := os.Stat(file)
+		switch {
+		case wrong == nil && sameFile(file, keep):
+		case isLink(file) || wrong != nil: // whoever has made it knows what is behind it
+			strange = append(strange, view.Clean(as, 200))
+		case i.IsDir() && isOne(ownFolders, as):
+			more, any, wrong := clearOwn(file, as, keep)
+			strange, some, err = append(strange, more...), some || any, errors.Join(err, wrong)
+			if len(more) == 0 && wrong == nil {
+				if !any && as != "jobs" && as != "openssh" || os.Remove(file) != nil { // never more than an empty folder
+					strange = append(strange, view.Clean(as, 200))
+				}
+			}
+		case !i.IsDir() && isOne(ownFiles, as):
+			some = true
+			err = errors.Join(err, remove(file))
+		default:
+			strange = append(strange, view.Clean(as, 200))
+		}
+	}
+	return strange, some, err
+}
+
+// remove removes a file or a folder with programs that have just ended: they may keep their files for a moment.
+func remove(path string) (err error) {
+	for range 10 {
+		if err = os.RemoveAll(path); err == nil {
+			return nil
+		}
+		time.Sleep(lookAgain)
+	}
+	return err
 }
 
 // cutOff is for a session that comes through the agent of this computer. On Windows its programs end with it, and so in the middle of what

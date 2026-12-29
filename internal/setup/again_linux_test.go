@@ -7,10 +7,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/host"
 )
@@ -127,7 +129,7 @@ func TestTheEndOfAnUpdateIsSaid(t *testing.T) {
 				if strings.HasPrefix(line, "systemd-run ") {
 					b.kill()
 				}
-				return "", nil, false
+				return "", errors.New("start failed"), strings.HasSuffix(line, " start dmc-agent.service")
 			}
 		}, []string{"the update was ended before it was done. No agent runs. Type the same line again, which puts it right. " + more}, false},
 	} {
@@ -176,7 +178,7 @@ func TestAnErrorOfAnUpdateThatRuns(t *testing.T) {
 			b.reply = func(line string) (string, error, bool) {
 				if strings.HasPrefix(line, "systemd-run ") {
 					if c.runs {
-						b.system(t.Context(), "systemd-run", strings.Fields(line)[1:]...)
+						b.system(t.Context(), "systemd-run", "--user", "--quiet", "--unit=dmc-agent-update", "--property=ExecStopPost="+afterUpdate, stagedName(b.target()), SwapWord)
 					}
 					if c.kills {
 						b.kill()
@@ -194,6 +196,150 @@ func TestAnErrorOfAnUpdateThatRuns(t *testing.T) {
 				t.Errorf("the agent runs: %v", b.works())
 			}
 		})
+	}
+}
+
+// Who presses Ctrl-C wants the update to stop. A session that is cut does not: the unit goes on without it.
+func TestAnUpdateWhoseSessionIsCut(t *testing.T) {
+	for name, c := range map[string]struct {
+		cause error
+		is    string
+	}{"Ctrl-C": {nil, goodAgent}, "the session is cut": {ErrGone, otherAgent}} {
+		t.Run(name, func(t *testing.T) {
+			b, d := newBench(t), newDoor(t)
+			b.waits = &Waits{Start: 2 * time.Second, Door: 5 * time.Second, Server: time.Second}
+			b.installed(d, nil)
+			b.mu.Lock()
+			b.mute = b.began + 1 // the new one needs a while
+			b.mu.Unlock()
+			o := b.optionsOf(b.program(otherAgent))
+			o.Terminal = false
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+			b.event = func(line string, command bool) {
+				if command && strings.HasPrefix(line, "systemd-run ") {
+					time.AfterFunc(700*time.Millisecond, func() { cancel(c.cause) })
+					time.AfterFunc(1500*time.Millisecond, func() { b.mu.Lock(); b.mute = 0; b.mu.Unlock() })
+				}
+			}
+			Install(ctx, o)
+			b.updateEnds()
+			b.event = nil
+			if is, _ := os.ReadFile(b.target()); string(is) != c.is || !b.works() {
+				t.Errorf("the program is %q, runs: %v\n%s", is, b.works(), b.text())
+			}
+		})
+	}
+}
+
+// Some file systems have no locks. That is no reason to leave a computer as it is, but whoever installs has to know it.
+func TestWhereNothingKeepsASecondOneAway(t *testing.T) {
+	said := ""
+	o := turnIn(filepath.Join(t.TempDir(), "none"))
+	o.Say = func(line string) { said += line }
+	if !o.take(0) || !strings.HasPrefix(said, "Nothing keeps a second install, update or uninstall of dmc-agent away here (open ") || !strings.HasSuffix(said, "). Do not start one until this has ended.") {
+		t.Errorf("it says %q", said)
+	}
+	o.turn.give()
+}
+
+// Between the program that asks for an update and the unit that makes it, somebody else can begin.
+func TestAnotherInstallBetweenAProgramAndItsUnit(t *testing.T) {
+	was := unitMost
+	unitMost = 300 * time.Millisecond
+	defer func() { unitMost = was }()
+	for name, c := range map[string]struct {
+		at   func(b *bench, line string) bool // when the other one begins
+		is   string
+		code int
+		says string
+	}{
+		"before the unit": {func(_ *bench, line string) bool { return strings.HasPrefix(line, "systemd-run ") }, goodAgent, Away,
+			"The agent was not installed: nobody can tell here how the update has ended, because " + takenThen + "\n"},
+		"after it": {func(b *bench, line string) bool {
+			if update.ended == nil || !strings.Contains(line, " show dmc-agent-update") {
+				return false
+			}
+			b.updateEnds()
+			return true
+		}, otherAgent, Failed, ". This ends here, because " + takenThen + ".\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, d := newBench(t), newDoor(t)
+			b.installed(d, nil)
+			o := b.optionsOf(b.program(otherAgent))
+			o.Terminal = false
+			other := o
+			other.turn = new(turn)
+			defer other.turn.give()
+			begun := false
+			b.event = func(line string, command bool) {
+				if command && !begun && c.at(b, line) {
+					if begun = true; !other.take(0) {
+						t.Error("it is not its turn")
+					}
+				}
+			}
+			b.ends(c.code, o)
+			b.updateEnds()
+			b.has(c.says)
+			b.hasNot("Checked again")
+			if is, _ := os.ReadFile(b.target()); string(is) != c.is || !b.works() {
+				t.Errorf("the program is %q, runs: %v", is, b.works())
+			}
+		})
+	}
+}
+
+// The unit of an update can be ended by force at any moment. Then systemd starts the agent again, which nobody else would.
+func TestAnUpdateThatIsEndedByForce(t *testing.T) {
+	const starts = "systemctl --user start dmc-agent.service"
+	for name, c := range map[string]struct {
+		before func(line string) bool // the command that does not come any more
+		is     string
+		says   string
+	}{
+		"before the stop": {func(line string) bool { return strings.HasSuffix(line, " stop dmc-agent.service") }, goodAgent,
+			"The agent was not installed: the one before stays, because the new one could not be started or was ended. "},
+		"before the start": {func(line string) bool { return line == starts }, otherAgent,
+			"The agent was not installed: the update was ended before it was done. An agent runs, and "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, d := newBench(t), newDoor(t)
+			b.installed(d, nil)
+			o := b.optionsOf(b.program(otherAgent))
+			o.Terminal = false
+			done := false
+			b.event = func(line string, command bool) {
+				if command && !done && c.before(line) {
+					done = true
+					runtime.Goexit()
+				}
+			}
+			b.ends(Away, o)
+			b.has(c.says)
+			b.hasNot("No agent runs")
+			if is, _ := os.ReadFile(b.target()); string(is) != c.is || !b.works() {
+				t.Errorf("the program is %q, runs: %v", is, b.works())
+			}
+			b.event = nil
+			b.forget()
+			b.ends(Unasked, o) // the same line again
+			b.has("Checked again: agent runs, controller takes its reports.")
+		})
+	}
+
+	// One that has come to its end by itself has left all as it has to be, also when somebody stops the agent then.
+	b, d := newBench(t), newDoor(t)
+	b.installed(d, nil)
+	for _, c := range []struct {
+		code, status string
+		starts       bool
+	}{{"exited", "0", false}, {"exited", "1", false}, {"exited", "2", true}, {"killed", "9", true}, {"", "", true}} { // Go ends with 2 when it breaks
+		b.kill()
+		if b.afterwards(afterUpdate, c.code, c.status); b.works() != c.starts {
+			t.Errorf("after %s %s the agent runs: %v", c.code, c.status, b.works())
+		}
 	}
 }
 
@@ -264,7 +410,7 @@ func TestAnAccountWithASpace(t *testing.T) {
 		return nil
 	}
 	s, _ := begin(o)
-	s.user = "anna smith"
+	s.user, linux.name = "anna smith", "anna smith"
 	for _, p := range s.parts(t.Context()) {
 		switch p.Name {
 		case "Docker right":

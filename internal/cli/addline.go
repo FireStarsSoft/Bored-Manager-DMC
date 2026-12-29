@@ -73,7 +73,7 @@ func (v invitation) line() (string, error) {
 			`elseif ((Get-FileHash dmc-agent.exe).Hash -eq '` + v.hash + `') { .\dmc-agent.exe ` + words + ` } ` +
 			`else { 'Not the file that the controller named, or not all of it. Paste this line again. When that does not help, get a new line on your PC.' }"`, nil
 	}
-	return `cd; rm -f dmc-agent; u=http://` + v.address + `/l; (curl -fsS $u || wget -qO- $u) > dmc-agent && echo '` + v.hash +
+	return `cd ~ && rm -f dmc-agent && u=http://` + v.address + `/l && (curl -fsS $u || wget -qO- $u) > dmc-agent && echo '` + v.hash +
 		`  dmc-agent' | sha256sum -c && chmod +x dmc-agent && ./dmc-agent ` + words, nil
 }
 

@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"context"
 	"errors"
 	"os"
 	"slices"
@@ -35,6 +36,39 @@ func TestTheIconGoesByItself(t *testing.T) {
 				t.Errorf("it has ended %v, and not %v", ended, want)
 			}
 		})
+	}
+}
+
+// The window of an update closes, and Windows gives it five seconds for the way back: none of them is for the picture of an icon.
+func TestTheIconHasNoTimeWhenTheWindowCloses(t *testing.T) {
+	b, d := newBench(t), newDoor(t)
+	b.waits = &Waits{Start: 2 * time.Second, Door: time.Minute, Server: time.Second}
+	b.installed(d, nil)
+	o := b.optionsOf(b.program(lostAgent))
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	const id = -7392
+	var closed time.Time
+	real, end := processes, terminate
+	defer func() { processes, terminate = real, end }()
+	terminate = func(p process) bool { return p.id == id || end(p) }
+	b.event = func(line string, command bool) {
+		if command && strings.Contains(line, "/run /tn dmc-agent") && closed.IsZero() {
+			icon := process{id: id, path: b.target(), args: []string{wordIcon}} // it never goes by itself
+			processes = func() []process { return append(real(), icon) }
+			closed = time.Now()
+			time.AfterFunc(300*time.Millisecond, func() { cancel(ErrGone) })
+		}
+	}
+	if code := Install(ctx, o); code != Away {
+		t.Errorf("it ends with %d:\n%s", code, b.text())
+	}
+	b.event = nil
+	if took := time.Since(closed); closed.IsZero() || took > 4*time.Second {
+		t.Errorf("the way back took %s", took)
+	}
+	if is, _ := os.ReadFile(b.target()); string(is) != goodAgent || !b.works() {
+		t.Errorf("the program is %q, runs: %v", is, b.works())
 	}
 }
 

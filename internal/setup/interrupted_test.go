@@ -204,7 +204,7 @@ func TestAServiceThatCameAfterTheLook(t *testing.T) {
 	if _, _, err := s.put(t.Context()); err == nil || !strings.Contains(err.Error(), "is of another program") {
 		t.Errorf("put: %v", err)
 	}
-	if _, err := s.swap(t.Context(), "", false, nil); err == nil || !strings.Contains(err.Error(), "is of another program") {
+	if _, err := s.swap(t.Context(), "", nil); err == nil || !strings.Contains(err.Error(), "is of another program") {
 		t.Errorf("swap: %v", err)
 	}
 	if s.restore(t.Context(), agentName, defined{}); b.service() != other {

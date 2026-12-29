@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"syscall"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
 	"github.com/FireStarsSoft/DevMachinesController/internal/host"
@@ -83,9 +84,33 @@ func install(p *program, args []string) int {
 	} else if o.WSL && onLinux {
 		return p.fail(codeWrong, "--wsl is for Windows. Here it is --docker. Nothing was changed")
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := untilStopped()
 	defer stop()
 	return setup.Install(ctx, o)
+}
+
+// untilStopped gives a context that ends with a Ctrl-C, and also when the window is closed, the session is cut or somebody signs out: what was
+// begun is taken back then too. The cause tells the two apart, see [setup.ErrGone].
+func untilStopped() (ctx context.Context, stop func()) {
+	ctx, end := context.WithCancelCause(context.Background())
+	heard := make(chan os.Signal, 1)
+	signal.Notify(heard, os.Interrupt, syscall.SIGTERM) // Windows: a window that closes is a SIGTERM
+	if !signal.Ignored(syscall.SIGHUP) {                // as nohup wants it
+		signal.Notify(heard, syscall.SIGHUP)
+	}
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE) // a line that nobody can read any more is no reason to end half way
+	go func() {
+		select {
+		case s := <-heard:
+			if s == os.Interrupt {
+				end(nil)
+			} else {
+				end(setup.ErrGone)
+			}
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, func() { signal.Stop(heard); end(nil) }
 }
 
 // uninstall is dmc-agent uninstall.
@@ -106,7 +131,7 @@ func (p *program) alone(name string, args []string, do func(context.Context, set
 	if err != nil {
 		return p.fail(codeWrong, "%v", err)
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := untilStopped()
 	defer stop()
 	outlive()
 	return do(ctx, o)

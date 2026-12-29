@@ -2,6 +2,7 @@ package setup
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -101,12 +102,13 @@ func (s *setup) seen(ctx context.Context) (f found, err error) {
 		return err == nil && i.Mode().IsRegular() && i.Size() > 0
 	}
 	f.programs = true
-	for _, name := range serverPrograms {
-		f.programs = f.programs && there(o.program(name))
+	for _, name := range serverPrograms { // one that is damaged answers nobody, and stays so until it is fetched again
+		is, err := sum(o.program(name))
+		f.programs = f.programs && err == nil && hex.EncodeToString(is) == openSSH.sums[name]
 	}
 	entries, _ := os.ReadDir(o.dir)
 	for _, e := range entries {
-		if e.IsDir() && !strings.HasPrefix(e.Name(), openSSH.version) && there(filepath.Join(o.dir, e.Name(), "sshd.exe")) {
+		if e.IsDir() && releaseFolder.MatchString(e.Name()) && !strings.HasPrefix(e.Name(), openSSH.version) && there(filepath.Join(o.dir, e.Name(), "sshd.exe")) {
 			f.old = e.Name()
 		}
 	}
@@ -145,18 +147,25 @@ func (s *setup) server(ctx context.Context) []part {
 	lacks := f.lacks()
 	b, _ := os.ReadFile(o.keys)
 	keyed := s.Key.text == "" || s.Key.in(b)
+	var others []string
+	if s.Key.text != "" {
+		others, _ = s.Key.others(b)
+	}
 	if len(lacks) == 0 && f.answers {
 		s.have.server, s.have.port, s.have.print = true, f.port, hostKey(o.key+".pub")
 		s.have.key = keyed
 		p := good(name, "OpenSSH %s answers on 127.0.0.1:%d", openSSH.version, f.port)
 		if keyed {
+			if s.have.others, s.have.keys = others, o.keys; s.keyed && len(others) > 0 {
+				return []part{p, s.onlyThis(others)}
+			}
 			return []part{p}
 		}
 		k := none("Key for jobs", "not in %s", o.keys)
 		k.jobs = true
 		k.ask = &question{
 			found: o.keys + " without this key", does: "Adds", what: "one line, " + s.Key.Fingerprint(),
-			changes: []string{"who has that key can sign in here as " + s.short()},
+			changes: append([]string{"who has that key can sign in here as " + s.short()}, already(others)...),
 			without: "nobody can send jobs to " + s.name() + " with this key", ask: "Add the key?",
 		}
 		k.do = func(context.Context) error { return s.letIn() }
@@ -173,6 +182,16 @@ func (s *setup) server(ctx context.Context) []part {
 	}
 	if s.Key.text != "" {
 		p.ask.changes = append(p.ask.changes, "The key "+s.Key.Fingerprint()+" can then sign in here as "+s.short()+".")
+		p.ask.changes = append(p.ask.changes, already(others)...)
+	}
+	if f.answers {
+		s.have.lacks = strings.Join(lacks, ", ")
+		if !keyed {
+			s.have.lacks += ", and the key of this line is missing"
+		}
+		if s.have.takes = keyed && f.keys && s.own.SSHPort != nil && *s.own.SSHPort == f.port; s.have.takes {
+			p.ask.without = "the server goes on as it is, and " + s.name() + " takes jobs through it as before"
+		}
 	}
 	if f.some {
 		what := "it does not answer"
@@ -203,6 +222,9 @@ func (s *setup) server(ctx context.Context) []part {
 	return []part{p}
 }
 
+// skipsMark: see asRead.
+const skipsMark = true
+
 // firstPort is where the SSH server for jobs listens when nothing else does.
 var firstPort int64 = 7422
 
@@ -228,6 +250,31 @@ func (s *setup) freePort(now int64) int64 {
 	return firstPort
 }
 
+// onlyThis offers to take the other keys out of the file. It belongs to dmc-agent alone, so nobody else can miss them there. The question names
+// each of them: a yes is for no other.
+func (s *setup) onlyThis(others []string) part {
+	keys := s.openssh().keys
+	p := none("Other keys", "%s in %s", count(others), keys)
+	p.ask = &question{
+		title: "Other keys that may sign in",
+		found: count(others) + " in " + keys, does: "Removes", what: "their lines, and keeps that of " + s.Key.Fingerprint(),
+		changes: append([]string{"who has one of these cannot sign in here any more:"}, shown(others, len(others))...),
+		without: "they may sign in here as " + s.short() + ", as before", ask: "Keep only the key of this line?",
+	}
+	p.do = func(context.Context) error {
+		b, err := os.ReadFile(keys)
+		if err != nil {
+			return err
+		}
+		now, rest := s.Key.others(b)
+		if !slices.Equal(now, others) || !s.Key.in(rest) {
+			return fmt.Errorf("%s has changed meanwhile, and nothing was removed. Type the same line again", keys)
+		}
+		return s.writeKeys(rest)
+	}
+	return p
+}
+
 // letIn puts the key for jobs into the file, and closes that to others: else the server refuses everybody.
 func (s *setup) letIn() error {
 	o := s.openssh()
@@ -238,6 +285,16 @@ func (s *setup) letIn() error {
 	if s.Key.text != "" && !s.Key.in(b) {
 		b = append(b, s.Key.add(b)...)
 	}
+	if err := s.writeKeys(b); err != nil {
+		return err
+	}
+	s.keyed = s.Key.text != ""
+	return nil
+}
+
+// writeKeys writes the file of the keys in one step.
+func (s *setup) writeKeys(b []byte) error {
+	o := s.openssh()
 	half := o.keys + ".tmp"
 	defer os.Remove(half)
 	if err := os.WriteFile(half, b, 0o600); err != nil {

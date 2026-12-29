@@ -6,8 +6,11 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/FireStarsSoft/DevMachinesController/internal/view"
 )
 
 // PublicKey is a public key of SSH, as it stands in a line of authorized_keys. It is no secret.
@@ -71,12 +74,124 @@ func (k PublicKey) line() string { return k.kind + " " + k.text + " " + mark + "
 
 // in tells whether the text of an authorized_keys has the key.
 func (k PublicKey) in(file []byte) bool {
+	n := 0
 	for line := range bytes.Lines(file) {
-		if f := strings.Fields(string(line)); len(f) > 0 && !strings.HasPrefix(f[0], "#") && slices.Contains(f, k.text) {
+		n++
+		text, spoilt := asRead(line, n)
+		if f := strings.Fields(text); !spoilt && len(f) > 0 && !strings.HasPrefix(f[0], "#") && slices.Contains(f, k.text) {
 			return true
 		}
 	}
 	return false
+}
+
+// asRead is the line with this number as the SSH server reads it. That of Windows passes over the byte order mark that an editor can have put before
+// the first one. Everywhere else such a mark is a part of the line, and spoils it.
+func asRead(line []byte, number int) (text string, spoilt bool) {
+	text, marked := strings.CutPrefix(string(line), "\ufeff")
+	return strings.TrimSpace(text), marked && !(skipsMark && number == 1)
+}
+
+// mostComment is how much of a comment is shown, and mostOthers how many keys, where nothing happens to them.
+const (
+	mostComment = 60
+	mostOthers  = 10
+)
+
+// others are the keys in an authorized_keys beside this one, one for each line, as it is shown, and rest is the file without these lines. A line
+// that cannot be read here is one too: sshd may know more. No two are the same. The comments are the text of somebody else.
+func (k PublicKey) others(file []byte) (list []string, rest []byte) {
+	quoted := func(text string) string { return `"` + view.Clean(text, mostComment) + `"` }
+	n := 0
+	for line := range bytes.Lines(file) {
+		n++
+		text, spoilt := asRead(line, n)
+		options, blob, comment := readLine(text)
+		if spoilt {
+			blob = nil
+		}
+		if text == "" || text[0] == '#' || blob != nil && bytes.Equal(blob, k.blob) {
+			rest = append(rest, line...)
+			continue
+		}
+		says := fmt.Sprintf("line %d, which cannot be read here: %s", n, quoted(text))
+		if spoilt {
+			says = fmt.Sprintf("line %d, which cannot be read because of the byte order mark before it: %s", n, quoted(text))
+		}
+		if blob != nil {
+			if says = (PublicKey{blob: blob}).Fingerprint(); comment == "" {
+				says += " without a comment"
+			} else {
+				says += " " + quoted(comment)
+			}
+			if strings.Contains(strings.ToLower(options), "cert-authority") {
+				says += ", and every key that it has signed"
+			}
+		}
+		if slices.Contains(list, says) {
+			says += fmt.Sprintf(", again in line %d", n)
+		}
+		list = append(list, says)
+	}
+	return list, rest
+}
+
+// readLine takes a line of an authorized_keys apart. blob is nil when there is no key in it.
+func readLine(text string) (options string, blob []byte, comment string) {
+	key := func(text string) bool {
+		kind, rest, _ := strings.Cut(text, " ")
+		word, more, _ := strings.Cut(strings.TrimSpace(rest), " ")
+		b, err := base64.StdEncoding.DecodeString(word)
+		if err != nil || len(b) < 4 || uint64(binary.BigEndian.Uint32(b)) != uint64(len(kind)) || !bytes.HasPrefix(b[4:], []byte(kind)) {
+			return false
+		}
+		blob, comment = b, strings.TrimSpace(more)
+		return true
+	}
+	text = strings.ReplaceAll(text, "\t", " ")
+	if key(text) {
+		return "", blob, comment
+	}
+	quoted := false // options come first, and have spaces only between quotes
+	for i := 0; i < len(text); i++ {
+		switch c := text[i]; {
+		case c == '\\' && i+1 < len(text) && text[i+1] == '"':
+			i++
+		case c == '"':
+			quoted = !quoted
+		case c == ' ' && !quoted:
+			key(strings.TrimSpace(text[i:]))
+			return text[:i], blob, comment
+		}
+	}
+	return "", nil, ""
+}
+
+// count says how many other keys there are.
+func count(others []string) string {
+	if len(others) == 1 {
+		return "1 other key"
+	}
+	return fmt.Sprintf("%d other keys", len(others))
+}
+
+// shown are the others, one in a line, and at most so many of them.
+func shown(others []string, most int) (lines []string) {
+	for i, text := range others {
+		if i == most {
+			return append(lines, fmt.Sprintf("  and %d more", len(others)-i))
+		}
+		lines = append(lines, "  "+text)
+	}
+	return lines
+}
+
+// already is what the question for a key says of the others in the file.
+func already(others []string) []string {
+	if len(others) == 0 {
+		return nil
+	}
+	return append([]string{count(others) + " may sign in here already:"}, shown(others, mostOthers)...)
 }
 
 // add returns the text with the key at its end.

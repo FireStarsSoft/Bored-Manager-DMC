@@ -570,7 +570,8 @@ func TestOneThingAtATime(t *testing.T) {
 func TestAWholeLine(t *testing.T) {
 	code := aCode(t)
 	windows := `powershell -NoProfile -Command "cd ~; curl.exe -fsSo dmc-agent.exe http://192.0.2.10:7443/w; if ((Get-FileHash dmc-agent.exe).Hash -eq 'AB12') { .\dmc-agent.exe install --join ` + code.Code() + ` --jobs AAAAC3Nz } else { 'Not the file' }"` + "\r\n"
-	linux := "cd; rm -f dmc-agent; u=http://192.0.2.10:7443/l; ./dmc-agent install --join " + code.Code() + " --jobs AAAAC3Nz\n"
+	linux := "cd ~ && rm -f dmc-agent && u=http://192.0.2.10:7443/l && (curl -fsS $u || wget -qO- $u) > dmc-agent && echo '" + strings.Repeat("ab", 32) +
+		"  dmc-agent' | sha256sum -c && chmod +x dmc-agent && ./dmc-agent install --join " + code.Code() + " --jobs AAAAC3Nz\n"
 	for _, line := range []string{windows, linux, "  " + code.Code() + "\n"} {
 		var got pin.Join
 		d := newDesk(t, func(d *desk) {

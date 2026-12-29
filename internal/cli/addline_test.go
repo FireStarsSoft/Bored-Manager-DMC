@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -64,8 +65,8 @@ func TestInstallLines(t *testing.T) {
 		only             bool
 	}{
 		{"windows", "", `powershell -NoProfile -Command "cd ~; rm dmc-agent.exe -ea 0; curl.exe -fsSo dmc-agent.exe http://192.0.2.10:7443/w; if (-not (Test-Path dmc-agent.exe)) { 'The controller did not give the file. Wait a minute, check the network, then paste this line again.' } elseif ((Get-FileHash dmc-agent.exe).Hash -eq 'HASH') { .\dmc-agent.exe install --join dmc-join-1.AbC-_9 --jobs AAAAC3Nz+/8= } else { 'Not the file that the controller named, or not all of it. Paste this line again. When that does not help, get a new line on your PC.' }"`, false},
-		{"linux", "--docker", `cd; rm -f dmc-agent; u=http://192.0.2.10:7443/l; (curl -fsS $u || wget -qO- $u) > dmc-agent && echo 'HASH  dmc-agent' | sha256sum -c && chmod +x dmc-agent && ./dmc-agent install --join dmc-join-1.AbC-_9 --jobs AAAAC3Nz+/8= --docker`, false},
-		{"linux", "", `cd; rm -f dmc-agent; u=http://192.0.2.10:7443/l; (curl -fsS $u || wget -qO- $u) > dmc-agent && echo 'HASH  dmc-agent' | sha256sum -c && chmod +x dmc-agent && ./dmc-agent install`, true},
+		{"linux", "--docker", `cd ~ && rm -f dmc-agent && u=http://192.0.2.10:7443/l && (curl -fsS $u || wget -qO- $u) > dmc-agent && echo 'HASH  dmc-agent' | sha256sum -c && chmod +x dmc-agent && ./dmc-agent install --join dmc-join-1.AbC-_9 --jobs AAAAC3Nz+/8= --docker`, false},
+		{"linux", "", `cd ~ && rm -f dmc-agent && u=http://192.0.2.10:7443/l && (curl -fsS $u || wget -qO- $u) > dmc-agent && echo 'HASH  dmc-agent' | sha256sum -c && chmod +x dmc-agent && ./dmc-agent install`, true},
 	} {
 		one := v
 		one.kind, one.more = c.kind, c.more
@@ -192,6 +193,50 @@ func TestInstallLinesInAShell(t *testing.T) {
 				if strings.TrimSpace(string(words)) != want || !strings.Contains(said, c.says[kind]) {
 					t.Errorf("%s with %q, %s: it was started with %q\n%s", shell, loads, c.name, words, said)
 				}
+			}
+		}
+	}
+}
+
+// Where there is no home folder to go to, the line does nothing at all: what has the same name in the folder of that moment is of somebody else.
+func TestTheLineWithoutAHomeFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("there it is PowerShell")
+	}
+	asked := 0
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked++ }))
+	defer server.Close()
+	line, err := invitation{kind: view.KindLinux, address: strings.TrimPrefix(server.URL, "http://"), hash: strings.Repeat("ab", 32)}.line()
+	if err != nil {
+		t.Fatal(err)
+	}
+	without := slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "HOME=") })
+	for _, shell := range shells(t) {
+		for _, unset := range []bool{false, true} {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "dmc-agent"), []byte("mine"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			pastes := func(text string) (string, error) {
+				cmd := exec.Command(shell)
+				cmd.Dir = dir
+				if cmd.Env = without[:len(without):len(without)]; !unset {
+					cmd.Env = append(cmd.Env, "HOME="+filepath.Join(dir, "none"))
+				}
+				cmd.Stdin = strings.NewReader(text + "\n")
+				out, err := cmd.CombinedOutput()
+				return string(out), err
+			}
+			if unset {
+				// Some shells ask the system then, and find the real folder of whoever runs this test. The line must not work there.
+				if to, err := pastes("cd ~ && pwd"); err == nil {
+					t.Logf("%s finds %s without HOME", shell, to)
+					continue
+				}
+			}
+			out, _ := pastes(line)
+			if is, _ := os.ReadFile(filepath.Join(dir, "dmc-agent")); string(is) != "mine" || asked > 0 {
+				t.Errorf("%s, no HOME %v: the file is %q, and the controller was asked %d times\n%s", shell, unset, is, asked, out)
 			}
 		}
 	}

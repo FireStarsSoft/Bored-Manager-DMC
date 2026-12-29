@@ -330,6 +330,16 @@ func TestWake(t *testing.T) {
 	}
 	b.kill()
 	began := b.began
+	update := o // that moves the program just now
+	update.turn = new(turn)
+	if !update.take(0) {
+		t.Fatal("no turn")
+	}
+	Wake(t.Context(), o)
+	update.turn.give()
+	if b.works() || b.began != began {
+		t.Error("it starts the agent in the middle of an update")
+	}
 	Wake(t.Context(), o)
 	if !b.works() || b.began != began+1 {
 		t.Error("the agent does not run after it")

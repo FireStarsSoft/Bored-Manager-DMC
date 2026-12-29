@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"golang.org/x/sys/unix"
 
@@ -33,10 +35,27 @@ func (s *setup) parts(ctx context.Context) (list []part) {
 		list = append(list, s.docker(ctx)...)
 	}
 	if path := s.System.Root + "/dev/kvm"; s.jobs() && unix.Access(path, unix.F_OK) == nil && unix.Access(path, unix.R_OK|unix.W_OK) != nil {
-		list = append(list, none("KVM", "/dev/kvm is there, and %s may not use it. For jobs with virtual machines: %s, then restart this computer", s.short(), command{"sudo", "usermod", "-aG", "kvm", s.user}))
+		text := "/dev/kvm is there, and " + s.short() + " may not use it. For jobs with virtual machines, an administrator can add this account to the group kvm"
+		if name := s.realName(ctx); name != "" {
+			text = fmt.Sprintf("/dev/kvm is there, and %s may not use it. For jobs with virtual machines: %s, then restart this computer", s.short(), command{"sudo", "usermod", "-aG", "kvm", name})
+		}
+		list = append(list, none("KVM", "%s", text))
 	}
 	return list
 }
+
+// realName is the name of this account for a command that changes its rights; empty: nobody can tell it. That of s.user can come from the
+// environment, when the account is not in /etc/passwd.
+func (s *setup) realName(ctx context.Context) string {
+	out, err := s.System.Run(ctx, "id", "-un")
+	if name := strings.TrimSuffix(out, "\n"); err == nil && name != "" && name[0] != '-' && !strings.ContainsFunc(name, unicode.IsControl) {
+		return name
+	}
+	return ""
+}
+
+// asked is the name with which the system is asked about this account.
+func (s *setup) asked(ctx context.Context) string { return cmp.Or(s.realName(ctx), s.user) }
 
 func none(name, format string, args ...any) part {
 	return part{Step: host.Step{Name: name, State: host.StepNone, Text: fmt.Sprintf(format, args...)}}
@@ -169,7 +188,8 @@ func (s *setup) server(ctx context.Context) (list []part) {
 		p.jobs = true
 		p.ask = &question{
 			found: "no sshd in PATH or /usr/sbin, no ssh.service", does: "Installs", what: "openssh-server, with: " + installServer.String(),
-			changes: []string{"a system service, and port 22 is open in every network of this computer"},
+			changes: []string{"a system service, and port 22 is open in every network of this computer",
+				"Who knows the password of an account here can sign in with it too, unless this system forbids that."},
 			without: s.name() + " is measured but takes no job", ask: "Install the SSH server?",
 		}
 		p.do = func(ctx context.Context) error {
@@ -196,10 +216,11 @@ func first(a, b string) string {
 // ---- it runs while nobody is signed in ----
 
 func (s *setup) linger(ctx context.Context) part {
-	out, err := s.System.Run(ctx, "loginctl", "show-user", s.user, "--property=Linger")
+	name := s.asked(ctx)
+	out, err := s.System.Run(ctx, "loginctl", "show-user", name, "--property=Linger")
 	s.have.always = err == nil && strings.TrimSpace(out) == "Linger=yes"
 	if err != nil { // it knows only those who are signed in, or who linger
-		_, err := os.Lstat(s.System.Root + "/var/lib/systemd/linger/" + s.user)
+		_, err := os.Lstat(s.System.Root + "/var/lib/systemd/linger/" + name)
 		s.have.always = err == nil
 	}
 	if s.have.always {
@@ -215,7 +236,11 @@ func (s *setup) linger(ctx context.Context) part {
 	}
 	p.do = func(ctx context.Context) error {
 		if err := s.System.Show(ctx, "loginctl", "enable-linger"); err != nil {
-			return fmt.Errorf("%w. An administrator can type: %s", err, command{"sudo", "loginctl", "enable-linger", s.user})
+			name := s.realName(ctx)
+			if name == "" {
+				return fmt.Errorf("%w. An administrator can turn on lingering for this account. The system does not tell its name, so there is no command here", err)
+			}
+			return fmt.Errorf("%w. An administrator can type: %s", err, command{"sudo", "loginctl", "enable-linger", name})
 		}
 		return nil
 	}
@@ -223,6 +248,9 @@ func (s *setup) linger(ctx context.Context) part {
 }
 
 // ---- the key for jobs ----
+
+// skipsMark: see asRead.
+const skipsMark = false
 
 func (s *setup) keyForJobs() part {
 	const name = "Key for jobs"
@@ -237,24 +265,25 @@ func (s *setup) keyForJobs() part {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return none(name, "%v", err)
 	}
+	others, _ := s.Key.others(b)
 	if s.Key.in(b) {
 		for _, p := range []string{s.Home, dir, path} {
 			if i, err := os.Stat(p); err == nil && i.Mode().Perm()&0o022 != 0 {
-				return none(name, "in %s, but others can write to %s, so the SSH server does not trust it. Type: chmod go-w %s", path, p, p)
+				return none(name, "in %s, but others can write to %s, so the SSH server does not trust it. Type: %s", path, p, command{"chmod", "go-w", p})
 			} else if err == nil {
 				if st, ok := i.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() && st.Uid != 0 {
 					return none(name, "in %s, but %s belongs to another account, so the SSH server does not trust it", path, p)
 				}
 			}
 		}
-		s.have.key = true
+		s.have.key, s.have.others, s.have.keys = true, others, path
 		return good(name, "in %s", path)
 	}
 	p := none(name, "not in %s", path)
 	p.jobs = true
 	p.ask = &question{
 		found: path + " without this key", does: "Adds", what: "one line, " + s.Key.Fingerprint(),
-		changes: []string{"who has that key can sign in here as " + s.short()},
+		changes: append([]string{"who has that key can sign in here as " + s.short()}, already(others)...),
 		without: s.name() + " is measured but takes no job", ask: "Add the key?",
 	}
 	p.do = func(context.Context) error {
@@ -321,12 +350,17 @@ func (s *setup) docker(ctx context.Context) []part {
 		s.have.why, s.have.later = "Docker does not answer", fmt.Sprintf("When Docker answers: %s. After that, on your PC:", again)
 		return []part{none(name, "there in part: %s, %s, and Docker does not answer. Put that right yourself, for example: sudo systemctl enable --now docker", program, where)}
 	}
-	groups, _ := s.System.Run(ctx, "id", "-nG", s.user)
+	groups, _ := s.System.Run(ctx, "id", "-nG", s.asked(ctx))
 	if slices.Contains(strings.Fields(groups), "docker") {
 		s.have.why, s.have.later = "the right to use Docker counts only after a restart of this computer", "Restart this computer. After that, on your PC:"
 		return []part{none(name, "%s, and %s is in the group docker since the last start. That counts after a restart of this computer", program, s.short())}
 	}
-	join := command{"sudo", "usermod", "-aG", "docker", s.user}
+	account := s.realName(ctx)
+	if account == "" {
+		s.have.why, s.have.later = s.short()+" may not use Docker", fmt.Sprintf("When an administrator has added this account to the group docker, restart this computer, and type %s. After that, on your PC:", again)
+		return []part{none("Docker right", "%s is there, and %s may not use it. The system does not tell the name of this account, so nothing is offered here", program, s.short())}
+	}
+	join := command{"sudo", "usermod", "-aG", "docker", account}
 	s.have.why, s.have.later = s.short()+" may not use Docker", fmt.Sprintf("To change that later: %s, then restart this computer. After that, on your PC:", again)
 	p := none("Docker right", "%s is there, and %s may not use it", program, s.short())
 	p.ask = &question{

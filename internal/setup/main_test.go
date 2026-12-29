@@ -35,6 +35,11 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
+	if dir := os.Getenv("DMC_TEST_TURN"); dir != "" { // it has the turn until it is ended by force
+		fmt.Println(turnIn(dir).take(0))
+		time.Sleep(time.Minute)
+		os.Exit(0)
+	}
 	if os.Getenv("DMC_TEST_RIGHTS") != "" { // with the rights of somebody else
 		fmt.Print(RealSystem().Refuse())
 		os.Exit(0)

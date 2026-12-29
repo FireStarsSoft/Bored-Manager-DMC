@@ -3,6 +3,7 @@ package setup
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -291,7 +292,7 @@ func (s *setup) stop(ctx context.Context, name string) error {
 	icon := func(p process) bool { return ours(p) && p.is(wordIcon) }
 	end(func(p process) bool { return ours(p) && !icon(p) })
 	// The icon goes by itself when its agent has gone. One that is ended by force leaves its picture on the screen.
-	for until := time.Now().Add(iconMost); slices.ContainsFunc(processes(), icon) && time.Now().Before(until); {
+	for until := time.Now().Add(iconMost); (s.gone == nil || !s.gone()) && slices.ContainsFunc(processes(), icon) && time.Now().Before(until); {
 		time.Sleep(lookAgain)
 	}
 	end(ours)
@@ -337,9 +338,13 @@ func (s *setup) away(folder, at string) string {
 	return ""
 }
 
+// mine tells whether a program is one of dmc-agent: all in its folder, and where that is a link only those with a name of its own.
 func (s *setup) mine() func(path string) bool {
-	inside := within(s.folder())
-	return func(path string) bool { _, ok := inside(path); return ok }
+	inside, link := within(s.folder()), isLink(s.folder())
+	return func(path string) bool {
+		rest, ok := inside(path)
+		return ok && (!link || isOne(ownFiles, filepath.ToSlash(rest)))
+	}
 }
 
 // within tells whether a program lies in a folder, and what of its path comes behind that, in small letters. Windows says the path of a program
@@ -381,33 +386,51 @@ func behindLinks(dir string) string {
 
 // clear removes the folder. Windows does not remove a program at work, and this may be the one, so it moves to where such things are cleared
 // away, or beside the folder when that is on another drive: only the name of such a program can change.
-func (s *setup) clear(path string) error {
+// left is what stays behind a link, see clearLinks.
+func (s *setup) clear(path string) (left []string, err error) {
+	self := ""
 	if s.mine()(s.Self) {
 		name := fmt.Sprintf("dmc-agent-removed-%d.exe", os.Getpid())
-		for _, dir := range []string{os.TempDir(), filepath.Dir(path)} {
+		dirs := []string{os.TempDir(), filepath.Dir(path)}
+		if isLink(path) { // the real folder can be on a drive of its own, and it stays
+			dirs = append(dirs, behindLinks(path))
+		}
+		for _, dir := range dirs {
 			if to := filepath.Join(dir, name); os.Rename(s.Self, to) == nil {
 				s.say("This program itself still runs. It is %s now, and can be deleted at any time.", to)
+				self = to
 				break
 			}
 		}
 	}
-	return remove(path)
-}
-
-// remove removes a folder with programs that have just ended: they may keep their files for a moment.
-func remove(path string) (err error) {
-	for range 10 {
-		if err = os.RemoveAll(path); err == nil {
-			return nil
-		}
-		time.Sleep(lookAgain)
+	if left, err = clearLinks(path, self); err != nil {
+		return left, err
 	}
-	return err
+	return left, remove(path)
 }
 
 func (s *setup) leaves(context.Context) []string { return nil }
 
 func (s *setup) swapApart(context.Context, string) error { return errors.ErrUnsupported }
+
+// takeTurn: see turn. It is a name that this process has for as long as it lives. Nobody owns it, because in Go no thread belongs to anybody.
+func takeTurn(target, _ string) (free func(), err error) {
+	name, err := windows.UTF16PtrFromString(fmt.Sprintf(`Global\dmc-agent-setup-%x`, sha256.Sum256([]byte(strings.ToLower(target)))))
+	if err != nil {
+		return nil, err
+	}
+	h, err := windows.CreateMutex(nil, false, name)
+	switch {
+	case errors.Is(err, windows.ERROR_ALREADY_EXISTS):
+		windows.CloseHandle(h)
+		return nil, errTaken
+	case errors.Is(err, windows.ERROR_ACCESS_DENIED): // it is there, and was made with more rights
+		return nil, errTaken
+	case err != nil:
+		return nil, err
+	}
+	return func() { windows.CloseHandle(h) }, nil
+}
 
 // ---- processes ----
 

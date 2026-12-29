@@ -65,7 +65,11 @@ func (b *bench) prepare() {
 	must(b.T, w.Close())
 	sum := sha256.Sum256(z.Bytes())
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write(z.Bytes()) }))
-	openSSH.from, openSSH.sum = site.URL, hex.EncodeToString(sum[:])
+	openSSH.from, openSSH.sum, openSSH.sums = site.URL, hex.EncodeToString(sum[:]), map[string]string{}
+	for _, name := range serverPrograms {
+		sum := sha256.Sum256([]byte("this is " + name))
+		openSSH.sums[name] = hex.EncodeToString(sum[:])
+	}
 	b.Cleanup(func() {
 		site.Close()
 		if server != nil {
@@ -185,6 +189,8 @@ func usualLeftOut(text string) string {
 	}
 	return text
 }
+
+func (b *bench) updateEnds() {}
 
 func (b *bench) foreign() {
 	tasks[agentName] = taskText("another", "S-1-5-21-1", `C:\Windows\System32\conhost.exe`, `--headless C:\Tools\other.exe agent`)

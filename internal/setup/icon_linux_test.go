@@ -110,7 +110,7 @@ func TestTheIconOfAProgramThatIsTakenBack(t *testing.T) {
 	must(t, err)
 	_, err = f.WriteString("newer")
 	must(t, errors.Join(err, f.Close()))
-	undo, err := s.swap(t.Context(), next, true, nil)
+	undo, err := s.swap(t.Context(), next, nil)
 	must(t, err)
 	second := b.sleeper(b.target(), wordIcon)
 	b.waitsFor(1, b.is)

@@ -489,6 +489,7 @@ PidFile none
 AuthorizedKeysFile "%s"
 AuthenticationMethods publickey
 PasswordAuthentication no
+DisableForwarding yes
 AllowTcpForwarding no
 AllowAgentForwarding no
 LoginGraceTime 20

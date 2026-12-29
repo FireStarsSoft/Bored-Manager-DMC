@@ -702,7 +702,7 @@ func TestLinuxWithContainers(t *testing.T) {
 	out, errs, code := y.add("linux-2", answers...)
 	see(t, errs, "Container jobs too? [y/N]", "2 threads, 2 GiB of RAM, 15 GiB of each drive", "without sudo", "If it says FAILED there, the controller has another file now: Ctrl+C, then dmc agent add linux-2 for a new line.", "Waiting for", "linux-2 takes no container jobs: Docker does not answer there. When it does, type dmc agent add linux-2 again.", "linux-2 is open for jobs")
 	unseen(t, errs, "dmc-agent install --docker") // the line had it
-	see(t, out, "http://192.0.2.10:7443/l;", " --docker\n")
+	see(t, out, "http://192.0.2.10:7443/l && ", " --docker\n")
 	if code != codeOK || strings.Contains(y.file("linux-2.toml"), "docker") {
 		t.Errorf("exit code %d\n%s", code, y.file("linux-2.toml"))
 	}

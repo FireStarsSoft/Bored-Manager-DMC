@@ -54,6 +54,8 @@ type Options struct {
 	Ask      func(ctx context.Context, question string) (answer string) // in small letters
 	Drives   func(own *conf.OwnAgent, program string) []string          // which drives jobs use, and how to choose others with that program, line by line
 	System   System
+
+	turn *turn
 }
 
 // Waits are how long something new may take before it counts as broken.
@@ -88,18 +90,27 @@ type setup struct {
 	called string // as the new code calls this computer
 	have   have
 
-	failed  bool // something that was agreed to
-	unasked bool // the update was not made, because nobody could be asked
-	on      bool // Start at Sign-In was off, and this run has turned it on again
+	failed  bool        // something that was agreed to
+	unasked bool        // the update was not made, because nobody could be asked
+	on      bool        // Start at Sign-In was off, and this run has turned it on again
+	keyed   bool        // Windows: this run has written the file with the keys for jobs
+	wasUp   bool        // the agent was connected before the update
+	gone    func() bool // the window has closed, and the system ends this program within seconds; nil: nobody would tell
+	apart   bool        // this is the update in its own unit: what it says is read only when it has ended
+	lost    bool        // another install has the turn since the update in its own unit has ended
 }
 
 // have is what the last look at the parts has found.
 type have struct {
-	server, key, always bool   // an SSH server that answers; the key for jobs; the agent runs while nobody is signed in
-	port                int64  // of that server
-	print               string // the fingerprint of it
-	inside              bool   // container jobs, or jobs in WSL
-	why, later          string // not inside: why, and what to do
+	server, key, always bool     // an SSH server that answers; the key for jobs; the agent runs while nobody is signed in
+	port                int64    // of that server
+	print               string   // the fingerprint of it
+	inside              bool     // container jobs, or jobs in WSL
+	why, later          string   // not inside: why, and what to do
+	others              []string // the other keys that may sign in, see PublicKey.others; only when a key is named, and is in place
+	keys                string   // the file with them
+	lacks               string   // what is not as it has to be of an SSH server that answers all the same. Then server is false
+	takes               bool     // and jobs go through that one, as before
 }
 
 // part is something that jobs need beside the agent.
@@ -134,6 +145,11 @@ func beginWith(o Options, load func(path string) (*conf.OwnAgent, error)) (*setu
 
 // Install is dmc-agent install.
 func Install(ctx context.Context, o Options) int {
+	if o.turn = new(turn); !o.take(0) {
+		o.Say(takenNow)
+		return Failed
+	}
+	defer o.turn.give()
 	s, code := begin(o)
 	if s == nil {
 		return code
@@ -362,10 +378,12 @@ func (s *setup) agent(ctx context.Context) int {
 				return "The agent stays as it was." + off
 			}
 			return "What this line had installed was taken away again." + off
-		case how == "Updated":
-			return "The new version stays, and the connection that was there before goes on."
-		case how == "Repaired":
-			return "What was repaired stays, and the connection that was there before goes on."
+		case how == "Updated" || how == "Repaired":
+			stays := map[bool]string{true: "The new version stays", false: "What was repaired stays"}[how == "Updated"]
+			if s.wasUp {
+				return stays + ", and the connection that was there before goes on."
+			}
+			return stays + "."
 		}
 		return "The agent stays as it was."
 	}
@@ -377,6 +395,10 @@ func (s *setup) agent(ctx context.Context) int {
 		}
 		s.say("The agent was not installed: %v", err)
 		return Away
+	}
+	if s.lost {
+		s.say("%s: %s. This ends here, because %s.", how, s.target(), takenThen)
+		return Failed
 	}
 	icon := ""
 	if how == installed { // later its file is missing only when somebody has removed it
@@ -507,6 +529,13 @@ func (s *setup) finish(ctx context.Context) int {
 	if s.jobs() && s.have.server && s.have.print != "" {
 		s.say("Fingerprint of this SSH server: %s", s.have.print)
 	}
+	if s.jobs() && s.have.key && len(s.have.others) > 0 {
+		s.say("%s in %s may sign in here too:", count(s.have.others), s.have.keys)
+		for _, line := range shown(s.have.others, mostOthers) {
+			s.say("%s", line)
+		}
+		s.say("To take one away, delete its line there.")
+	}
 	if where, free := s.dockerData(); (s.Docker || s.WSL) && s.have.inside && where != "" && !slices.ContainsFunc(s.own.Reads(s.Home).Drives, func(d conf.Drive) bool { return driveOf(d.Folder) == where }) {
 		text := fmt.Sprintf("Docker keeps its data on %s, %d GiB free. Container jobs write there, and dmc does not watch %s.", where, free>>30, where)
 		if where != "/" { // jobs get no folder of their own there
@@ -549,8 +578,21 @@ func (s *setup) able() {
 		s.say("%s is measured, and takes no job.", s.name())
 		return
 	}
-	if !h.server || !h.key {
-		s.say("%s is measured but takes no job: %s.", s.name(), map[bool]string{true: "the key for jobs is missing", false: "there is no SSH server for jobs that answers"}[h.server])
+	if h.takes {
+		again := "install"
+		if s.Key.text != "" {
+			again += " --jobs " + s.Key.text
+		}
+		s.say("The SSH server for jobs answers, and is not as it has to be: %s. Jobs go through it as before. To put that right: %s", h.lacks, s.typed(again))
+	} else if !h.server || !h.key {
+		why := "there is no SSH server for jobs that answers"
+		switch {
+		case h.lacks != "":
+			why = "the SSH server for jobs answers, and is not as it has to be: " + h.lacks
+		case h.server:
+			why = "the key for jobs is missing"
+		}
+		s.say("%s is measured but takes no job: %s.", s.name(), why)
 		if s.Key.text != "" {
 			s.say("To change that later: %s", s.typed("install --jobs "+s.Key.text))
 			s.say("After that, on your PC: dmc agent add %s", s.name())

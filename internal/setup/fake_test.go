@@ -54,6 +54,8 @@ type bench struct {
 	stop  func()                                                // ends the agent; nil: it does not run
 	began int                                                   // how often it was started
 	force bool                                                  // it is ended as Windows ends a program, so its status stays
+	keeps string                                                // why no agent is connected just now, whatever its version; empty: nothing keeps it out
+	mute  int                                                   // the start with this number makes an agent that has no connection yet, and says nothing of it
 }
 
 func must(t testing.TB, err error) {
@@ -226,6 +228,7 @@ func (b *bench) start() {
 	text, err := os.ReadFile(b.target())
 	b.mu.Lock()
 	b.began++
+	nth := b.began
 	b.mu.Unlock()
 	if err != nil || string(text) == deadAgent {
 		return
@@ -251,6 +254,14 @@ func (b *bench) start() {
 				if s.Since = up; string(text) != lostAgent {
 					s.State, s.Why = host.Up, ""
 				}
+				b.mu.Lock()
+				if b.keeps != "" && (s.State == host.Up || !strings.HasPrefix(b.keeps, "the door says")) { // else it does not come so far
+					s.State, s.Why = host.Lost, b.keeps
+				}
+				if b.mute == nth {
+					s.State, s.Why = host.Lost, ""
+				}
+				b.mu.Unlock()
 			}
 			j, _ := json.Marshal(s)
 			os.MkdirAll(filepath.Dir(b.files.Status), 0o700)
@@ -352,6 +363,7 @@ type fakeDoor struct {
 	away    bool   // the controller
 	joins   int
 	keys    []pin.Fingerprint
+	close   func() // nothing answers at its address any more
 }
 
 func newDoor(t *testing.T) *fakeDoor {
@@ -361,7 +373,7 @@ func newDoor(t *testing.T) *fakeDoor {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	must(t, err)
 	t.Cleanup(func() { l.Close() })
-	d := &fakeDoor{T: t, key: k, address: l.Addr().String()}
+	d := &fakeDoor{T: t, key: k, address: l.Addr().String(), close: func() { l.Close() }}
 	go func() {
 		for {
 			c, err := l.Accept()

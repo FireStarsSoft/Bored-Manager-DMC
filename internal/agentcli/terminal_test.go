@@ -19,6 +19,15 @@ import (
 const inTerminal = "DMC_TEST_IN_TERMINAL"
 
 func TestMain(m *testing.M) {
+	if dir := os.Getenv("DMC_TEST_COMMAND"); dir != "" { // what the way back starts
+		time.Sleep(time.Second)
+		os.WriteFile(filepath.Join(dir, "command"), nil, 0o600)
+		os.Exit(0)
+	}
+	if dir := os.Getenv("DMC_TEST_GONE"); dir != "" {
+		os.WriteFile(filepath.Join(dir, "said"), []byte(afterTheEnd(dir)), 0o600)
+		os.Exit(0)
+	}
 	if os.Getenv(inTerminal) == "" {
 		os.Exit(m.Run())
 	}

@@ -401,7 +401,7 @@ func (s *server) tell(ctx context.Context) {
 		}
 		s.state, s.conn, s.why = n.State, conn, ""
 	}
-	if n.Why != s.why && n.Why != "" && n.Why != first {
+	if n.Why != s.why && n.Why != "" && n.Why != First {
 		s.o.Say(map[bool]string{true: "the controller did not use the last report: ", false: "not connected: "}[n.State == Up] + n.Why)
 	}
 	s.why, n.Since = n.Why, s.since
@@ -487,8 +487,8 @@ func (s *server) miss(seen []read.Seen) {
 	s.gones = now
 }
 
-// first is the state of an agent whose connection is new. CPU needs two rounds, so its first report takes some seconds.
-const first = "the connection is there, and the first report is on its way"
+// First is the Why of an agent whose connection is new. CPU needs two rounds, so its first report takes some seconds.
+const First = "the connection is there, and the first report is on its way"
 
 // into fills in what the connections say. When they are up, it returns the last report, when the connection was made and when the
 // answer to that report came.
@@ -514,7 +514,7 @@ func (l *line) into(n *Status) (rep *wire.Report, conn, used time.Time) {
 		return nil, conn, used
 	case a.Report == nil || a.Used.Before(st.Since):
 		if n.Why = a.Refused; n.Why == "" {
-			n.Why = first
+			n.Why = First
 		}
 		return nil, conn, used
 	}

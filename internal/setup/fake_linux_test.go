@@ -6,13 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 )
 
-var asking = []string{"systemctl --user show", "is-enabled", "systemctl show", "show-user", "id -nG", "docker version"}
+var asking = []string{"systemctl --user show", "is-enabled", "systemctl show", "show-user", "id -nG", "id -un", "docker version"}
 
 // linux is what this computer has beside the files.
 var linux struct {
@@ -20,6 +21,7 @@ var linux struct {
 	enabled bool              // the unit of the agent
 	linger  bool
 	groups  string
+	name    string // of this account; empty: the system cannot tell it
 	docker  string // what it answers
 	dockErr error
 	icons   []string // which program was each icon that was started
@@ -39,7 +41,7 @@ var update struct {
 
 func (b *bench) prepare() {
 	linux.units, linux.enabled, linux.linger, linux.groups, linux.docker, linux.dockErr = map[string]string{}, false, false, b.who, "", nil
-	linux.icons, linux.iconErr = nil, nil
+	linux.icons, linux.iconErr, linux.name = nil, nil, b.who
 	b.put("/etc/os-release", "NAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\nPRETTY_NAME=\"Ubuntu 24.04 LTS\"\n", 0o644)
 	update.state, update.stop, update.ended, update.journal, update.dies, update.quietly = "", nil, nil, nil, false, false
 	b.Cleanup(func() {
@@ -111,6 +113,11 @@ func (b *bench) system(_ context.Context, name string, args ...string) (string, 
 		return map[bool]string{true: "Linger=yes\n", false: "Linger=no\n"}[linux.linger], nil
 	case strings.HasPrefix(line, "id -nG"):
 		return linux.groups + "\n", nil
+	case line == "id -un":
+		if linux.name == "" {
+			return "", errors.New("id: exit status 1: cannot find name for user ID 1000")
+		}
+		return linux.name + "\n", nil
 	case strings.HasPrefix(line, "docker version"):
 		return linux.docker, linux.dockErr
 	case strings.HasPrefix(line, "systemd-run ") && slices.ContainsFunc(args, func(a string) bool { return a == "--wait" || a == "--pipe" || a == "--pty" }):
@@ -135,18 +142,33 @@ func (b *bench) system(_ context.Context, name string, args ...string) (string, 
 			defer update.Unlock()
 			update.journal = append(update.journal, line)
 		}
+		after := ""
+		for _, a := range args {
+			if text, ok := strings.CutPrefix(a, "--property=ExecStopPost="); ok {
+				after = text
+			}
+		}
 		ctx, stop := context.WithCancel(context.Background()) // it does not end with who has started it
 		ended := make(chan struct{})
 		update.state, update.stop, update.ended = "active", stop, ended
 		go func() {
 			defer close(ended)
-			state := "failed"
-			if update.quietly || !update.dies && Swap(ctx, o) == OK {
-				state = "inactive"
+			state, code, status := "failed", "killed", "9"
+			defer func() { // also when a test has ended it on its way
+				b.afterwards(after, code, status)
+				update.Lock()
+				defer update.Unlock()
+				update.state = state
+			}()
+			switch {
+			case update.quietly:
+				state, status = "inactive", "15"
+			case !update.dies:
+				n := Swap(ctx, o)
+				if code, status = "exited", fmt.Sprint(n); n == OK {
+					state = "inactive"
+				}
 			}
-			update.Lock()
-			defer update.Unlock()
-			update.state = state
 		}()
 	case strings.HasPrefix(line, "systemd-run --user --quiet --collect --unit=dmc-agent-icon-"):
 		c, _ := os.ReadFile(args[len(args)-2])
@@ -170,6 +192,37 @@ func (b *bench) system(_ context.Context, name string, args ...string) (string, 
 		return "", errors.New("unknown")
 	}
 	return "", nil
+}
+
+// afterwards runs what a unit has as its ExecStopPost, in the shell itself, with a systemctl that only writes down what it is told.
+func (b *bench) afterwards(text, code, status string) {
+	script, ok := strings.CutPrefix(text, "-/bin/sh -c '")
+	script, whole := strings.CutSuffix(script, "'")
+	if !ok || !whole || strings.ContainsAny(script, "'\\%") || strings.Contains(script, "${") { // systemd would read these
+		if text != "" {
+			b.Errorf("systemd does not take %q as it stands", text)
+		}
+		return
+	}
+	dir := filepath.Join(b.dir, "down", "after")
+	os.MkdirAll(dir, 0o700)
+	os.Remove(filepath.Join(dir, "told"))
+	os.WriteFile(filepath.Join(dir, "systemctl"), []byte("#!/bin/sh\necho \"$@\" >"+filepath.Join(dir, "told")+"\n"), 0o700)
+	c := exec.Command("/bin/sh", "-c", script)
+	c.Env = []string{"PATH=" + dir, "EXIT_CODE=" + code, "EXIT_STATUS=" + status}
+	if out, err := c.CombinedOutput(); err != nil {
+		b.Errorf("%s: %v, %s", script, err, out)
+	}
+	if told, err := os.ReadFile(filepath.Join(dir, "told")); err == nil {
+		b.run(context.Background(), "systemctl", strings.Fields(string(told))...)
+	}
+}
+
+// updateEnds waits until the unit of an update has ended.
+func (b *bench) updateEnds() {
+	if update.ended != nil {
+		<-update.ended
+	}
 }
 
 func (b *bench) foreign() {

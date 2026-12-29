@@ -413,7 +413,7 @@ func TestThePastedLine(t *testing.T) {
 					t.Skip("there is neither curl nor wget here")
 				}
 			}
-			cmd = exec.Command("sh", "-c", "cd; rm -f dmc-agent; u=http://"+address+"/l; (curl -fsS $u || wget -qO- $u) > dmc-agent && echo '"+hash+
+			cmd = exec.Command("sh", "-c", "cd ~ && rm -f dmc-agent && u=http://"+address+"/l && (curl -fsS $u || wget -qO- $u) > dmc-agent && echo '"+hash+
 				"  dmc-agent' | sha256sum -c && chmod +x dmc-agent && ./dmc-agent stand-setup install --join "+join)
 		}
 		cmd.Env = append(append(os.Environ(), "LocalAppData="+c.dir), c.more...)

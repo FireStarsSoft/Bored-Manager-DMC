@@ -298,6 +298,30 @@ func (s *setup) endIcon() (again func() error) {
 // ownGroup keeps a Ctrl-C in this terminal away from a command.
 func ownGroup() *syscall.SysProcAttr { return &syscall.SysProcAttr{Setpgid: true} }
 
+// takeTurn: see turn. The home folder is locked, which keeps nobody from using it: it is there before anything is installed, and it is that of the unit
+// of an update too.
+func takeTurn(_, home string) (free func(), err error) {
+	f, err := os.Open(home)
+	if err != nil {
+		return nil, err
+	}
+	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		f.Close()
+		if errors.Is(err, unix.EWOULDBLOCK) {
+			err = errTaken
+		}
+		return nil, err
+	}
+	return func() {
+		unix.Flock(int(f.Fd()), unix.LOCK_UN) // a program that is started at this moment has a copy of the file until it runs
+		f.Close()
+	}, nil
+}
+
+// afterUpdate is what systemd does when the unit of an update has ended. One that was ended by force can have stopped the agent, and nobody else would
+// start it again. One that has come to its end by itself, with 0 or 1, has left all as it has to be. When the agent runs or is gone, nothing happens.
+const afterUpdate = `-/bin/sh -c '[ "$EXIT_CODE" = exited ] && [ "$EXIT_STATUS" -le 1 ] || systemctl --user start ` + agentName + `.service'`
+
 // swapApart lets the new program take its place by itself. Then it does not matter that the session here can end with the agent.
 func (s *setup) swapApart(ctx context.Context, staged string) error {
 	program := staged
@@ -305,17 +329,26 @@ func (s *setup) swapApart(ctx context.Context, staged string) error {
 		program = s.target() // only its service changes
 	}
 	const unit = agentName + "-update"
+	s.say("%s", strings.TrimSpace(map[bool]string{true: "The repair", false: "The update"}[staged == ""]+
+		" goes on by itself now, also when this session ends. "+s.awaits(s.trial(staged, false), staged))) // the unit does not hear of a new code
 	os.Remove(wordsName(s.target())) // those of an update whose session was cut
 	before, _ := sum(s.target())
 	still := context.WithoutCancel(ctx)                                         // it goes on without this program, so somebody has to see how it ends
 	s.System.Run(still, "systemctl", "--user", "reset-failed", unit+".service") // one that has failed before keeps the name
 	// Not with --wait: that needs the bus of the user, which a small system does not have. All else here gets by without it.
-	_, failed := s.System.Run(still, "systemd-run", "--user", "--quiet", "--unit="+unit, program, SwapWord)
+	s.turn.give() // it is that of the unit now
+	_, failed := s.System.Run(still, "systemd-run", "--user", "--quiet", "--unit="+unit, "--property=ExecStopPost="+afterUpdate, program, SwapWord)
 	stop := ctx.Done()
 	for end := time.Now().Add(runMost); time.Now().Before(end); {
 		out, err := s.System.Run(still, "systemctl", "--user", "show", unit+".service", "--property=ActiveState")
 		state := strings.TrimPrefix(strings.TrimSpace(out), "ActiveState=")
 		if err == nil && (state == "inactive" || state == "failed") {
+			if !s.take(0) { // what lies here is of the other one now
+				if s.lost = alike(s.Self, s.target()); s.lost {
+					return nil
+				}
+				return fmt.Errorf("nobody can tell here how the update has ended, because %s", takenThen)
+			}
 			os.Remove(staged)
 			b, _ := os.ReadFile(wordsName(s.target()))
 			os.Remove(wordsName(s.target()))
@@ -334,8 +367,10 @@ func (s *setup) swapApart(ctx context.Context, staged string) error {
 			return s.withoutWords(before, failed, "journalctl --user -u "+unit+" says more")
 		}
 		select {
-		case <-stop: // it takes back what it has done by then
-			stop = nil
+		case <-stop: // it takes back what it has done by then, unless only the session here has ended
+			if stop = nil; errors.Is(context.Cause(ctx), ErrGone) {
+				continue
+			}
 			s.System.Run(still, "systemctl", "--user", "kill", "--kill-who=main", "--signal=SIGINT", unit+".service")
 		case <-time.After(lookAgain):
 		}
@@ -347,7 +382,7 @@ func (s *setup) swapApart(ctx context.Context, staged string) error {
 // is the hash of the program that was there. failed is why it could not be started, or nil.
 func (s *setup) withoutWords(before []byte, failed error, more string) error {
 	now, err := sum(s.target())
-	_, works := s.status()
+	works := s.wait(context.Background(), false, s.Waits.Start) == "" // see afterUpdate: it may begin just now
 	stays := works && err == nil && bytes.Equal(now, before)
 	why := errors.New("the update was ended before it was done")
 	switch {
@@ -593,7 +628,20 @@ func (s *setup) mine() func(path string) bool {
 	}
 }
 
-func (s *setup) clear(path string) error { return os.RemoveAll(path) }
+func (s *setup) clear(path string) (left []string, err error) {
+	if left, err = clearLinks(path, ""); err != nil {
+		return left, err
+	}
+	return left, os.RemoveAll(path)
+}
+
+// behindLinks is the name of a folder without the links on the way to it.
+func behindLinks(dir string) string {
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		return real
+	}
+	return dir
+}
 
 // leaves names what was added here with a yes, or may have been, and stays.
 func (s *setup) leaves(ctx context.Context) (list []string) {
@@ -614,7 +662,7 @@ func (s *setup) leaves(ctx context.Context) (list []string) {
 	}
 	if program := s.find("docker", "/usr/bin/docker"); program != "" {
 		text := "Docker, " + program
-		if groups, _ := s.System.Run(ctx, "id", "-nG", s.user); slices.Contains(strings.Fields(groups), "docker") {
+		if groups, _ := s.System.Run(ctx, "id", "-nG", s.asked(ctx)); slices.Contains(strings.Fields(groups), "docker") {
 			text += ", and " + s.short() + " in the group docker"
 		}
 		list = append(list, text)

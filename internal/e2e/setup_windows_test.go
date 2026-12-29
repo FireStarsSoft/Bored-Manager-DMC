@@ -83,6 +83,14 @@ func TestTheRealServerForJobs(t *testing.T) {
 	if out, err := call("key-for-jobs", "127.0.0.1", "echo %OS% has said it"); err != nil || !strings.Contains(out, "Windows_NT has said it") {
 		t.Errorf("a job cannot sign in: %v, %s", err, out)
 	}
+	keys := filepath.Join(c.dir, "dmc-agent", "openssh", "authorized_keys") // the server passes over a byte order mark, and the installer counts on that
+	b, err := os.ReadFile(keys)
+	if err := errors.Join(err, os.WriteFile(keys, append([]byte("\ufeff"), b...), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := call("key-for-jobs", "127.0.0.1", "echo in"); err != nil {
+		t.Errorf("behind a byte order mark the key does not count: %v, %s", err, out)
+	}
 	if out, err := call("another-key", "127.0.0.1", "echo in"); err == nil {
 		t.Errorf("another key signs in: %s", out)
 	}

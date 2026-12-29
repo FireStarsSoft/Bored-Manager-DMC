@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -17,8 +18,9 @@ type release struct {
 	version string // as Microsoft calls it, also in the address of the file
 	from    string
 	file    string
-	sum     string // SHA-256
-	inside  string // the folder in the archive
+	sum     string            // SHA-256
+	inside  string            // the folder in the archive
+	sums    map[string]string // SHA-256 of each of serverPrograms
 }
 
 var openSSH = release{
@@ -27,12 +29,39 @@ var openSSH = release{
 	from:    "https://github.com/PowerShell/Win32-OpenSSH/releases/download",
 	file:    "OpenSSH-Win64.zip",
 	inside:  "OpenSSH-Win64",
+	sums: map[string]string{
+		"sshd.exe":         "00d61610a0965b42cc9a9cd401dae8983fe77d5394697f074d776bb68ce6ff0a",
+		"sshd-session.exe": "c4c664eac726e23d82f6ff0039298b8f04457f38a7527669f10e2ae067268a1f",
+		"sshd-auth.exe":    "6f1e5e4e8f245fa2f2884429ac26c458e3c6e102fa95b8ae629185688e49ba56",
+		"sftp-server.exe":  "5f5df08dfa1fb659d0f6eb96f0f942c2bd0852670ba79ff9107578142568e2cf",
+		"ssh-keygen.exe":   "a7370caccfe212af57f10f0b87e366a8977139dc08146106d2b80d1433b85b38",
+		"libcrypto.dll":    "b4cbfd202d52ec0f094bfa328414c74b05b51234df95d2eb42e5fdb47160c9b5",
+	},
 }
 
 func (r release) url() string { return r.from + "/" + r.version + "/" + r.file }
 
 // serverPrograms are those without which no session works.
 var serverPrograms = []string{"sshd.exe", "sshd-session.exe", "sshd-auth.exe", "sftp-server.exe", "ssh-keygen.exe", "libcrypto.dll"}
+
+// releaseFolder is a folder with the programs of a release, of whatever version: the one in use, one that is unpacked just now, and one that was
+// moved out of the way. The archive itself calls its folder otherwise, and so does whoever unpacks one by hand.
+var releaseFolder = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+p[0-9]+(-[a-zA-Z]+)?(\.new|\.broken-[0-9]+)?$`)
+
+// releaseFiles are the names of all that the archive has, in the folder of dmc-agent, see ownFiles.
+var releaseFiles = []string{
+	"openssh/<release>/ssh.exe", "openssh/<release>/ssh-add.exe", "openssh/<release>/ssh-agent.exe", "openssh/<release>/ssh-keygen.exe", "openssh/<release>/ssh-keyscan.exe",
+	"openssh/<release>/ssh-pkcs11-helper.exe", "openssh/<release>/ssh-shellhost.exe", "openssh/<release>/ssh-sk-helper.exe",
+	"openssh/<release>/sshd.exe", "openssh/<release>/sshd-auth.exe", "openssh/<release>/sshd-session.exe",
+	"openssh/<release>/sftp.exe", "openssh/<release>/sftp-server.exe", "openssh/<release>/scp.exe", "openssh/<release>/libcrypto.dll",
+	"openssh/<release>/fixhostfilepermissions.ps1", "openssh/<release>/fixuserfilepermissions.ps1", "openssh/<release>/install-sshd.ps1", "openssh/<release>/uninstall-sshd.ps1",
+	"openssh/<release>/opensshutils.psd1", "openssh/<release>/opensshutils.psm1", "openssh/<release>/license.txt", "openssh/<release>/notice.txt",
+	"openssh/<release>/moduli", "openssh/<release>/openssh-events.man", "openssh/<release>/sshd_config_default",
+	"openssh/<release>/_manifest/spdx_[0-9]*/bsi.cose", "openssh/<release>/_manifest/spdx_[0-9]*/bsi.json",
+	"openssh/<release>/_manifest/spdx_[0-9]*/manifest.cat", "openssh/<release>/_manifest/spdx_[0-9]*/manifest.spdx.cose",
+	"openssh/<release>/_manifest/spdx_[0-9]*/manifest.spdx.json", "openssh/<release>/_manifest/spdx_[0-9]*/manifest.spdx.json.sha256",
+	"openssh/<release>/_manifest/spdx_[0-9]*/esrpclientlogs[0-9]*.json",
+}
 
 // mostArchive is far above what the archive has, in it and unpacked.
 const mostArchive = 256 << 20
@@ -102,6 +131,7 @@ PidFile none
 AuthorizedKeysFile %s
 AuthenticationMethods publickey
 PasswordAuthentication no
+DisableForwarding yes
 AllowTcpForwarding no
 AllowAgentForwarding no
 PerSourcePenalties no

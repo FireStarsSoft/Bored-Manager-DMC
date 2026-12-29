@@ -47,6 +47,7 @@ PidFile none
 AuthorizedKeysFile "D:/100%% anna/authorized_keys"
 AuthenticationMethods publickey
 PasswordAuthentication no
+DisableForwarding yes
 AllowTcpForwarding no
 AllowAgentForwarding no
 PerSourcePenalties no
@@ -64,7 +65,7 @@ Subsystem sftp "D:/100% anna/` + openSSH.version + `/sftp-server.exe"
 func TestTheServerOfAFormerVersionEnds(t *testing.T) {
 	b := newBench(t)
 	s, _ := begin(b.options())
-	former := filepath.Join(s.openssh().dir, "9.9.0")
+	former := filepath.Join(s.openssh().dir, "9.9.0.0p1-Preview")
 	for _, name := range []string{"sshd.exe", "sshd-session.exe"} {
 		must(t, copyFile(os.Args[0], filepath.Join(former, name)))
 	}
