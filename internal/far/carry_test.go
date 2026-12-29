@@ -119,7 +119,9 @@ func (c *computer) carried() (owner, *twoWay) {
 	if !a.OK {
 		c.Fatalf("%+v", a)
 	}
-	return o, <-c.came
+	ssh := <-c.came
+	synctest.Wait() // the door has said yes, but the agent may not have read that and counted yet
+	return o, ssh
 }
 
 // count is how many connections the agent and the door say there are.

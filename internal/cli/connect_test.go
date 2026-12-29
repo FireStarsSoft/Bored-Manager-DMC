@@ -207,6 +207,7 @@ func TestConnectPassWithADoorThatDoesNotAnswer(t *testing.T) {
 				io.Copy(io.Discard, conn)
 				<-t.Context().Done()
 			}
+			time.Sleep(50 * time.Millisecond) // Windows now and then loses an end that comes at once
 			conn.Close()
 		}()
 		var out, errs bytes.Buffer
