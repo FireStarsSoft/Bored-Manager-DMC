@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
 )
 
 // Options are what [Job] and [Hold] work with.

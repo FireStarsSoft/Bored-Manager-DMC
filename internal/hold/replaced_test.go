@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
 )
 
 func (p *place) list(q Request) []Found {

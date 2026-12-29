@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // From the readings of two agents, through the gateway, the socket, the loop and the disk, to what a person and a program see; and

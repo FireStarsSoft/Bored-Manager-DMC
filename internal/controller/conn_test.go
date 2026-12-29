@@ -14,7 +14,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 func TestTheNewestConnectionCounts(t *testing.T) {

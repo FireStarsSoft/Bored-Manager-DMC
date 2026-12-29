@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/door"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/door"
 )
 
 func account(t *testing.T) string {

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // oneMachine is this computer alone, so that nothing else is measured.

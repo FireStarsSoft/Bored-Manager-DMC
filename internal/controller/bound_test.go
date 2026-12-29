@@ -8,8 +8,8 @@ import (
 	"testing/synctest"
 	"unicode/utf8"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // kept is how much of an agent's words there is: in memory only, and in the state as it was stored last.

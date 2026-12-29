@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
-	"github.com/FireStarsSoft/DevMachinesController/internal/door"
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/door"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // note is what a mark says beside being there, see conf.MarkName. Two things hold as long as only this package makes and removes marks:

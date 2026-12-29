@@ -8,11 +8,11 @@ import (
 	"slices"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/hold"
-	"github.com/FireStarsSoft/DevMachinesController/internal/link"
-	"github.com/FireStarsSoft/DevMachinesController/internal/run"
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/hold"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/link"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/run"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // afar is a job of dmc run --there, with the way to the computer where its commands are.

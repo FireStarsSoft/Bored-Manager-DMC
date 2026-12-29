@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // withDrives is a computer with two drives. They are folders in its home folder, and the controller hears of sizes that no real one has.

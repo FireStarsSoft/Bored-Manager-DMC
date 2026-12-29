@@ -25,7 +25,7 @@ in `program` of `client.toml`, `~` works too: the login shell of the user on the
   nobody else can change what new computers run:
 
   ```
-  V="-X github.com/FireStarsSoft/DevMachinesController/internal/host.Version=<version>"
+  V="-X github.com/FireStarsSoft/Bored-Manager-DMC/internal/host.Version=<version>"
   CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags "$V" -o dist/agent-linux ./cmd/dmc-agent
   CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$V" -o dist/agent-windows.exe ./cmd/dmc-agent
   ```

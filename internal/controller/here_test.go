@@ -10,7 +10,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // An agent hears why its machines take no new job: with the first report of a connection, and once each time it changes.

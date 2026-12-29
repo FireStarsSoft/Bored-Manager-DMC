@@ -10,11 +10,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
-	"github.com/FireStarsSoft/DevMachinesController/internal/hold"
-	"github.com/FireStarsSoft/DevMachinesController/internal/read"
-	"github.com/FireStarsSoft/DevMachinesController/internal/setup"
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/hold"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/read"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/setup"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 const onWindows = runtime.GOOS == "windows"

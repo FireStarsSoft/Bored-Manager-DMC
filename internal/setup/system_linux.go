@@ -19,8 +19,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/host"
-	"github.com/FireStarsSoft/DevMachinesController/internal/tray"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/host"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/tray"
 )
 
 // inOwnUnit: the session that asks for an update may go through the agent that ends with it.

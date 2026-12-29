@@ -10,13 +10,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
-	"github.com/FireStarsSoft/DevMachinesController/internal/door"
-	"github.com/FireStarsSoft/DevMachinesController/internal/host"
-	"github.com/FireStarsSoft/DevMachinesController/internal/link"
-	"github.com/FireStarsSoft/DevMachinesController/internal/speed"
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/door"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/host"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/link"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/speed"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // speedWithin is how long a measurement may take from its begin on. The limits of the door are less than that. Tests shorten it.

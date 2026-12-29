@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
-	"github.com/FireStarsSoft/DevMachinesController/internal/pin"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/pin"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // Before a computer joins, it measures what its agent will measure: the drives of agent.toml, and without any the one with the home folder.

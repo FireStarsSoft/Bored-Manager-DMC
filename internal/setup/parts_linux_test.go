@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
 )
 
 // named is what was said with the names of this test replaced by those of an example.

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // Every text about a job to which nobody is connected says it, with when it ends: somebody may still want to save it.

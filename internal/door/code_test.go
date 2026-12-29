@@ -10,8 +10,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/pin"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/pin"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 func wantCheck(secret string) string { return `{"want":"check","secret":"` + secret + `"}` + "\n" }

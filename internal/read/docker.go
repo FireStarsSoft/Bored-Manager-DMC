@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 const (

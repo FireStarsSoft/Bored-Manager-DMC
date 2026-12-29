@@ -11,10 +11,10 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
-	"github.com/FireStarsSoft/DevMachinesController/internal/host"
-	"github.com/FireStarsSoft/DevMachinesController/internal/link"
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/host"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/link"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // agentMain is dmc agent. It runs until it is told to stop, or until the controller does not want it.

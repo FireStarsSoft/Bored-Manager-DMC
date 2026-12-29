@@ -4,9 +4,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/board"
-	"github.com/FireStarsSoft/DevMachinesController/internal/sched"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/board"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/sched"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // here is what the agent of a connection has not heard yet of its machines, or nil. It is asked once for each answer to a report.

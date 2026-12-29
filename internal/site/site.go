@@ -17,10 +17,10 @@ import (
 	"slices"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
-	"github.com/FireStarsSoft/DevMachinesController/internal/door"
-	"github.com/FireStarsSoft/DevMachinesController/internal/link"
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/door"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/link"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // Format is the number of this language. A new field, or something more to want, does not change it.

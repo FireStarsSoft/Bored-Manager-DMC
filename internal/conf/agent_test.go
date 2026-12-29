@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/pin"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/pin"
 )
 
 const (

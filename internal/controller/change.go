@@ -6,10 +6,10 @@ import (
 	"slices"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/board"
-	"github.com/FireStarsSoft/DevMachinesController/internal/sched"
-	"github.com/FireStarsSoft/DevMachinesController/internal/store"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/board"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/sched"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/store"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 const (

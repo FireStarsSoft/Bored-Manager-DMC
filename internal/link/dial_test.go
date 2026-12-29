@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // The test program is also the stand-in for ssh. Its first arguments say so.

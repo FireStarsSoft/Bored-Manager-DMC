@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // isApart: nobody is connected to this job, and it goes on, or stands still, on its machine.

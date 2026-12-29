@@ -13,7 +13,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/host"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/host"
 )
 
 // The tasks of this user: the agent, and the SSH server for jobs, which only a computer with jobs has.

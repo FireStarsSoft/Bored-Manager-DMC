@@ -13,12 +13,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
-	"github.com/FireStarsSoft/DevMachinesController/internal/host"
-	"github.com/FireStarsSoft/DevMachinesController/internal/page"
-	"github.com/FireStarsSoft/DevMachinesController/internal/pin"
-	"github.com/FireStarsSoft/DevMachinesController/internal/setup"
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/host"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/page"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/pin"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/setup"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // pageFlag stands behind connect when the page has started it. Nobody types it. The steps then come as a line of JSON, and that line is the

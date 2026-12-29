@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
 )
 
 // Job is dmc-agent job: it finds or starts the holder, and then only copies. What it says itself is said in the language of a holder.

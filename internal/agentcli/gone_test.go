@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/setup"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/setup"
 )
 
 // Who closes the window or signs out in the middle of an update has not asked for a computer without an agent: there has to be time for the way

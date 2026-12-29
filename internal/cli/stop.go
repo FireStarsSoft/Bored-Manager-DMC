@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/hold"
-	"github.com/FireStarsSoft/DevMachinesController/internal/link"
-	"github.com/FireStarsSoft/DevMachinesController/internal/run"
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/hold"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/link"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/run"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // releaseAgain is how often dmc stop tries to give a seat back, and stopTime how long it waits for the end of the commands. Tests have less.

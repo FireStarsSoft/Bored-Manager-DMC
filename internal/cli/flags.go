@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
 )
 
 // newFlags makes the flags of a command. What goes wrong is said by parse.

@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // farAway is a controller with one machine of each sort. Everything but a read is answered with code 3.

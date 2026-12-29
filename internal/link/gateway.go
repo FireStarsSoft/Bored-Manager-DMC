@@ -7,7 +7,7 @@ import (
 	"net"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // lastWords is how long what the controller has said may still take on its way out, after ssh or the controller has gone. A test

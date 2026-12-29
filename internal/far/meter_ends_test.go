@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/speed"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/speed"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // captive is an agent that may measure so many bytes in a day, and stands at a door that somebody has captured. Such a door gives, and

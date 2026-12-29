@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/far"
-	"github.com/FireStarsSoft/DevMachinesController/internal/host"
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/far"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/host"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // agentName is that of the service or the task of the agent.

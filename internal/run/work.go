@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/link"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/link"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // work runs the command in the seat and says how it ended. gone is the state, when the seat is gone before the work has ended.

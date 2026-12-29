@@ -4,9 +4,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/read"
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/read"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // Match finds the work of each job in one round of one machine. seats are all that the agent knows, in the order in which they were

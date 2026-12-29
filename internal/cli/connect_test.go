@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
-	"github.com/FireStarsSoft/DevMachinesController/internal/door"
-	"github.com/FireStarsSoft/DevMachinesController/internal/link"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/door"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/link"
 )
 
 // over is an ssh to the machine of the controller, and says this. Then it ends as an ssh does.

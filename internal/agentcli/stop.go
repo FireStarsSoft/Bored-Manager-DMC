@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/hold"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/hold"
 )
 
 // stopTime is only replaced by tests.

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 var all = []string{"GET /_ping", "GET /v1.51/info", "GET /v1.51/containers/json?all=1"}

@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/sched"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/sched"
 )
 
 // Plan is a machine that dmc agent add puts into the folder machines.d, in a file of its own.

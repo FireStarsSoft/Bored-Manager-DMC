@@ -17,8 +17,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
-	"github.com/FireStarsSoft/DevMachinesController/internal/program"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/program"
 )
 
 // holder is one command with everything that is known of it. One that has ended, or was lost, is made again from the disk.

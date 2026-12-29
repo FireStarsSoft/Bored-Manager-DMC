@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/setup"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/setup"
 )
 
 // The question before Quit speaks of the times that stand in agent.toml, also when they were changed since the icon is there.

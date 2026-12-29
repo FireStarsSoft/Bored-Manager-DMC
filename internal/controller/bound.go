@@ -7,8 +7,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/sched"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/sched"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // What an agent says stays in memory, and some of it in the state, which is written as a whole again and again. An agent whose key was stolen

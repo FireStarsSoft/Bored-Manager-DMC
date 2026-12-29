@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/link"
-	"github.com/FireStarsSoft/DevMachinesController/internal/read"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/link"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/read"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 func TestNoAgentInWSL(t *testing.T) {

@@ -16,7 +16,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/host"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/host"
 )
 
 // street is a bus of its own, with nothing on it but what a test puts there.

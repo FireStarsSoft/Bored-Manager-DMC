@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/sched"
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/sched"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // The names are not in the order of the alphabet, and one runner stands before the nodes.

@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // SSH returns the path of the ssh that every connection here uses.

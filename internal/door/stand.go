@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/pin"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/pin"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // stand keeps the way on which the door can call an agent. rest came with its first line.

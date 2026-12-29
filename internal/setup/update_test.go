@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/host"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/host"
 )
 
 // Whatever is up or down when an update is typed, and from wherever, there is an agent that runs afterwards. A good version is not taken back for

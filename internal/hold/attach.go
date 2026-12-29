@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
 )
 
 // Found is one command of a job, as it stands on the disk of the other computer.

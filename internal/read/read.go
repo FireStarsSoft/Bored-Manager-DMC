@@ -8,7 +8,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // Options say what to read. They come from the configuration on this computer.

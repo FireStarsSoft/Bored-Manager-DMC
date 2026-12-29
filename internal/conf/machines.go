@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/sched"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/sched"
 )
 
 // The kinds of a machine, as in package view, which this one does not import.

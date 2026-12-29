@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // vmMost is how long wsl.exe may take for one thing, also when the caller sets no time.

@@ -14,8 +14,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/pin"
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/pin"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // invitation is what stands in an install line.

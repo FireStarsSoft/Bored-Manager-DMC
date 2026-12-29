@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/link"
-	"github.com/FireStarsSoft/DevMachinesController/internal/site"
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/link"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/site"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 const bigRunner = "[runner.big]\nnode = \"win-2\"\nlabels = [\"windows\"]\nssh = \"win-2\"\n"

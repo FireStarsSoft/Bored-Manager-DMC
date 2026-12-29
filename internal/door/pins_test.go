@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/pin"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/pin"
 )
 
 func must(t *testing.T, err error) {

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
 )
 
 // where is a small file for each command that says on which drive its record is. It stands beside agent.toml and not on the drive: a drive

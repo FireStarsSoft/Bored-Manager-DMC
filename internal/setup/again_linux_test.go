@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/host"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/host"
 )
 
 func (b *bench) link(to, at string) {

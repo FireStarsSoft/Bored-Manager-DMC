@@ -12,10 +12,10 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/site"
-	"github.com/FireStarsSoft/DevMachinesController/internal/store"
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/site"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/store"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // worked is one job that works on linux-1 and one that waits for its place, each with its command.

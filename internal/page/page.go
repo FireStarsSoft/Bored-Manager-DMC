@@ -25,8 +25,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/host"
-	"github.com/FireStarsSoft/DevMachinesController/internal/pin"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/host"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/pin"
 )
 
 // Options are what the program gives to the page.

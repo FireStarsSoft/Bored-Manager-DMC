@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // What the key of a CI and a key that may only look can do with the real commands, and what they may not. The role stands in the line

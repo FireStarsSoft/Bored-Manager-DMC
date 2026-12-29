@@ -6,7 +6,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // Source gives what the screen shows. Overview and Job wait at most a few seconds; an error keeps the old numbers on the screen.

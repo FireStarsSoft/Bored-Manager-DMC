@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/sched"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/sched"
 )
 
 const small = `

@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/golden"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/golden"
 )
 
 // Every file in testdata is an Answer. A change that makes this test fail breaks a reader: give the field another name, or raise

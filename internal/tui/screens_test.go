@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 var write = flag.Bool("write", false, "write the expected pictures again: compare them with the drawings afterwards")

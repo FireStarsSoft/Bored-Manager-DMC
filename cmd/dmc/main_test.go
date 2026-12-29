@@ -12,7 +12,7 @@ func TestTheLongNameOpensTheScreen(t *testing.T) {
 		want     []string
 	}{
 		{[]string{"/bin/devmachinescontroller"}, true, []string{"screen"}},
-		{[]string{"DevMachinesController.exe"}, true, []string{"screen"}},
+		{[]string{"DEVMACHINESCONTROLLER.EXE"}, true, []string{"screen"}},
 		{[]string{"devmachinescontroller"}, false, nil},
 		{[]string{"devmachinescontroller", "queue"}, true, []string{"queue"}},
 		{[]string{"/bin/dmc"}, true, nil},

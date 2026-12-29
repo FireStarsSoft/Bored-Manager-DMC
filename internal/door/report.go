@@ -10,8 +10,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/pin"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/pin"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // report connects an agent with the controller, until one of them ends that. rest came with its first line.

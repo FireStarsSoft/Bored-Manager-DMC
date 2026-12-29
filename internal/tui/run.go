@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // terminal is what Run needs of a terminal in raw mode. One goroutine calls read, that of show all the rest.

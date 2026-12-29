@@ -1,8 +1,27 @@
-/dist/
+# Only what is named here goes into this repository. Its folder also holds notes and tools of the maintainers, and a new file
+# there must not go up by mistake.
+/*
+!/.gitattributes
+!/.github/
+!/.gitignore
+!/LICENSE
+!/README.md
+!/SECURITY.md
+!/THIRD_PARTY_LICENSES
+!/cmd/
+!/go.mod
+!/go.sum
+!/install.ps1
+!/install.sh
+!/internal/
+!/packaging/
+
+dist/
+machines.toml
+machines.d/
 *.exe
 *.test
 *.out
-/machines.toml
-/machines.d/
+*.key
+*.pem
 .env*
-!.env.example

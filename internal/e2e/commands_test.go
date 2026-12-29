@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/store"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/store"
 )
 
 var jobID = regexp.MustCompile(`(?m)^JOB=(\S+)$`)

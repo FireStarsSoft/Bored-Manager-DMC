@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // What stands in the files and what the running controller has can differ for as long as nobody restarts it: somebody has changed a file by hand.

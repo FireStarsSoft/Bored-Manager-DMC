@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 func (d *desk) state(name string) string { return filepath.Join(d.dir, "state", name) }

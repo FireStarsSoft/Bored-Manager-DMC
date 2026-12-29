@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 var ever = time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)

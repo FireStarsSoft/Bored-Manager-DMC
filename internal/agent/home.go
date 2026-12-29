@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // homeEvery is how often the name and the addresses of the computer are looked up. They change seldom.

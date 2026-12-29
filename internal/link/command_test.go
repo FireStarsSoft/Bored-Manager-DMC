@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
 )
 
 // The alias of ssh and the program can be any words, also the same one.

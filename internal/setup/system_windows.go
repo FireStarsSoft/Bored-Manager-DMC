@@ -20,7 +20,7 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/host"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/host"
 )
 
 // inOwnUnit: an update is typed at the computer or in a window of it, so the session does not end with the agent.

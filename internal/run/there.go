@@ -10,9 +10,9 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/hold"
-	"github.com/FireStarsSoft/DevMachinesController/internal/link"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/hold"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/link"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // There is a command that runs on the machine of the seat, over ssh. Unlike a command here it outlives this program and the connection.

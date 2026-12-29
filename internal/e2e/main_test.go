@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
-	"github.com/FireStarsSoft/DevMachinesController/internal/link"
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/link"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // dmc is the program that is tested. $DMC_TEST_PROGRAM names one that was built before, for a system without Go.
@@ -66,7 +66,7 @@ func TestMain(m *testing.M) {
 		if runtime.GOOS == "windows" {
 			dmc, agent = dmc+".exe", agent+".exe"
 		}
-		const module = "github.com/FireStarsSoft/DevMachinesController/"
+		const module = "github.com/FireStarsSoft/Bored-Manager-DMC/"
 		self, err := os.Executable() // it is ssh too, see standThere. Linux finds that in PATH
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)

@@ -5,7 +5,7 @@ import (
 	"os"
 	"os/exec"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/program"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/program"
 )
 
 // child is a real command. It stays in the process group of dmc and has its terminal, as if there were no dmc.

@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/speed"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/speed"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // Meter measures how fast bytes get here from the door, and from here to it, each time that the door calls for one of the two. How much

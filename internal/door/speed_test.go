@@ -9,9 +9,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/pin"
-	"github.com/FireStarsSoft/DevMachinesController/internal/speed"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/pin"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/speed"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 func speedOf(machine string) string { return `{"want":"speed","machine":"` + machine + `"}` + "\n" }

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/program"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/program"
 )
 
 func innerDmc() int { return 98 }

@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
 )
 
 // Used returns the drives on which there can be something of a command, by what stands beside agent.toml: also those that have left its list.

@@ -8,16 +8,16 @@ import (
 	"fmt"
 	"runtime"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/agent"
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
-	"github.com/FireStarsSoft/DevMachinesController/internal/link"
-	"github.com/FireStarsSoft/DevMachinesController/internal/read"
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/agent"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/link"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/read"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // Version is that of the program. It is set when a release is built:
-// -ldflags "-X github.com/FireStarsSoft/DevMachinesController/internal/host.Version=0.1.0".
+// -ldflags "-X github.com/FireStarsSoft/Bored-Manager-DMC/internal/host.Version=0.1.0".
 // Build it with -trimpath: else the paths of the computer that built it stand in the program.
 var Version = "dev"
 

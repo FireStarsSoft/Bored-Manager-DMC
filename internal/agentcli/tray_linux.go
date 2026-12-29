@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/tray"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/tray"
 )
 
 const trayAbout = "show the icon of the agent in the notification area"

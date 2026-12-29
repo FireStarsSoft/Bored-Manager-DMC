@@ -1,8 +1,8 @@
 package host
 
 import (
-	"github.com/FireStarsSoft/DevMachinesController/internal/agent"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/agent"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // Held is a command of dmc run --there on this computer. Who runs the agent reads them: this package does not know the holders.

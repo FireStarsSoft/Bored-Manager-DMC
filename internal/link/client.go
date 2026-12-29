@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // waits are the times between the tries; the last one goes on. A connection that has held for as long as the last one starts the

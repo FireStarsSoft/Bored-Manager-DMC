@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/setup"
-	"github.com/FireStarsSoft/DevMachinesController/internal/site"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/setup"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/site"
 )
 
 // onlyInside is a Windows that is only measured. The jobs go into its WSL.

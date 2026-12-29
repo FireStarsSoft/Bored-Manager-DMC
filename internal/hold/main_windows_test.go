@@ -15,7 +15,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/program"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/program"
 )
 
 func able(*testing.T) {}

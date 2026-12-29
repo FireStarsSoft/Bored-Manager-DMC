@@ -3,7 +3,7 @@ package agentcli
 import (
 	"flag"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/tray"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/tray"
 )
 
 const trayAbout = "start the agent again, with its icon in the notification area"

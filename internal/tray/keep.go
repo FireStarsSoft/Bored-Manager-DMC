@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // QuitCode is the exit code of an icon whose user has said Quit. The agent then ends too.

@@ -17,7 +17,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/pin"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/pin"
 )
 
 // OwnAgent is agent.toml, on a computer whose agent goes through the door: the program dmc-agent reads and writes it, and no other file.

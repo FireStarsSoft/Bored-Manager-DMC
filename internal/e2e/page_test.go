@@ -18,8 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/agentcli"
-	"github.com/FireStarsSoft/DevMachinesController/internal/host"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/agentcli"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/host"
 )
 
 // wordsFile names a file into which each quick dmc-agent writes the words with which it was started.

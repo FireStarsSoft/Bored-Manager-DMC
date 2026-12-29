@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/tray"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/tray"
 )
 
 // The icon ends before its program is changed, and comes back as the program that is there then.

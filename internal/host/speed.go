@@ -3,9 +3,9 @@ package host
 import (
 	"path/filepath"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
-	"github.com/FireStarsSoft/DevMachinesController/internal/far"
-	"github.com/FireStarsSoft/DevMachinesController/internal/speed"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/far"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/speed"
 )
 
 // usualSpeed counts when agent.toml says nothing, in GB.

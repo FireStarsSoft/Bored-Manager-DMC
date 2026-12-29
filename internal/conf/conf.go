@@ -5,7 +5,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/sched"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/sched"
 )
 
 // Machines is machines.toml, on the controller only, with the files of the folder machines.d beside it. Each of those has one or more

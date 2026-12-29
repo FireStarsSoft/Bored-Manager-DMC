@@ -9,8 +9,8 @@ import (
 	"net"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/speed"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/speed"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // speed measures the way to a machine and back, one after the other, each on a connection of its own that the agent opens. One

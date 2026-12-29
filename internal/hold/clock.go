@@ -5,7 +5,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
 )
 
 // watch suspends the command when nobody was connected for long enough, and ends it when it was suspended for long enough.

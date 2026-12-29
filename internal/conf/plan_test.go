@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/sched"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/sched"
 )
 
 func plan(change func(p *Plan)) Plan {

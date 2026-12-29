@@ -3,7 +3,7 @@ package agentcli
 import (
 	"context"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/host"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/host"
 )
 
 // guarded has nothing to do here: systemd starts the service again.

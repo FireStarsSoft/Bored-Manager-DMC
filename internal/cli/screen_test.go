@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/link"
-	"github.com/FireStarsSoft/DevMachinesController/internal/tui"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/link"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/tui"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 func TestTheScreenGetsItsPace(t *testing.T) {

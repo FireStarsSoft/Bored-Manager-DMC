@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/board"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/board"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // look answers a read command. It runs in the goroutine for these and sees one moment, whatever the loop does meanwhile.

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // The line for Windows starts what it has loaded, and that has to be a program of Windows: this one. It only writes down its words.

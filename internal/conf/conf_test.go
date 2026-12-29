@@ -3,7 +3,7 @@ package conf
 import (
 	"testing"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/sched"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/sched"
 )
 
 // The usual times keep the rule at Timing.Late, with room for the way over the network.

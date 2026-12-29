@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/store"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/store"
 )
 
 // Serve works until ctx ends. Then it says Bye to everybody, stores the state for the last time and returns the error of that. It

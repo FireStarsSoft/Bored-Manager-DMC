@@ -1,4 +1,4 @@
-module github.com/FireStarsSoft/DevMachinesController
+module github.com/FireStarsSoft/Bored-Manager-DMC
 
 go 1.25.0
 

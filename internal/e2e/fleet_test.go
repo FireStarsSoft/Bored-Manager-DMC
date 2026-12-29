@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/link"
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/link"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // fleet are the agents of win-1 and linux-1. Each comes in through a real gateway and reports again and again, with numbers that a test

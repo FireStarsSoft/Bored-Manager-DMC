@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/hold"
-	"github.com/FireStarsSoft/DevMachinesController/internal/host"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/hold"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/host"
 )
 
 // carry is dmc-agent job. Stdout has only the language of package hold.

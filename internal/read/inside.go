@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // loop runs inside WSL: for each line that it gets it looks once at the kernel. It ends with its input. It is a constant. The path

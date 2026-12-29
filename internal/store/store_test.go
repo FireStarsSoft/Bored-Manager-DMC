@@ -3,8 +3,8 @@ package store
 import (
 	"testing"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/golden"
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/golden"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 func TestTheStateStays(t *testing.T) {

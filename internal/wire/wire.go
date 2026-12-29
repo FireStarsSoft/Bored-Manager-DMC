@@ -27,7 +27,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // Proto is the number of this language. A new field, message or answer does not change it. It goes up when the other side would

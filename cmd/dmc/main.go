@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/cli"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/cli"
 )
 
 func main() {

@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/pin"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/pin"
 )
 
 // The files in the folder of the door. There is one name for a pins.json that is half-written: the folder is meant for one door.

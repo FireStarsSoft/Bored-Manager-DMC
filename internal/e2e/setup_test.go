@@ -24,9 +24,9 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/agentcli"
-	"github.com/FireStarsSoft/DevMachinesController/internal/host"
-	"github.com/FireStarsSoft/DevMachinesController/internal/setup"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/agentcli"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/host"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/setup"
 )
 
 // standSetup is dmc-agent as somebody types it, on a computer whose services and tasks are files in $DMC_TEST_SYSTEM. What they start are

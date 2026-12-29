@@ -14,7 +14,7 @@ import (
 
 	win "golang.org/x/sys/windows"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/host"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/host"
 )
 
 // launch starts a program as the task scheduler does: with no console and no handles. conhost ends at once when its stdin does.

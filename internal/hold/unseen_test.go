@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
 )
 
 // A record goes out of sight. Then the system says whether its command works, and what it does not say is not known; nobody says that nothing

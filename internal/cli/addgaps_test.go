@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
-	"github.com/FireStarsSoft/DevMachinesController/internal/site"
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/site"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // A run of dmc agent add asks many things of others, one after the other: a person, the other half, the controller, the door, ssh. Between two

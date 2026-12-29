@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/golden"
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/golden"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // bodies has the type of the body for each kind.

@@ -8,7 +8,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // talk is a conversation with the person at the keyboard. It is on stderr; stdout gets only what is to be pasted somewhere.

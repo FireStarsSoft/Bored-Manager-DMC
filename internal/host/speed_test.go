@@ -3,8 +3,8 @@ package host
 import (
 	"testing"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
-	"github.com/FireStarsSoft/DevMachinesController/internal/pin"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/pin"
 )
 
 // How much may be measured follows the file, and the connections stay.

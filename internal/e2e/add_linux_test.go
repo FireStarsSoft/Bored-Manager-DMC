@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // lab is the machine of a controller that is reached over ssh and where systemd looks after the controller. Both are scripts here, which

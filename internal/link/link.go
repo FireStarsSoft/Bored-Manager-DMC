@@ -7,7 +7,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 // Dialer opens one connection, before the first line. An ssh that it starts must not hear a Ctrl-C from the terminal: the command

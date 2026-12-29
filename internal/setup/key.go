@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // PublicKey is a public key of SSH, as it stands in a line of authorized_keys. It is no secret.

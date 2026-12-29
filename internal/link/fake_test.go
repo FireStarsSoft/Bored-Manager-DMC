@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
 var hello = wire.Hello{Proto: wire.Proto, Version: "0.1.0", Machine: "win-1", Who: "c1"}

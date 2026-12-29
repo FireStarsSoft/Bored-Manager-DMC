@@ -5,7 +5,7 @@ package main
 import (
 	"os"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/agentcli"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/agentcli"
 )
 
 func main() {

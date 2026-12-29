@@ -3,7 +3,7 @@ package cli
 import (
 	"strings"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // table is rows of cells; the first row is the heading.

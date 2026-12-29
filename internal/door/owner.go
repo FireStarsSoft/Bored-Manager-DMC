@@ -8,8 +8,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/pin"
-	"github.com/FireStarsSoft/DevMachinesController/internal/speed"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/pin"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/speed"
 )
 
 // SocketName is the socket for the owner, in the folder of the socket of the controller. Only the user of the door can open it, so whoever

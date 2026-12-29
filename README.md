@@ -1,4 +1,4 @@
-# DevMachinesController
+# Bored-Manager-DMC
 
 A queue and seats for heavy jobs on a few shared development machines.
 

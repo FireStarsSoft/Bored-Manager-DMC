@@ -4,7 +4,7 @@ import (
 	"context"
 	"io"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
 )
 
 // Half is a connection on which this side can end what it says and still hear the other.

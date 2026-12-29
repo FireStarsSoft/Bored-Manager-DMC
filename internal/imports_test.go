@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-const module = "github.com/FireStarsSoft/DevMachinesController/"
+const module = "github.com/FireStarsSoft/Bored-Manager-DMC/"
 
 // bus is the library that speaks to the desktop of Linux.
 const bus = "github.com/godbus/dbus/v5"

@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // A burst of half a second is the same small part of 5 seconds, however often somebody looks: the peak of a job follows from it.

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
 )
 
 // linked is a place whose drive d is a link, so that another drive can take its place while a holder has something open there.
