@@ -186,7 +186,7 @@ func joins(secret string) string {
 // The agent as it is, with the real computer below it and the real door before the real controller. It lives through a controller that goes.
 func TestAnAgentThroughTheDoor(t *testing.T) {
 	d := newDesk(t)
-	d.oneMachine("")
+	d.patient()
 	w := d.way("linux-1")
 	controller := d.controller()
 	p := d.listens(d.start("door", "--config", filepath.Join(d.dir, "door.toml"), "--dir", filepath.Join(d.dir, "door"), "--socket", d.socket), w)
@@ -226,6 +226,9 @@ func TestAnAgentThroughTheDoor(t *testing.T) {
 		t.Errorf("a second door: code %d, %s", code, errs)
 	}
 
+	if said := controller.text(); strings.Contains(said, "is gone") {
+		t.Errorf("the controller has cut the agent: %s", said)
+	}
 	controller.kill()
 	d.until("the door says that there is no controller", func() string {
 		_, err := w.dialer(w.keys["linux-1"])(t.Context())

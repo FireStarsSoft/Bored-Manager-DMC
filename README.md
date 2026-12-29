@@ -2,9 +2,10 @@
 
 A queue and seats for heavy jobs on a few shared development machines.
 
-> **Status: early.** The program works and is tested, but there is no release yet, and it has not served a group of
-> machines. You can build it and try it on one computer. `dmc-agent install` puts the agent on a computer, and
-> `dmc-agent uninstall` takes it away again.
+> **Status: early.** Earlier versions have run on three machines. What is new in 0.3.0 (the door, `dmc-agent`,
+> `dmc run --there`) has not been tried between two real machines outside its tests.
+>
+> This version is not integrated with Bored Manager yet.
 
 ## The problem
 
@@ -69,9 +70,167 @@ Exit code 125 means that the command was not started; `code=` in the last line s
 command goes away keeps its place for a while: `dmc run --ticket j142 -- ./ci/e2e.sh` goes on with it. `dmc --help` and
 `dmc help run` have the rest.
 
+## Install
+
+| Computer | Needs |
+|---|---|
+| Yours, where you type commands and look at the screen | `dmc`, a `client.toml`, and SSH to the controller |
+| The controller: one Linux machine that is always on | `dmc`, a `machines.toml`, and [a service](#the-controller) |
+| Each machine that is measured or takes jobs, Linux or Windows | `dmc-agent`, which connects only through [the door](#the-door), or `dmc agent` over SSH: see [The agent](#the-agent). For jobs also [an SSH server](#the-door). WSL needs no agent: the one on Windows measures it |
+
+Each line below takes the newest release from GitHub, compares the file with the SHA-256 in that release, and writes only
+to folders of your account. It asks before it changes your `PATH` or updates an agent, and it stops nothing without that.
+Do not use `sudo` or a window of the administrator.
+
+### Linux and WSL
+
+For x64 and arm64. It needs `curl`, and puts `dmc` into `~/.local/bin`:
+
+```
+curl -fsSL https://raw.githubusercontent.com/FireStarsSoft/Bored-Manager-DMC/main/install.sh | sh
+```
+
+The agent, on Linux and not in WSL:
+
+```
+curl -fsSL https://raw.githubusercontent.com/FireStarsSoft/Bored-Manager-DMC/main/install.sh | sh -s -- agent
+```
+
+### Windows
+
+For x64, in PowerShell. It puts `dmc.exe` into `%USERPROFILE%\.local\bin`:
+
+```
+irm https://raw.githubusercontent.com/FireStarsSoft/Bored-Manager-DMC/main/install.ps1 | iex
+```
+
+The agent:
+
+```
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/FireStarsSoft/Bored-Manager-DMC/main/install.ps1))) agent
+```
+
+The files are not signed. Windows may warn of them, or a virus scanner may hold them back. Then compare them as below, or
+build them yourself.
+
+### The agent
+
+`dmc-agent` connects only through [the door](#the-door) of the controller, so set that up first:
+[packaging](packaging/README.md) has its files. Then `dmc agent add <name>`, typed on your computer, prints a line for the
+new machine that installs `dmc-agent` and connects it in one go. You do not need the lines with `agent` above for that.
+
+They are for when you want `dmc-agent` there before, and for Linux on arm64, for which the door has no file. They hand over
+to `dmc-agent install`, which looks at the computer, names what is missing, and asks before it installs each part. At its
+end it says how to type `connect`, which asks for the code: the word in the line of `dmc agent add` that begins with
+`dmc-join-`. If the machine is to take jobs, type `install` and all that follows it in that line, in place of `connect`;
+in the line for Windows, only up to the `}`.
+
+Without a door, a machine is measured by `dmc` itself: `dmc agent` connects over SSH. It needs `dmc`, a `client.toml` with
+a part `[agent]`, a key of its own, and on Linux the service `dmc-agent.service`. [packaging](packaging/README.md) has
+examples for all of them. Use one of the two ways on a machine, not both.
+
+### The controller
+
+After the line for `dmc`, the first time:
+
+```
+mkdir -p ~/.config/dmc ~/.config/systemd/user
+cd ~/.config/dmc
+curl -fsSL -o machines.toml https://raw.githubusercontent.com/FireStarsSoft/Bored-Manager-DMC/main/packaging/machines.example.toml
+curl -fsSL -o ~/.config/systemd/user/dmc-controller.service https://raw.githubusercontent.com/FireStarsSoft/Bored-Manager-DMC/main/packaging/dmc-controller.service
+```
+
+The machines in `machines.toml` are examples: delete them all, and write yours in their place. One that comes in through the
+door needs no entry there, `dmc agent add` writes it a file of its own. For commands on the controller itself, write
+`~/.config/dmc/client.toml`, with any name for this computer:
+
+```toml
+machine    = "lab-1"
+controller = "local"
+```
+
+Then start it, and let it run while you are not logged in:
+
+```
+systemctl --user daemon-reload
+systemctl --user enable --now dmc-controller
+loginctl enable-linger
+```
+
+[packaging](packaging/README.md) has the other files: `client.toml` for your computer, the door, and the lines for SSH.
+
+### Look at the script first
+
+```
+curl -fsSLO https://raw.githubusercontent.com/FireStarsSoft/Bored-Manager-DMC/main/install.sh
+less install.sh
+sh install.sh
+```
+
+In PowerShell:
+
+```
+irm https://raw.githubusercontent.com/FireStarsSoft/Bored-Manager-DMC/main/install.ps1 -OutFile install.ps1
+notepad install.ps1
+Get-Content -Raw install.ps1 | iex
+```
+
+Without a script: load the file for your system and `SHA256SUMS` from the
+[releases](https://github.com/FireStarsSoft/Bored-Manager-DMC/releases), and compare. On Linux
+`sha256sum --check --ignore-missing SHA256SUMS` does it. On Windows `(Get-FileHash dmc-windows-amd64.exe).Hash` has to be
+the text in the line of that file, in capital letters. This finds a damaged file. It does not prove who has made it: both
+come from the same place. Then put it in its place. On Linux:
+
+```
+mkdir -p ~/.local/bin
+chmod +x dmc-linux-amd64
+mv dmc-linux-amd64 ~/.local/bin/dmc
+```
+
+On Windows, give it the name `dmc.exe` in `%USERPROFILE%\.local\bin`. A `dmc-agent` puts itself in its place, with
+`./dmc-agent-linux-amd64 install` after the same `chmod`, or `.\dmc-agent-windows-amd64.exe install`.
+
+### Build it yourself
+
+With Go 1.25 or newer:
+
+```
+git clone https://github.com/FireStarsSoft/Bored-Manager-DMC
+cd Bored-Manager-DMC
+go build -trimpath -o dist/ ./cmd/dmc ./cmd/dmc-agent
+```
+
+Put `dist/dmc` where the script would. `dist/dmc-agent install` puts the agent in its place by itself. These programs give
+their version as `dev`; [`packaging/release.sh`](packaging/release.sh) makes the files of a release.
+
+### Update and remove
+
+The same line again updates. The controller first, and the agents soon after it. What runs with `dmc` goes on with the old
+program until you restart it, for example with `systemctl --user restart dmc-controller`; that keeps running jobs. The agent
+is updated and restarted after a question. For a certain release, write its version in the place of `agent`, or behind it:
+
+```
+curl -fsSL https://raw.githubusercontent.com/FireStarsSoft/Bored-Manager-DMC/main/install.sh | sh -s -- v0.3.0
+```
+
+With a door, put the two files of `dmc-agent` from the new release into its folder too
+([packaging](packaging/README.md) names it): until then it gives new computers the old one.
+
+To take the agent away, on Linux `~/.local/bin/dmc-agent uninstall`, and on Windows, in PowerShell:
+
+```
+& "$env:LOCALAPPDATA\dmc-agent\dmc-agent.exe" uninstall
+```
+
+For `dmc`, stop its services (`systemctl --user disable --now dmc-controller`, and `dmc-door` where there is one), then
+delete the program. Delete `~/.config/dmc` and `~/.local/share/dmc` (on Windows `%AppData%\dmc`) too when you no longer want
+its settings and the history of the jobs, and `~/.local/share/dmc-door`, which has the keys of the door. A line that was
+added for the `PATH` stays; nothing else needs it.
+
 ## Try it on one computer
 
-You need Go 1.25 or newer. Everything stays in the folder `dist`, which git ignores.
+This tries a program that you have [built yourself](#build-it-yourself). With an installed one, leave out step 1, make the
+folder `dist`, and write `dmc` in the place of `dist/dmc`. Everything stays in that folder, which git ignores.
 
 1. Build it:
 
@@ -215,4 +374,4 @@ command ends. A job of `dmc run --there` on Windows itself is measured, one in W
 
 ## License
 
-[Apache-2.0](LICENSE)
+[Apache-2.0](LICENSE). The programs also contain work of others: [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES) has its licences.

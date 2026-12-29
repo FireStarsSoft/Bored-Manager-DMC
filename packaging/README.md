@@ -1,23 +1,25 @@
 # Files for an installation
 
-Nothing here installs anything. Copy what you need, and read it before you do: there is no release yet.
+Nothing here installs anything by itself. Copy what you need, and read it before you do. The programs come from a release:
+[Install](../README.md#install) has the lines.
 
 | File | Goes to |
 |---|---|
 | `dmc-controller.service` | `~/.config/systemd/user/` on the Linux machine of the controller |
 | `dmc-door.service` | optional: `~/.config/systemd/user/` on the machine of the controller, for agents that do not come over SSH. It needs `~/.config/dmc/door.toml`, with one line such as `listen = "192.0.2.10:7443"` |
-| `dist/agent-linux`, `dist/agent-windows.exe` | with the door: `~/.local/share/dmc-door/agents/`, under these two names. New computers load them from the door. You build them, see below |
-| `dmc-agent.service` | `~/.config/systemd/user/` on each other Linux machine that is measured |
+| `dist/agent-linux`, `dist/agent-windows.exe` | with the door: `~/.local/share/dmc-door/agents/`, under these two names. New computers load them from the door. They are `dmc-agent-linux-amd64` and `dmc-agent-windows-amd64.exe` of a release, or you build them, see below. Replace both after an update. There is no place for one for Linux on arm64: [The agent](../README.md#the-agent) says what to do there |
+| `dmc-agent.service` | only for `dmc agent`, which connects over SSH without the door: `~/.config/systemd/user/` on each other Linux machine that is measured. Never beside `dmc-agent install`, which writes a service of the same name |
 | `machines.example.toml` | `~/.config/dmc/machines.toml` on the controller |
 | parts `[node.x]` and `[runner.x]` like those in it | optional: `~/.config/dmc/machines.d/x.toml` on the controller, a file for each machine |
 | `client.linux.example.toml` | `~/.config/dmc/client.toml` on a Linux machine |
 | `client.windows.example.toml` | `%AppData%\dmc\client.toml` on Windows |
 | `authorized_keys.example` | lines for `~/.ssh/authorized_keys` on the controller |
 | `ssh_config.example` | entries for `~/.ssh/config` on the machines that connect |
+| `release.sh` | nowhere: `packaging/release.sh 0.3.0` makes the files of a release in `dist/release-0.3.0`, and sends them nowhere |
 
 The names in them (`lab-1`, `linux-1`, `win-1`) are examples. All files expect the program at `~/.local/bin/dmc`, on
-the controller and on each Linux machine with an agent. In `authorized_keys` and in `program` of `client.toml`, `~`
-works too: the login shell of the user on the controller reads it.
+the controller and on each Linux machine with `dmc agent`; one with `dmc-agent` needs no `dmc`. In `authorized_keys` and
+in `program` of `client.toml`, `~` works too: the login shell of the user on the controller reads it.
 
 - **The two files of `dmc-agent`**, built in the folder of this repository. Make their folder with `umask 077`, so that
   nobody else can change what new computers run:

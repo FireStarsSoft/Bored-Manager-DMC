@@ -3,7 +3,7 @@
 Please report a vulnerability in private: open the **Security** tab of this repository and choose **Report a
 vulnerability**. Do not open a public issue for it.
 
-There is no release yet, so no version is supported. This page will name the supported versions with the first release.
+Only the newest release is supported.
 
 ## What this tool does not protect
 
