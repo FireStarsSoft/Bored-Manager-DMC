@@ -347,6 +347,7 @@ func TestWhatTheOwnerAsks(t *testing.T) {
 			`{"want":"code"}` + "\n":         "machine",
 			`{"want":"carry"}` + "\n":        "machine",
 			`{"want":"remove"}` + "\n":       "machine",
+			`{"want":"end"}` + "\n":          "machine",
 			strings.Repeat("x", 2000):        "longer than",
 			carryTo("win-2"):                 "win-2",
 			carryTo("win-9"):                 "win-9",
@@ -417,4 +418,55 @@ func TestRemove(t *testing.T) {
 			t.Errorf("again: %+v", a)
 		}
 	})
+}
+
+// The machine is tested and opens: whoever still has the code comes too late. All that has joined stays as it is.
+func TestTheEndOfACode(t *testing.T) {
+	end := func(d *desk, machine string) {
+		t.Helper()
+		if a := d.answers(`{"want":"end","machine":"` + machine + `"}` + "\n"); !a.OK {
+			t.Errorf("%s: %+v", machine, a)
+		}
+	}
+	work(t, nil, func(d *desk) {
+		agent, _ := d.report(wantReport)
+		k := newKey(t)
+		secret := d.code("win-2")
+		end(d, "win-3") // another one
+		if got := d.signIn(k, wantCheck(secret)).text(); !strings.Contains(got, `"ok":true`) {
+			t.Errorf("the code of another machine has ended: %q", got)
+		}
+		end(d, "win-2")
+		if p := d.signIn(k, wantJoin(secret, "anna")); !p.ended() || p.text() != "" {
+			t.Errorf("a stranger gets %q", p.text())
+		}
+		d.signIn(d.agents["win-2"], wantJoin(secret, "anna")).refused(notValid)
+		if agent.ended() || len(d.pins.list) != 2 || d.pins.machine(k.Fingerprint()) != "" {
+			t.Errorf("the agent was cut: %v, the keys are %+v", agent.ended(), d.pins.list)
+		}
+		end(d, "win-2") // so that the command can be typed again
+
+		// Who comes second with one that was used still hears that.
+		secret = d.code("win-3")
+		d.signIn(k, wantJoin(secret, "anna"))
+		end(d, "win-3")
+		d.signIn(newKey(t), wantJoin(secret, "anna")).refused(wasUsed)
+	})
+}
+
+// Otherwise the one who ends the code would not hear of a computer that is just joining with it.
+func TestTheEndOfACodeWaitsForAJoin(t *testing.T) {
+	d := &Door{code: &code{machine: "win-2"}}
+	d.change.Lock() // as take does
+	done := make(chan struct{})
+	go func() { d.endCode("win-2"); close(done) }()
+	select {
+	case <-done:
+		t.Error("it does not wait")
+	case <-time.After(50 * time.Millisecond):
+	}
+	d.change.Unlock()
+	if <-done; d.code != nil {
+		t.Error("the code is still there")
+	}
 }

@@ -186,9 +186,25 @@ func TestWhatAMachineSays(t *testing.T) {
 	if !m[0].Paused || !m[0].PausedUntil.Equal(morning.Add(2*time.Hour)) || m[1].Paused {
 		t.Errorf("only win-1 is paused itself: %+v", m[:2])
 	}
+	next, _, err := d.State.Reconfigure(d.Clock.At(d.Made), untested(d.Conf.Sched, "win-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.State = next
+	if u := d.build(past{}, wire.Read{What: "machines"}).Machines; !u[0].Untested || !u[0].Paused || u[1].Untested || u[0].Closed.Kind != "untested" || u[0].Closed.Machine != "win-1" {
+		t.Errorf("untested, and paused too: %+v %+v", u[:2], u[0].Closed)
+	}
 	if m[2].Disk == nil || *m[2].Disk != 0 || m[2].Closed.Kind != "disk" || m[2].Closed.Free != nil {
 		t.Errorf("a disk without a free byte is there: %+v", m[2])
 	}
+}
+
+func untested(c sched.Config, name string) sched.Config {
+	c.Machines = slices.Clone(c.Machines)
+	for i := range c.Machines {
+		c.Machines[i].Untested = c.Machines[i].Name == name
+	}
+	return c
 }
 
 // After a restart the size of a machine is known before anything was read.

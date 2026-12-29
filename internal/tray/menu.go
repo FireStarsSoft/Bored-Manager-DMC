@@ -307,6 +307,7 @@ var reasons = map[string]string{
 	"off":            "it does not run",
 	"resting":        "it waits some minutes after a start",
 	"silent":         "its reports do not arrive",
+	"untested":       "it is not tested yet by dmc agent add",
 }
 
 // clock is a time of day for this user, with the day when that is not today.

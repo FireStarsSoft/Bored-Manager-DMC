@@ -1417,3 +1417,12 @@ func TestNameOf(t *testing.T) {
 		}
 	}
 }
+
+// It is the name that the controller takes: another one would be refused only here, after the job has its seat.
+func TestTheNameOfAProject(t *testing.T) {
+	for project, want := range map[string]bool{"shop": true, "a": true, "a-1": true, "3d-shop": false, "shop-": false, "": false, "a_b": false, "abcdefghijklmnopq": false} {
+		if err := (Name{Project: project, Job: "j1"}).check(); (err == nil) != want {
+			t.Errorf("%q: %v", project, err)
+		}
+	}
+}

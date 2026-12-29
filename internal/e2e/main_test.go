@@ -39,6 +39,12 @@ func TestMain(m *testing.M) {
 		if stand := stands[os.Args[1]]; stand != nil { // dmc or a test has started this program as something else
 			os.Exit(stand(os.Args[2:]))
 		}
+		if os.Args[1] == "install" && os.Getenv("DMC_TEST_SYSTEM") != "" { // the line that somebody pastes knows nothing of stands
+			os.Exit(standSetup(os.Args[1:]))
+		}
+		if filepath.Base(os.Args[0]) == "curl" {
+			os.Exit(standCurl(os.Args[1:]))
+		}
 	}
 	for _, name := range []string{"JOB", "RUNNER", "MACHINE", "CPUS", "MEM", "PREFIX", "LABEL"} {
 		os.Unsetenv("DMC_" + name) // these tests may run in a seat themselves

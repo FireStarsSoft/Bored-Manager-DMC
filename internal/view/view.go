@@ -120,9 +120,11 @@ type Machine struct {
 	// Paused stands beside Closed, which gives only the first reason: of a paused machine that is silent, the silence.
 	Paused      bool      `json:"paused,omitempty"`
 	PausedUntil time.Time `json:"paused_until,omitzero"` // absent: until dmc resume
-	Restarts    int       `json:"restarts"`
-	Agent       string    `json:"agent,omitempty"`   // version of the agent that is connected
-	Refused     string    `json:"refused,omitempty"` // the agent is connected, but its last report was not used: why
+	// Untested likewise: dmc agent add has not seen yet that a job reaches the machine. dmc resume does not end that.
+	Untested bool   `json:"untested,omitempty"`
+	Restarts int    `json:"restarts"`
+	Agent    string `json:"agent,omitempty"`   // version of the agent that is connected
+	Refused  string `json:"refused,omitempty"` // the agent is connected, but its last report was not used: why
 }
 
 // Runner is a place on one machine where jobs start.

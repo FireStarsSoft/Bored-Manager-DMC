@@ -78,6 +78,7 @@
    "disk_free_bytes": 103079215104,
    "paused": true,
    "paused_until": "2026-12-27T05:00:15Z",
+   "untested": true,
    "restarts": 2,
    "agent": "0.1.0"
   },

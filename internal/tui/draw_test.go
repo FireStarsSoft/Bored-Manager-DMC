@@ -266,6 +266,7 @@ func TestStatesOfMachines(t *testing.T) {
 			[]string{"Closed: silent 1 min", "Report refused", "Numbers of 10:01:05"}, "report refused: below zero"},
 		{"paused", view.Block{Kind: "paused"}, nil, []string{"Paused", "Until dmc resume"}, ""},
 		{"paused for a time", view.Block{Kind: "paused", Ends: made.Add(time.Hour)}, nil, []string{"Paused", "Until 11:02"}, ""},
+		{"untested", view.Block{Kind: "untested", Why: "linux-1 is not tested yet: dmc agent add linux-1"}, nil, []string{"Not tested yet"}, ""},
 		{"resting", view.Block{Kind: "resting", Ends: made.Add(40 * time.Second)}, nil, []string{"Opens in 40 s"}, ""},
 		{"disk", view.Block{Kind: "disk", Why: "full"}, nil, []string{"Closed: disk is full", "9 of 15 GiB free"}, "full"},
 		{"hot", view.Block{Kind: "hot"}, nil, []string{"Closed: 91 °C", "Limit 80"}, ""},
@@ -309,8 +310,10 @@ func TestStatesOfMachines(t *testing.T) {
 	says(t, "silent and paused", Model{Data: a, Got: here, Now: here}.Draw(200, 40).Text(), "No report yet", "linux-1: paused too, until dmc resume")
 	a.Machines[2].PausedUntil = made.Add(time.Hour)
 	says(t, "paused for a time", Model{Data: a, Got: here, Now: here}.Draw(120, 40).Text(), "linux-1: paused too, until 11:02")
-	a.Machines[2].Closed.Kind = "paused"
-	says(t, "only paused", Model{Data: a, Got: here, Now: here}.Draw(120, 40).Text(), "!!paused too")
+	a.Machines[2].Closed.Kind, a.Machines[2].Untested = "untested", true
+	says(t, "untested and paused", Model{Data: a, Got: here, Now: here}.Draw(120, 40).Text(), "linux-1: not tested yet: dmc agent add linux-1", "linux-1: paused too, until 11:02")
+	a.Machines[2].Closed.Kind, a.Machines[2].Untested = "paused", false
+	says(t, "only paused", Model{Data: a, Got: here, Now: here}.Draw(120, 40).Text(), "!!paused too", "!!not tested")
 	a.Controller.Trouble = "less than 200 MB are free"
 	says(t, "trouble of the controller", Model{Data: a, Got: here, Now: here}.Draw(80, 24).Text(), "The controller has a problem: less than 200 MB are free")
 }

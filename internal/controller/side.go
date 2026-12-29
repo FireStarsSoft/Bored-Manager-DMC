@@ -233,9 +233,15 @@ func (c *Controller) kills(n *board.Now, r wire.Report) map[string]map[string]in
 
 // ---- dmc allow ----
 
-// approved is the configuration for package sched: that of the file with what dmc allow has added.
+// approved is the configuration for package sched: that of the file with what dmc allow has added, and with the machines that are untested.
+// One without a runner is not: it can have a mark too, and takes no jobs anyway. With its first runner the mark counts.
 func (c *Controller) approved(n *board.Now) sched.Config {
 	conf := c.o.Conf.Sched
+	conf.Machines = slices.Clone(conf.Machines)
+	for i := range conf.Machines {
+		name := conf.Machines[i].Name
+		conf.Machines[i].Untested = slices.Contains(n.Untested, name) && conf.TakesJobs(name)
+	}
 	conf.Runners = slices.Clone(conf.Runners)
 	for i := range conf.Runners {
 		r := &conf.Runners[i]
@@ -269,11 +275,11 @@ func (c *Controller) expire(n *board.Now) (res sched.Result, gone []store.Event,
 	return res, gone, err
 }
 
-// reconfigure gives the runners of now to package sched, which looks at the whole queue with them.
+// reconfigure gives the runners of now to package sched, and which machines are untested. It looks at the whole queue with that.
 func (c *Controller) reconfigure(n *board.Now) (res sched.Result, err error) {
 	next, res, err := n.State.Reconfigure(n.Clock.At(n.Made), c.approved(n))
-	if err != nil { // only the runners are others, so it does not happen
-		return res, fmt.Errorf("the approvals cannot be used: %w", err)
+	if err != nil { // nothing else is another, so it does not happen
+		return res, fmt.Errorf("the approvals and the untested machines cannot be used: %w", err)
 	}
 	n.State = next
 	return res, nil

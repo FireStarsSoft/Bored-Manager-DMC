@@ -29,8 +29,8 @@ type Level struct {
 	Commit int64 // bytes of memory promised to programs; only on a machine with CountCommit
 }
 
-// Config describes the machines, the runners and the limits of time. While the caller runs, only the runners can change; see
-// [State.Reconfigure].
+// Config describes the machines, the runners and the limits of time. While the caller runs, only the runners can change, and which
+// machines are untested; see [State.Reconfigure].
 type Config struct {
 	Machines []MachineConfig
 	// Runners in order of preference: when two are equally good for a job, the earlier one gets it.
@@ -51,6 +51,19 @@ type MachineConfig struct {
 	MinDisk int64
 	// MaxTempC: when hotter than this, or not measured, the machine takes no new job. 0: not looked at.
 	MaxTempC float64
+	// Untested: nobody has seen yet that jobs reach the machine, so it takes none, and neither do those inside it. See [State.Reconfigure].
+	Untested bool
+}
+
+// TakesJobs tells whether a machine or one inside it has a runner. Without one it is only measured, and there is nothing to test.
+func (c Config) TakesJobs(machine string) bool {
+	inside := map[string]bool{machine: true}
+	for range c.Machines { // whatever their order is
+		for _, m := range c.Machines {
+			inside[m.Name] = inside[m.Name] || m.Parent != "" && inside[m.Parent]
+		}
+	}
+	return slices.ContainsFunc(c.Runners, func(r RunnerConfig) bool { return inside[r.Machine] })
 }
 
 // RunnerConfig is one place where jobs start. When several runners inside one outermost machine suit a job, only the

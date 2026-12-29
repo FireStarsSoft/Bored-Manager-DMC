@@ -48,6 +48,7 @@ type Machines struct {
 	Timing Timing
 	// Files has the runners that come from the folder machines.d, each with its file, such as machines.d/win-2.toml. nil: there are none.
 	Files map[string]string
+	Homes map[string]string // likewise the machines
 }
 
 // Label is what people know a machine by, beside its name. Both parts can be empty.

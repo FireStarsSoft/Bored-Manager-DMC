@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -101,7 +102,32 @@ func resume(c command, args []string, s streams) int {
 	if !ok {
 		return code
 	}
-	return act(s, wire.KindPause, wire.Pause{Machine: name}, func(wire.Answer) string { return name + " is no longer paused" })
+	d, err := newDesk()
+	if err != nil {
+		return s.fail(err)
+	}
+	defer d.close()
+	return d.act(s, wire.KindPause, wire.Pause{Machine: name}, func(wire.Answer) string { return name + " is no longer paused" + d.stillClosed(name) })
+}
+
+// stillClosed says that the end of a pause has not opened a machine, because it is untested. Whoever has typed dmc resume would else take it
+// for open. When it cannot be seen nothing is said: the pause is over all the same.
+func (d *desk) stillClosed(name string) string {
+	a, err := d.look(wire.Read{What: "machines"})
+	if err != nil {
+		return ""
+	}
+	for name != "" { // it, then the one around it
+		i := slices.IndexFunc(a.Machines, func(m view.Machine) bool { return m.Name == name || m.ID == name })
+		if i < 0 {
+			break
+		}
+		if m := a.Machines[i]; m.Untested {
+			return fmt.Sprintf(", but it stays closed: %s is not tested yet. dmc agent add %s tests it and opens it", m.Name, m.Name)
+		}
+		name = a.Machines[i].Parent
+	}
+	return ""
 }
 
 func allow(c command, args []string, s streams) int {

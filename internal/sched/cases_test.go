@@ -1001,5 +1001,41 @@ func caseSequences() []sequence {
 			d.granted("k", 0, "second")
 			d.ok(d.has("J"), "J goes on")
 		}),
+		seq("Configuration: an untested machine takes nothing, whatever ends a pause", func() setup { return office("demo").real() }, func(d *desk) {
+			d.run("J", 1, 1, ask{runner: "wsl"})
+			untested := func(on bool) Result {
+				return d.reconfigure(func(c *Config) {
+					for i := range c.Machines {
+						if c.Machines[i].Name == "win-1" {
+							c.Machines[i].Untested = on
+						}
+					}
+				})
+			}
+			untested(true)
+			d.ok(d.has("J"), "what runs goes on")
+			d.sub("k", 1, 1, ask{runner: "wsl"})
+			d.waits("k")
+			d.pause("win-1", true)
+			d.pause("win-1", false)
+			d.waits("k")
+			for _, name := range []string{"win-1", "win-1/wsl"} {
+				m := d.machine(name)
+				d.ok(!m.Open && m.Closed.Kind == BlockUntested && m.Closed.Machine == "win-1" && m.Untested == (name == "win-1"), "%s: %+v %+v", name, m, m.Closed)
+				d.ok(m.Why == "win-1 is not tested yet: dmc agent add win-1", "%q", m.Why)
+			}
+			d.pause("win-1", true)
+			m := d.machine("win-1")
+			d.ok(m.Closed.Kind == BlockUntested && m.Paused, "both: %+v", m)
+			d.pause("win-1", false)
+			d.restart()
+			d.at(20)
+			d.sub("n", 1, 1, ask{runner: "wsl"})
+			d.waits("n")
+			d.ok(d.machine("win-1").Closed.Kind == BlockUntested, "after a restart: %+v", d.machine("win-1").Closed)
+			untested(false)
+			d.ok(d.open("win-1") && d.open("win-1/wsl"), "tested")
+			d.granted("n", 20, "wsl")
+		}),
 	}
 }

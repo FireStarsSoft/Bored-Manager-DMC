@@ -1,0 +1,1451 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
+	"github.com/FireStarsSoft/DevMachinesController/internal/door"
+	"github.com/FireStarsSoft/DevMachinesController/internal/link"
+	"github.com/FireStarsSoft/DevMachinesController/internal/site"
+	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
+)
+
+// agentCommands are those behind dmc agent. Without one of them it runs the agent of this computer.
+var agentCommands = []command{
+	{"agent add", "<name>", "for the owner: let a machine in, or go on with one that is not finished", moreAdd, agentAdd},
+	{"agent line", "<kind>", "for the owner: the line that only installs dmc-agent, for linux or windows", "", agentLine},
+	{"agent remove", "<name>", "for the owner: cut a machine off and take it out", moreRemove, agentRemove},
+	{"agent there", "", "the part of dmc agent add at the controller; dmc starts it by itself", "", siteMain},
+}
+
+// agentWord finds the command of dmc agent <word>.
+func agentWord(args []string) (command, bool) {
+	if len(args) > 0 {
+		for _, c := range agentCommands {
+			if c.name == "agent "+args[0] {
+				return c, true
+			}
+		}
+	}
+	return command{}, false
+}
+
+const codeStopped = 130 // Ctrl+C
+
+// The pauses between two looks at a machine that somebody is setting up, and the longest waiting for one that works to open. An ssh server
+// may count the visits of the ones who do not sign in, so it is asked less often.
+var (
+	lookPause = 2 * time.Second
+	sshdPause = 6 * time.Second
+	openMost  = 4 * time.Minute  // a machine rests for a minute after its agent has connected
+	tickMost  = 20 * time.Second // the controller reads the marks with each tick
+)
+
+// adding is one run of dmc agent add.
+type adding struct {
+	*talk
+	d    *desk
+	far  *distant
+	home string
+	self string // the path of this program
+
+	name  string
+	k     *site.Known
+	kind  string
+	alias string // of its runner for ssh
+	job   string // that runner
+	key   string // the .pub file
+
+	jobs, containers bool // wanted
+	labelled         bool // the runner of a Linux machine has the label docker
+	invited          bool // a line was printed in this run
+	again            bool // it is well, and joins once more all the same
+	closes           bool // the other half closes the machine before it forgets the key
+	short            bool // something was left out that was wanted: the exit code says it
+	untold           bool // the other half may have closed the machine for a line, and nobody has been told
+}
+
+func agentAdd(c command, args []string, s streams) int {
+	name, code, ok := c.parse(newFlags(c.name), args, s)
+	if !ok {
+		return code
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	a, err := newAdding(ctx, s, name)
+	if err != nil {
+		return s.fail(err)
+	}
+	defer a.close()
+	return a.end(ctx, a.run(ctx))
+}
+
+func newAdding(ctx context.Context, s streams, name string) (*adding, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	d, err := newDesk()
+	if err != nil {
+		return nil, err
+	}
+	d.stopped = ctx
+	return &adding{talk: newTalk(s), d: d, far: &distant{to: d.conf.Command}, home: home, self: self, name: name}, nil
+}
+
+func (a *adding) close() {
+	a.d.close()
+	a.far.close()
+}
+
+// These end a run when all is said already.
+var (
+	errShut = errors.New("the machine is not open")
+	errNo   = errors.New("nothing was changed")
+)
+
+// end turns the end of a run into an exit code.
+func (a *adding) end(ctx context.Context, err error) int {
+	switch {
+	case ctx.Err() != nil:
+		if news(err) {
+			a.fail(err)
+		}
+		var l *lost
+		if a.untold && !errors.As(err, &l) {
+			still, stop := context.WithTimeout(context.WithoutCancel(ctx), siteWithin)
+			defer stop()
+			a.d.stopped = still
+			if m, _, err := a.now(); err == nil && m != nil && m.Untested { // it was open a moment ago
+				a.closed()
+			} else {
+				a.tell("%s", a.says())
+			}
+		}
+		a.tell("Stopped. What is done stays; dmc agent add %s goes on from here.", a.name)
+		return codeStopped
+	case errors.Is(err, errNo):
+		return codeWrite
+	case err == nil && a.short, errors.Is(err, errShut):
+		return codeAway
+	case err == nil:
+		return codeOK
+	}
+	return a.fail(err)
+}
+
+// there asks the other half about this machine.
+func (a *adding) there(ctx context.Context, q site.Ask) (site.Answer, error) {
+	if err := ctx.Err(); err != nil {
+		return site.Answer{}, err // a change does not end with ctx, so it must not begin after it either
+	}
+	q.Machine = a.name
+	if restarts(q.Want) {
+		a.d.close() // this connection would be cut, and a new one may meet a controller that is just stopping
+		a.tell("Waiting for the controller to come back. Ctrl+C takes effect after that.")
+	}
+	return a.far.ask(ctx, q)
+}
+
+// now is what the controller says of the machine. It can be nil.
+func (a *adding) now() (*view.Machine, *view.Answer, error) {
+	v, err := a.d.look(wire.Read{What: "machines"})
+	if err != nil {
+		return nil, nil, err
+	}
+	return machineOf(v, a.name), v, nil
+}
+
+// closed says that this command has closed the machine for its line.
+func (a *adding) closed() {
+	a.tell("%s takes no new job from now on, until it is tested. Jobs that run there go on.", a.name)
+}
+
+// agree asks the other half what it knows, when its files and the running controller say the same of the machine. Otherwise that half closes it, says how
+// they differ and that the controller has to be restarted, and this run ends with it. From here on job and alias are those that the controller has.
+func (a *adding) agree(ctx context.Context) error {
+	r, err := a.there(ctx, site.Ask{Want: site.Agree})
+	if err != nil {
+		return err
+	}
+	if r.Look == nil {
+		return a.far.stranger()
+	}
+	a.k = r.Look
+	if r := a.k.Runner(); r != nil {
+		a.job, a.alias = r.Name, r.SSH
+	}
+	return nil
+}
+
+// unknown ends a run, also one that waits: the controller answers, but it does not know the machine.
+func (a *adding) unknown(ctx context.Context) error {
+	if err := a.agree(ctx); err != nil {
+		return err
+	}
+	return &failure{codeAway, &said{text: fmt.Sprintf("the controller did not know %s a moment ago, and knows it now. Type dmc agent add %s again", a.name, a.name)}}
+}
+
+// settled looks until the controller has read the mark of the machine, or has seen that it is gone: that takes until its next tick. When it does
+// not come, the last look counts.
+func (a *adding) settled(ctx context.Context, untested bool) (m *view.Machine, v *view.Answer, err error) {
+	until := time.Now().Add(tickMost)
+	var last error
+	err = a.wait(ctx, lookPause, func() (bool, error) {
+		m, v, last = a.now()
+		return time.Now().After(until) || last == nil && (m == nil || m.Untested == untested || untested && !a.takes(v)), last
+	})
+	return m, v, errors.Join(err, last)
+}
+
+// takes tells whether the controller has a runner for the machine or for one inside it. Without one no job goes there, and it shows no mark.
+func (a *adding) takes(v *view.Answer) bool { return len(site.Ways(v, a.name)) > 0 }
+
+// says is a sentence about what the controller says now. No text here calls a machine open, closed or paused because this command has asked for
+// that before: somebody else can have changed it since.
+func (a *adding) says() string {
+	m, v, err := a.now()
+	switch {
+	case err != nil:
+		return fmt.Sprintf("It is not known whether %s takes jobs now: %v. dmc machines shows it.", a.name, err)
+	case m == nil:
+		return fmt.Sprintf("The controller does not know %s now.", a.name)
+	case !a.takes(v): // it shows such a machine as open, and shows no mark
+		return fmt.Sprintf("The controller has no runner for %s, so no job goes there.", a.name)
+	case m.Untested:
+		return a.name + " stays closed."
+	case m.Paused && !m.PausedUntil.IsZero():
+		return fmt.Sprintf("%s is paused until %s.", a.name, clock(v, m.PausedUntil))
+	case m.Paused:
+		return a.name + " is paused."
+	case m.Open:
+		return a.name + " is open for jobs."
+	case m.Closed != nil:
+		return fmt.Sprintf("%s is not open: %s.", a.name, m.Closed.Why)
+	}
+	return a.name + " is not open."
+}
+
+var likeID = regexp.MustCompile(`^m[0-9]+$`)
+
+func (a *adding) run(ctx context.Context) error {
+	r, err := a.there(ctx, site.Ask{Want: site.Look})
+	if err != nil {
+		return err
+	}
+	k := r.Look
+	if k == nil {
+		return a.far.stranger()
+	}
+	a.k, a.name, a.kind = k, k.Machine, k.Kind
+	wrong := func(format string, args ...any) error { return &failure{codeWrong, fmt.Errorf(format, args...)} }
+	switch {
+	case !k.There && likeID.MatchString(a.name):
+		return wrong("there is no machine with the ID %s; a new one gets its ID by itself", a.name)
+	case !k.There:
+		if why := conf.WrongMachine(a.name); why != "" {
+			return wrong("%s", why)
+		}
+	case k.Inside != "":
+		return wrong("%s is inside %s and has no agent of its own: dmc agent add %s", a.name, k.Inside, k.Inside)
+	case k.Here:
+		return wrong("the controller runs on %s and measures it itself: it needs no agent", a.name)
+	}
+	if k.There {
+		return a.known(ctx)
+	}
+	return a.create(ctx)
+}
+
+// line lets a computer in and brings it to its end.
+func (a *adding) line(ctx context.Context) error {
+	if err := a.invite(ctx); err != nil {
+		return err
+	}
+	return a.finish(ctx)
+}
+
+// create asks about a new machine and puts it into the configuration.
+func (a *adding) create(ctx context.Context) (err error) {
+	for a.kind == "" {
+		text, err := a.ask(ctx, "Kind of computer, windows or linux:")
+		if err != nil {
+			return err
+		}
+		if text = strings.ToLower(text); text == view.KindLinux || text == view.KindWindows {
+			a.kind = text
+		}
+	}
+	// Whether there is a program to give away is better known before anything is changed.
+	if _, err := a.there(ctx, site.Ask{Want: site.File, Kind: a.kind}); err != nil {
+		return err
+	}
+	if a.jobs, err = a.yes(ctx, "Takes jobs from other computers?"); err != nil {
+		return err
+	}
+	p := conf.Propose(a.name, a.kind)
+	p.ID, p.InnerID = a.k.Next[0], a.k.Next[1]
+	if a.jobs {
+		if err := a.askJobs(ctx, &p, true); err != nil {
+			return err
+		}
+	}
+	if err := a.askReserve(ctx, &p); err != nil {
+		return err
+	}
+	a.blank()
+	a.tell("%s becomes %s, in ~/.config/dmc/machines.d/%s.toml on the controller.", a.name, p.ID, a.name)
+	if a.k.Door != nil {
+		a.tell("A computer has joined as %s before, and still has a key at the door. That key is forgotten then, and its connections are cut.", a.name)
+	}
+	if ok, err := a.agreed(ctx, "Create it?"); err != nil || !ok {
+		return err
+	}
+	if a.k.Door != nil {
+		// Otherwise that computer would be the new machine, whoever has it now.
+		if _, err := a.there(ctx, site.Ask{Want: site.Unpin, New: true}); err != nil {
+			return err
+		}
+		a.k.Door = nil
+	}
+	// With a runner it is closed from its first moment on, until it is tested: the other half sees to that.
+	if _, err := a.there(ctx, site.Ask{Want: site.Put, Plan: &p, New: true}); err != nil {
+		return err
+	}
+	a.k.File = "machines.d/" + a.name + ".toml"
+	return a.line(ctx)
+}
+
+// agreed asks before the controller restarts.
+func (a *adding) agreed(ctx context.Context, question string) (bool, error) {
+	a.tell("The controller restarts: for about a minute no new job starts. Jobs that run go on.")
+	ok, err := a.yes(ctx, "%s", question)
+	if err == nil && !ok {
+		a.tell("Nothing was changed.")
+		return false, errNo
+	}
+	return ok, err
+}
+
+// askJobs asks what a machine for jobs needs.
+func (a *adding) askJobs(ctx context.Context, p *conf.Plan, wsl bool) (err error) {
+	a.alias, a.job = a.name, a.name
+	p.Jobs = true
+	if err := a.askKey(ctx); err != nil {
+		return err
+	}
+	for len(p.Projects) == 0 {
+		text, err := a.ask(ctx, "Projects that may send jobs there, with commas:")
+		if err != nil {
+			return err
+		}
+		p.Projects = projects(text)
+		for _, name := range p.Projects {
+			why := conf.WrongProject(name)
+			if why == "" && a.noFolder(name) {
+				why = fmt.Sprintf("Windows can have no folder with the name %s, so this project cannot work there. Give it another name", name)
+			}
+			if why != "" {
+				a.tell("%s", why)
+				p.Projects = nil
+				break
+			}
+		}
+	}
+	if a.kind == view.KindLinux {
+		a.containers, err = a.yes(ctx, "Container jobs too?")
+		return err
+	}
+	if wsl {
+		a.containers, err = a.yes(ctx, "Linux jobs too, through Docker Desktop and WSL?")
+		p.WSL = a.containers
+	}
+	return err
+}
+
+// deviceName is what Windows keeps for its devices. A job there works in a folder with the name of its project.
+var deviceName = regexp.MustCompile(`^(con|prn|aux|nul|com[1-9]|lpt[1-9])$`)
+
+func (a *adding) noFolder(project string) bool {
+	return a.kind == view.KindWindows && deviceName.MatchString(project)
+}
+
+// askKey asks for the public key, once.
+func (a *adding) askKey(ctx context.Context) error {
+	usual := usualKey(a.home)
+	question := "Public key that jobs sign in with, a file such as id_ed25519.pub:"
+	if usual != "" {
+		question = "Public key that jobs sign in with [" + usual + "]:"
+	}
+	for a.key == "" {
+		path, err := a.ask(ctx, "%s", question)
+		if err != nil {
+			return err
+		}
+		if path = strings.Trim(path, `"`); path == "" {
+			path = usual
+		}
+		if path == "" {
+			continue
+		}
+		if rest, ok := strings.CutPrefix(filepath.ToSlash(path), "~/"); ok {
+			path = filepath.Join(a.home, rest)
+		}
+		if path, err = filepath.Abs(path); err != nil {
+			return err
+		}
+		if _, err := publicKey(path); err != nil {
+			a.tell("%v", err)
+			if path == usual {
+				usual, question = "", "Another one:"
+			}
+			continue
+		}
+		a.key = path
+	}
+	return nil
+}
+
+func (a *adding) askReserve(ctx context.Context, p *conf.Plan) error {
+	for {
+		text, err := a.ask(ctx, "Kept free for you: %d threads, %d GiB of RAM, %d GiB of each drive. Enter keeps it:", p.CPU, p.RAM, p.Disk)
+		if err != nil || text == "" {
+			return err
+		}
+		var n []int
+		for _, word := range strings.FieldsFunc(text, func(r rune) bool { return r == ' ' || r == ',' }) {
+			if one, err := strconv.ParseUint(word, 10, 16); err == nil {
+				n = append(n, int(one))
+			} else {
+				n = nil
+				break
+			}
+		}
+		if len(n) == 3 {
+			p.CPU, p.RAM, p.Disk = n[0], n[1], n[2]
+			return nil
+		}
+		a.tell("Write three numbers in this order, such as: %d %d %d", p.CPU, p.RAM, p.Disk)
+	}
+}
+
+// known goes on with a machine that is configured.
+func (a *adding) known(ctx context.Context) error {
+	if _, _, err := a.now(); err != nil {
+		// The one who has written its file may have died before he could take that back.
+		if ctx.Err() == nil && a.k.Marked && !a.k.Opened {
+			return a.stuck(err)
+		}
+		return err
+	}
+	a.d.close() // what comes now waits for a person, and somebody else can restart the controller meanwhile
+	if err := a.agree(ctx); err != nil {
+		return err
+	}
+	r := a.k.Runner()
+	if r == nil {
+		return a.watched(ctx)
+	}
+	if err := a.reachable(); err != nil {
+		return err
+	}
+	a.jobs = true
+	if r.Machine != a.name {
+		in := a.name + " itself"
+		if a.kind == view.KindWindows {
+			in = "Windows itself"
+		}
+		a.tell("Only %s takes jobs. For jobs in %s write a runner into ~/.config/dmc/%s, then type dmc agent add %s again.", r.Machine, in, a.k.File, a.name)
+	}
+	if a.k.Well {
+		ok, err := a.yes(ctx, "%s was open before dmc closed it, and no other computer has joined since. Open it again as it was?", a.name)
+		if err != nil {
+			return err
+		}
+		if ok {
+			if _, err := a.there(ctx, site.Ask{Want: site.Open}); err != nil {
+				return err
+			}
+			return a.open(ctx)
+		}
+	}
+	if a.kind == view.KindWindows {
+		a.containers = slices.ContainsFunc(a.k.Runners, func(r site.Runner) bool { return r.Machine != a.name })
+	} else if a.labelled = slices.Contains(r.Labels, "docker"); a.labelled {
+		a.containers = true
+	} else if r.Machine == a.name { // only its own runner gets the label
+		var err error
+		if a.containers, err = a.yes(ctx, "Container jobs too?"); err != nil {
+			return err
+		}
+	}
+	if a.k.Door != nil {
+		if _, err := a.there(ctx, site.Ask{Want: site.SSHD}); err == nil {
+			switch a.again, err = a.yes(ctx, "Make a new line for %s?", a.name); {
+			case err != nil:
+				return err
+			case !a.again:
+				return a.finish(ctx)
+			}
+		} else if ctx.Err() != nil {
+			return ctx.Err()
+		}
+	}
+	return a.line(ctx)
+}
+
+// reachable tells whether the runner that is tested has an alias at all.
+func (a *adding) reachable() error {
+	r := a.k.Runner()
+	if r == nil {
+		return &failure{codeAway, fmt.Errorf("somebody has taken away the runners of %s meanwhile. Type dmc agent add %s again", a.name, a.name)}
+	}
+	if !goes(r.SSH) {
+		return &failure{codeWrong, fmt.Errorf("the runner %s in %s has no ssh, so no other computer can send jobs there. Write ssh = %q there, then type dmc agent add %s again: it says when to restart the controller", r.Name, r.File, a.name, a.name)}
+	}
+	return nil
+}
+
+// goes tells whether an ssh of a runner leads there from another computer.
+func goes(ssh string) bool { return ssh != "" && ssh != "local" }
+
+// watched is a machine that is only measured, and may take jobs from now on.
+func (a *adding) watched(ctx context.Context) (err error) {
+	if a.jobs, err = a.yes(ctx, "%s is only measured. Takes jobs from other computers?", a.name); err != nil {
+		return err
+	}
+	if !a.jobs {
+		if a.k.Door != nil && a.k.Door.Reports > 0 {
+			switch a.again, err = a.yes(ctx, "Make a new line for %s?", a.name); {
+			case err != nil:
+				return err
+			case !a.again:
+				return a.finish(ctx)
+			}
+		}
+		return a.line(ctx)
+	}
+	p := conf.Propose(a.name, a.kind)
+	p.ID, p.InnerID = a.k.ID, a.k.Next[0]
+	if err := a.askJobs(ctx, &p, len(a.k.Tree) == 1); err != nil {
+		return err
+	}
+	a.blank()
+	a.tell("%s gets a runner, in ~/.config/dmc/machines.d on the controller.", a.name)
+	if ok, err := a.agreed(ctx, "Write it?"); err != nil || !ok {
+		return err
+	}
+	// It has an agent that works, and could get a job at once: the other half closes it before that.
+	if _, err := a.there(ctx, site.Ask{Want: site.Put, Plan: &p}); err != nil {
+		return err
+	}
+	return a.line(ctx)
+}
+
+// file is the one that was written last for this machine.
+func (a *adding) file() string {
+	if r := a.k.Runner(); r != nil {
+		return "~/.config/dmc/" + r.File
+	}
+	return "~/.config/dmc/" + a.k.File
+}
+
+// stuck says the way out for a machine that is not finished while the controller does not answer.
+func (a *adding) stuck(err error) error {
+	out := "dmc agent remove " + a.name + " takes it out again"
+	if a.k.ByHand != "" {
+		out = a.k.ByHand
+	}
+	return fmt.Errorf("%w. If the controller does not start, %s can be the reason: journalctl --user -u dmc-controller.service on its machine says it. %s", err, a.file(), out)
+}
+
+// invite prints the line for the new machine and waits until that has joined.
+func (a *adding) invite(ctx context.Context) error {
+	if a.jobs {
+		if err := a.askKey(ctx); err != nil {
+			return err
+		}
+	}
+	v := invitation{kind: a.kind}
+	if a.jobs {
+		var err error
+		if v.key, err = publicKey(a.key); err != nil {
+			return err
+		}
+		if a.containers {
+			v.more = map[string]string{view.KindLinux: "--docker", view.KindWindows: "--wsl"}[a.kind]
+		}
+	}
+	runs := false // an agent that comes another way. It is looked for before the code is there, whose time runs
+	if a.k.Door == nil && a.k.There {
+		m, _, err := a.now()
+		runs = err == nil && m != nil && !m.Gone()
+	}
+	// Whoever has the line can use it for another computer than the one from before, also after this command has ended. So the other half closes a
+	// machine for jobs before there is a code, whatever works there today.
+	a.untold = a.jobs && !a.k.Marked && len(a.k.Runners) > 0
+	r, err := a.there(ctx, site.Ask{Want: site.Invite, Kind: a.kind})
+	if err == nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		return err
+	}
+	v.address, v.hash, v.code = r.Address, r.Hash, r.Code
+	ends := time.Now().Add(time.Duration(r.LeftS) * time.Second)
+	text, err := v.line()
+	if err == nil && v.code == "" {
+		err = errors.New("the door has made no code")
+	}
+	if err != nil {
+		return err
+	}
+	a.invited = true
+	a.blank()
+	if a.untold {
+		a.closed()
+		a.untold = false
+	}
+	if a.kind == view.KindWindows {
+		a.tell("If Smart App Control is on there, Windows blocks this program, because it is not signed.")
+		a.tell("On %s, as the person who uses it, in an ordinary window of PowerShell or cmd, not as administrator.", a.name)
+	} else {
+		a.tell("On %s, as the account that jobs shall use, without sudo:", a.name)
+	}
+	if runs {
+		a.tell("An agent that somebody has started by hand there has to be ended first.")
+	}
+	a.tell("It works once, until %s, and it is a secret until then:", ends.Format("15:04"))
+	if _, err := fmt.Fprintln(a.out, "  "+text); err != nil {
+		return &failure{codeWrite, err}
+	}
+	if a.kind == view.KindLinux { // the line for Windows says it itself
+		a.tell("If it says FAILED there, the controller has another file now: Ctrl+C, then dmc agent add %s for a new line.", a.name)
+	}
+	a.blank()
+	a.tell("Waiting for %s. Ctrl+C only ends the waiting; dmc agent add %s goes on from here.", a.name, a.name)
+
+	// A new key at the door is a machine that has joined. The key from before is enough when its agent is there again, but not for one that
+	// was well: it has to join once more.
+	had := r.Door
+	here := func(d *door.Machine) bool {
+		return d != nil && (had == nil || !d.Since.Equal(had.Since) || !a.again && (d.Reports > 0 || d.Stands))
+	}
+	var user string
+	joined := false
+	err = a.wait(ctx, lookPause, func() (bool, error) {
+		r, err := a.there(ctx, site.Ask{Want: site.Who})
+		if err != nil {
+			return false, err
+		}
+		if !here(r.Door) {
+			if time.Now().After(ends) {
+				a.tell("%s has not joined, and the line is no longer good. Type dmc agent add %s for a new one.", a.name, a.name)
+				return false, a.unused(ctx)
+			}
+			return false, nil
+		}
+		a.k.Door, user, joined = r.Door, r.Door.User, true
+		return true, nil
+	})
+	if err != nil || !joined {
+		return err
+	}
+	if user == "" {
+		user = "an account that it does not name"
+	}
+	a.step("ok", "Joined", "as %s", user)
+	return nil
+}
+
+// unused gives a machine back that was open before its line, when nobody has used that: it is the computer from before. The other half has
+// marked every machine for its line, so it is always asked.
+func (a *adding) unused(ctx context.Context) error {
+	_, err := a.there(ctx, site.Ask{Want: site.Open})
+	var no *said
+	switch {
+	case errors.As(err, &no): // it was not open before, or somebody has joined in the last moment
+		a.tell("%v.", err)
+		return errShut
+	case err != nil:
+		return err
+	case !a.jobs:
+		return errShut
+	}
+	if _, _, err := a.settled(ctx, false); err != nil {
+		return err
+	}
+	a.tell("Nobody has used the line, so nothing is different from before it. %s", a.says())
+	return errShut
+}
+
+// wait looks again and again. A look that gets no answer is said once: the network or the controller may come back. What the other half
+// refuses ends it.
+func (a *adding) wait(ctx context.Context, pause time.Duration, look func() (bool, error)) error {
+	silent := false
+	for {
+		done, err := look()
+		var no *said
+		var f *failure
+		switch {
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case done:
+			return nil
+		case err == nil:
+			silent = false
+		case errors.As(err, &no) || !errors.As(err, &f) || f.code != codeAway && f.code != 255 || errors.Is(err, errShut):
+			return err
+		case !silent:
+			silent = true
+			a.tell("No answer: %v. Trying again.", err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(pause):
+		}
+	}
+}
+
+// finish waits for the parts of a machine, tests the way for jobs, and opens it.
+func (a *adding) finish(ctx context.Context) error {
+	refused, trouble := "", ""
+	err := a.wait(ctx, lookPause, func() (bool, error) {
+		m, _, err := a.now()
+		if err != nil {
+			return false, err
+		}
+		if m == nil {
+			return false, a.unknown(ctx)
+		}
+		if m.Refused != "" && m.Refused != refused {
+			refused = m.Refused
+			a.tell("The controller does not use what %s reports: %s", a.name, refused)
+		}
+		// An agent that has a trouble sends no reading. It goes on by itself when somebody has mended that.
+		if c := m.Closed; !m.Gone() && m.Read.IsZero() && c != nil && c.Kind == "trouble" && c.Why != trouble {
+			trouble = c.Why
+			a.tell("%s is connected, but it reports a trouble in place of its readings: %s", a.name, trouble)
+			a.aboutDocker(trouble)
+		}
+		if m.Gone() || m.Read.IsZero() || m.Refused != "" {
+			return false, nil
+		}
+		text := round(view.Threads(m.Total.CPU)) + " threads, " + round(view.GiB(m.Total.Mem)) + " GiB of RAM"
+		if m.Disk != nil {
+			text += ", " + round(view.GiB(*m.Disk)) + " GiB of disk free"
+		}
+		a.step("ok", "First report", "%s", text)
+		return true, nil
+	})
+	if err != nil {
+		return err
+	}
+	again := func(err error) error {
+		var no *said
+		if errors.As(err, &no) && !strings.Contains(no.text, "ype dmc agent add") {
+			return fmt.Errorf("%w. Type dmc agent add %s again", err, a.name)
+		}
+		return err
+	}
+	if !a.jobs {
+		// Its mark has kept it closed for the case that somebody writes a runner for it meanwhile.
+		if _, err := a.there(ctx, site.Ask{Want: site.Open}); err != nil {
+			return again(err)
+		}
+		a.tell("%s is measured, and takes no jobs. dmc machines shows it.", a.name)
+		return nil
+	}
+
+	why := ""
+	if err := a.wait(ctx, sshdPause, func() (bool, error) {
+		_, err := a.there(ctx, site.Ask{Want: site.SSHD})
+		var no *said
+		if errors.As(err, &no) {
+			if no.text != why {
+				why = no.text
+				a.step("wait", "SSH server", "%s", strings.TrimPrefix(why, "the door says: "))
+			}
+			return false, nil
+		}
+		return err == nil, err
+	}); err != nil {
+		return err
+	}
+	a.step("ok", "SSH server", "answers on %s", a.name)
+
+	// Who is there now is the one that is tested. When somebody else joins from here on, the other half does not open the machine.
+	r, err := a.there(ctx, site.Ask{Want: site.Who})
+	if err != nil {
+		return err
+	}
+	if r.Door == nil {
+		a.tell("%s has no key at the door any more: somebody has removed it meanwhile. %s", a.name, a.says())
+		return errShut
+	}
+	a.k.Door = r.Door
+	ways, err := a.test(ctx)
+	if err != nil {
+		return err
+	}
+	if err := a.docker(ctx); err != nil {
+		return err
+	}
+	if _, err := a.there(ctx, site.Ask{Want: site.Open, Tested: true, Since: r.Door.Since, Ways: ways}); err != nil {
+		return again(err)
+	}
+	return a.open(ctx)
+}
+
+// aboutDocker says what helps when that is the trouble.
+func (a *adding) aboutDocker(why string) {
+	if a.kind == view.KindLinux && strings.Contains(strings.ToLower(why), "docker") {
+		a.tell("On %s: start Docker, or restart dmc-agent if Docker was removed.", a.name)
+	}
+}
+
+// part returns what belongs into the configuration of ssh for a runner. Which key it is was only asked when there was a line to make.
+func (a *adding) part(ctx context.Context, r site.Runner) (string, error) {
+	if err := a.askKey(ctx); err != nil {
+		return "", err
+	}
+	user := ""
+	if a.k.Door != nil {
+		user = a.k.Door.User
+	}
+	e := entry{alias: r.SSH, machine: a.name, user: user, program: a.self, key: a.key, home: a.home,
+		aliasIn: "ssh of [runner." + r.Name + "] in ~/.config/dmc/" + r.File, machineIn: "~/.config/dmc/" + a.k.File}
+	if r.SSH != a.alias && plainName.MatchString(a.alias) {
+		e.known = a.alias // the sign-in is with that one, and a job cannot answer a question about the other
+	}
+	return e.text()
+}
+
+// test signs in from here and starts a command in the way of dmc run --there. It returns the ways that it has found good. A machine opens with all
+// its runners, and jobs take the alias of their own one, so each of these has to lead there.
+func (a *adding) test(ctx context.Context) (ways []string, err error) {
+	// dmc run takes the alias that the controller has read at its start. All that is tried here has to go to that one, and not to another computer.
+	if err := a.agree(ctx); err != nil {
+		return nil, err
+	}
+	if err := a.reachable(); err != nil {
+		return nil, err
+	}
+	_, v, err := a.now()
+	if err != nil {
+		return nil, err
+	}
+	dial, around, err := wayTo(v, a.job)
+	if err != nil {
+		return nil, err
+	}
+	runner := *a.k.Runner()
+	entered, err := a.leads(ctx, runner)
+	if err != nil {
+		return nil, err
+	}
+	tried := []string{a.alias}
+	for _, r := range a.k.Runners {
+		if goes(r.SSH) && !slices.Contains(tried, r.SSH) {
+			tried = append(tried, r.SSH)
+			if _, err := a.leads(ctx, r); err != nil {
+				return nil, err
+			}
+		}
+	}
+	a.tell("If ssh asks about a fingerprint, it must be the one on the screen of %s.", a.name)
+	user, err := way.signIn(ctx, a.alias, a.errs)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		what := "does not work yet"
+		if !refusedBySSH(err) {
+			what += ": " + err.Error()
+		}
+		a.step("fail", "ssh "+a.alias, "%s", what)
+		if !entered {
+			if err := a.show(ctx, runner, "%s has an entry for %s already. The usual one is:", a.configFile(), a.alias); err != nil && ctx.Err() == nil {
+				a.tell("%v", err)
+			}
+		}
+		a.tell("ssh %s does not work yet. %s Type dmc agent add %s to go on.", a.alias, a.says(), a.name)
+		return nil, errShut
+	}
+	a.tell("Starting a test command on %s. This can take up to %d minutes.", a.name, startWithin/time.Minute)
+	why := way.silent(ctx, a.alias)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if advice := a.advice(why); advice != "" {
+		a.step("fail", "ssh "+a.alias, "signs in, as %s, but only when it can ask you something", user)
+		a.tell("Jobs cannot answer a question. Without one ssh %s says: %v", a.alias, why)
+		a.tell("%s %s Then type dmc agent add %s to go on.", advice, a.says(), a.name)
+		return nil, errShut
+	}
+	drive, err := way.start(ctx, dial, around, a.project(v), func(text string) { // it tries again by itself when the connection was only cut
+		for line := range strings.Lines(text) {
+			a.tell("%s", line)
+		}
+	})
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		a.step("fail", "ssh "+a.alias, "signs in, as %s", user)
+		a.tell("ssh %s signs in, but the test command did not start. %s said: %v", a.alias, a.name, err)
+		a.tell("%s To see how the agent is, on %s:", a.says(), a.typedOn())
+		a.tell("  %s status", a.agent())
+		a.tell("Then type dmc agent add %s to go on.", a.name)
+		return nil, errShut
+	}
+	where := ""
+	if drive != "" {
+		where = "; jobs start on the drive " + drive
+	}
+	a.step("ok", "ssh "+a.alias, "works, as %s%s", user, where)
+	return a.k.Ways, nil
+}
+
+// advice says what helps when ssh has failed because it could ask nobody; empty: that was not the reason.
+func (a *adding) advice(why error) string {
+	switch {
+	case why == nil:
+	case strings.Contains(why.Error(), noKey):
+		agent := ""
+		if runtime.GOOS == "windows" {
+			agent = " For that the service ssh-agent has to run, and Windows does not start it by itself."
+		}
+		return fmt.Sprintf("When the key needs its passphrase, add it with ssh-add, or let %s use a key without one.%s", a.alias, agent)
+	case strings.Contains(why.Error(), noHost):
+		return fmt.Sprintf("ssh has not kept the key of the server. Look whether it can write to the file known_hosts beside %s, then answer its question about the fingerprint with yes.", a.configFile())
+	}
+	return ""
+}
+
+// configFile is the one of ssh on this computer.
+func (a *adding) configFile() string { return filepath.Join(a.home, ".ssh", "config") }
+
+// show prints the part for the configuration of ssh under a sentence.
+func (a *adding) show(ctx context.Context, r site.Runner, format string, args ...any) error {
+	part, err := a.part(ctx, r)
+	if err != nil {
+		return err
+	}
+	a.tell(format, args...)
+	var b strings.Builder
+	for line := range strings.Lines(part) {
+		b.WriteString("  " + line)
+	}
+	if _, err := fmt.Fprintln(a.out, b.String()); err != nil {
+		return &failure{codeWrite, err}
+	}
+	return nil
+}
+
+// leads looks whether the alias of a runner goes to the machine through its agent, and says what belongs into the configuration of ssh when it does
+// not. entered: it did not at first.
+func (a *adding) leads(ctx context.Context, r site.Runner) (entered bool, err error) {
+	config := a.configFile()
+	ssh := func() (says string, right bool, err error) {
+		says, err = way.config(ctx, r.SSH)
+		if ctx.Err() != nil {
+			return "", false, ctx.Err()
+		}
+		if err != nil {
+			return "", false, fmt.Errorf("the configuration of ssh cannot be read: %w", err)
+		}
+		return says, leads(r.SSH, a.name, a.self, says), nil
+	}
+	says, right, err := ssh()
+	if err != nil || right {
+		return false, err
+	}
+	// Behind an entry of another sort there can be another computer than the one that has joined, and the test would say nothing about that one.
+	text := fmt.Sprintf("Add this to %s:", config)
+	if hasEntry(r.SSH, says) {
+		text = fmt.Sprintf("ssh %s does not go through dmc connect %s now, so it can lead to another computer than the one that has joined. In %s, put this in the place of what is there for %s:", r.SSH, a.name, config, r.SSH)
+	}
+	if r.SSH != a.alias {
+		text = fmt.Sprintf("Jobs for the runner %s go through ssh %s, as ~/.config/dmc/%s says. Write ssh = %q there and type dmc agent add %s again, or let %s lead to %s too. %s", r.Name, r.SSH, r.File, a.alias, a.name, r.SSH, a.name, text)
+	}
+	if err := a.show(ctx, r, "%s", text); err != nil {
+		return true, err
+	}
+	if _, err := a.ask(ctx, "Then press Enter:"); err != nil {
+		return true, err
+	}
+	if _, right, err = ssh(); err != nil {
+		return true, err
+	}
+	if !right {
+		a.tell("ssh %s still does not go through dmc connect %s, so %s is not tested. %s Change %s as it is shown above, then type dmc agent add %s again.", r.SSH, a.name, a.name, a.says(), config, a.name)
+		return true, errShut
+	}
+	return true, nil
+}
+
+// project is one that may use the runner that is tested, as the controller has read it; empty: there is none that could.
+func (a *adding) project(v *view.Answer) string {
+	for _, r := range v.Runners {
+		for _, one := range r.Allow {
+			// Somebody can have written another one, and no job can have that.
+			if r.Name == a.job && conf.WrongProject(one.Project) == "" && !a.noFolder(one.Project) {
+				return one.Project
+			}
+		}
+	}
+	return ""
+}
+
+// docker gives a Linux machine its label for containers, once Docker was seen to answer there. With the label and without Docker the
+// machine would be closed for every job.
+func (a *adding) docker(ctx context.Context) error {
+	if a.kind != view.KindLinux || !a.containers || a.labelled {
+		return nil
+	}
+	s, err := way.status(ctx, a.alias, a.kind)
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case err != nil:
+		a.tell("%s takes no container jobs: dmc-agent there does not say whether Docker answers (%v). Type dmc agent add %s again.", a.name, err, a.name)
+		a.short = true
+		return nil
+	case s.Docker == nil || !*s.Docker:
+		a.tell("%s takes no container jobs: Docker does not answer there. When it does, type dmc agent add %s again.", a.name, a.name)
+		if !a.invited { // the line would have had it
+			a.tell("If Docker is not installed, on %s:", a.name)
+			a.tell("  %s install --docker", a.agent())
+		}
+		return nil
+	}
+	a.step("ok", "Docker", "answers on %s", a.name)
+	a.tell("The controller restarts once more, for the label docker.")
+	if _, err := a.there(ctx, site.Ask{Want: site.Docker}); err != nil {
+		if !undone(err) {
+			return err
+		}
+		a.tell("%s takes no container jobs: %v", a.name, err)
+		a.short = true
+		return nil
+	}
+	a.labelled = true
+	return nil
+}
+
+// open says that the machine is open, but only when the controller says so.
+func (a *adding) open(ctx context.Context) error {
+	m, v, err := a.settled(ctx, false)
+	if err != nil {
+		return err
+	}
+	last, until := "", time.Now().Add(openMost)
+	err = a.wait(ctx, lookPause, func() (bool, error) {
+		var err error
+		if m, v, err = a.now(); err != nil {
+			return false, err
+		}
+		if m == nil {
+			return false, a.unknown(ctx)
+		}
+		if m.Open || m.Paused || m.Closed == nil || time.Now().After(until) {
+			return true, nil
+		}
+		switch m.Closed.Kind {
+		case "off", "silent", "resting": // it passes by itself, and the controller has just started or the agent has just connected
+			if m.Closed.Kind != last {
+				last = m.Closed.Kind
+				a.tell("%s opens soon: %s", a.name, m.Closed.Why)
+			}
+			return false, nil
+		}
+		return true, nil
+	})
+	if err != nil {
+		return err
+	}
+	switch {
+	case m.Open:
+	case m.Untested:
+		a.tell("%s works, but it is closed again: somebody can have made a new line for it meanwhile. dmc agent add %s goes on with it.", a.name, a.name)
+		return errShut
+	case m.Paused:
+		until := ""
+		if !m.PausedUntil.IsZero() {
+			until = " until " + clock(v, m.PausedUntil)
+		}
+		a.tell("%s works, but it stays paused%s: you have done that yourself. Open it with dmc resume %s", a.name, until, a.name)
+		if m.Closed != nil && m.Closed.Kind != "paused" {
+			a.tell("Without the pause it would not be open either: %s", m.Closed.Why)
+			a.aboutDocker(m.Closed.Why)
+			return errShut
+		}
+		return nil
+	default:
+		why := "it does not say why"
+		if m.Closed != nil {
+			why = m.Closed.Why
+		}
+		a.tell("%s works, but it is not open: %s", a.name, why)
+		a.aboutDocker(why)
+		return errShut
+	}
+	project := a.project(v)
+	if project == "" {
+		project = "<project>"
+	}
+	a.tell("%s is open for jobs. dmc run gets the seat and starts the command there:", a.name)
+	a.tell(`  dmc run --project %s --name build --desc "Build" --size m --runner %s --there -- <command>`, project, a.job)
+	for i := range v.Machines {
+		if in := &v.Machines[i]; in.Parent == a.name && !in.Open && in.Closed != nil {
+			a.tell("Jobs for %s wait until that is open too: %s", in.Name, in.Closed.Why)
+		}
+	}
+	var used []string
+	for _, d := range m.Drives {
+		if !d.Gone {
+			used = append(used, driveText(d))
+		}
+	}
+	if len(used) > 0 {
+		a.tell("Jobs use %s. To see the other drives there, or to use them instead, on %s:", strings.Join(used, ", then "), a.typedOn())
+		a.tell("  %s drive", a.agent())
+	}
+	return nil
+}
+
+// agent is how somebody types dmc-agent on the machine, and typedOn is where. The installer puts it into no PATH, and on Windows the word for its
+// folder is one of cmd.
+func (a *adding) agent() string {
+	if a.k.Kind == view.KindWindows || a.kind == view.KindWindows {
+		return link.Agent(true)
+	}
+	return link.Agent(false)
+}
+
+func (a *adding) typedOn() string {
+	if a.agent() == link.Agent(true) {
+		return a.name + ", in cmd"
+	}
+	return a.name
+}
+
+// round leaves out a part that says nothing: 16 for 16.0.
+func round(number string) string { return strings.TrimSuffix(number, ".0") }
+
+func driveText(d view.Drive) string {
+	var in []string
+	if d.Kind != "" {
+		in = append(in, view.DriveKind(d.Kind))
+	}
+	if d.Free != nil && d.Size > 0 {
+		in = append(in, round(view.GiB(*d.Free))+" of "+round(view.GiB(d.Size))+" GiB free")
+	}
+	if len(in) == 0 {
+		return d.Name
+	}
+	return d.Name + " (" + strings.Join(in, ", ") + ")"
+}
+
+// agentLine is dmc agent line: only the program and its service, without a code. It changes nothing at the controller.
+func agentLine(c command, args []string, s streams) int {
+	kind, code, ok := c.parse(newFlags(c.name), args, s)
+	if !ok {
+		return code
+	}
+	if kind != view.KindLinux && kind != view.KindWindows {
+		s.say("agent line: %q is not a kind of computer: linux or windows", kind)
+		return codeWrong
+	}
+	client, err := conf.LoadClient()
+	if err != nil {
+		return s.fail(err)
+	}
+	far := &distant{to: client.Command}
+	defer far.close()
+	r, err := far.ask(context.Background(), site.Ask{Want: site.File, Kind: kind})
+	if err != nil {
+		return s.fail(err)
+	}
+	text, err := invitation{kind: kind, address: r.Address, hash: r.Hash}.line()
+	if err != nil {
+		return s.fail(err)
+	}
+	t := newTalk(s)
+	if kind == view.KindWindows {
+		t.tell("If Smart App Control is on there, Windows blocks this program, because it is not signed.")
+		t.tell("In an ordinary window of PowerShell or cmd, not as administrator. It only installs dmc-agent, or updates the one that is there:")
+	} else {
+		t.tell("As the account that dmc-agent shall run as, without sudo. It only installs dmc-agent, or updates the one that is there:")
+	}
+	if _, err := fmt.Fprintln(s.out, text); err != nil {
+		return s.fail(&failure{codeWrite, err})
+	}
+	t.tell("If it is not connected yet: dmc agent add <name> here, and its line there. After an update there is nothing more to do.")
+	return codeOK
+}
+
+// agentRemove is dmc agent remove.
+func agentRemove(c command, args []string, s streams) int {
+	name, code, ok := c.parse(newFlags(c.name), args, s)
+	if !ok {
+		return code
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	a, err := newAdding(ctx, s, name)
+	if err != nil {
+		return s.fail(err)
+	}
+	defer a.close()
+	return a.removed(ctx, a.remove(ctx))
+}
+
+// removed turns the end of dmc agent remove into an exit code. It never leaves a machine closed, or open again, without a word.
+func (a *adding) removed(ctx context.Context, err error) int {
+	code := codeOK
+	switch {
+	case err == nil:
+		return codeOK
+	case errors.Is(err, errNo):
+		return codeWrite
+	case errors.Is(err, errShut):
+		return codeAway
+	case ctx.Err() == nil || news(err):
+		code = a.fail(err)
+	}
+	var l *lost
+	if a.closes && !errors.As(err, &l) {
+		still, stop := context.WithTimeout(context.WithoutCancel(ctx), siteWithin)
+		defer stop()
+		a.d.stopped = still
+		text := ""
+		if r, err := a.there(still, site.Ask{Want: site.Look}); err == nil && r.Look != nil && r.Look.Marked {
+			if m, _, err := a.settled(still, true); err == nil && m != nil && m.Untested {
+				text = fmt.Sprintf(" dmc agent add %s tests it and opens it again.", a.name)
+			}
+		}
+		a.tell("%s%s", a.says(), text)
+	}
+	if ctx.Err() != nil {
+		a.tell("Stopped. dmc agent remove %s goes on from here.", a.name)
+		return codeStopped
+	}
+	return code
+}
+
+func (a *adding) remove(ctx context.Context) error {
+	r, err := a.there(ctx, site.Ask{Want: site.Look})
+	if err != nil {
+		return err
+	}
+	k := r.Look
+	if k == nil {
+		return a.far.stranger()
+	}
+	a.k, a.name = k, k.Machine
+	// The controller can still run with a machine whose file is gone: somebody has taken that away, or a change had no good end. And it can still have
+	// a runner that is no longer in the file.
+	has, v, silent := a.now()
+	a.d.close() // a question can come next
+	if silent == nil && has != nil {
+		for _, one := range site.Tree(v, a.name) {
+			if !slices.Contains(k.Tree, one) {
+				k.Tree = append(k.Tree, one)
+			}
+		}
+		if !k.There {
+			k.Kind, k.Inside = has.Kind, has.Parent
+			for _, r := range v.Runners {
+				if slices.Contains(k.Tree, r.Machine) {
+					k.Runners = append(k.Runners, site.Runner{Name: r.Name, Machine: r.Machine, SSH: r.SSH})
+				}
+			}
+		}
+	}
+	joined, gone := k.Door != nil, !k.There && has == nil
+	switch {
+	case gone && !joined && k.Marked && silent != nil: // nobody knows whether that is all that is left of it
+		return silent
+	case gone && !joined && !k.Marked:
+		return &failure{codeWrong, fmt.Errorf("there is no machine %q; dmc machines lists them", a.name)}
+	case k.Inside != "":
+		return &failure{codeWrong, fmt.Errorf("%s is inside %s: dmc agent remove %s takes out both", a.name, k.Inside, k.Inside)}
+	case k.Here:
+		return &failure{codeWrong, fmt.Errorf("the controller runs on %s and measures it itself: it has no agent to remove", a.name)}
+	}
+	a.closes = k.ByHand == "" && (len(k.Runners) > 0 || silent == nil && a.takes(v))
+	if k.ByHand != "" {
+		// Nothing is changed before he knows that: a name that he did not mean would be closed, and stay in the configuration.
+		a.tell("dmc cannot take %s out: %s", a.name, k.ByHand)
+		what := "take back what dmc allow has given there"
+		if joined {
+			what = "forget its key, cut its connections, and " + what
+		}
+		ok, err := a.yes(ctx, "Do the rest now: %s?", what)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			a.tell("Nothing was changed.")
+			return errNo
+		}
+	}
+	// The key first: whatever comes after it, that computer has no way in any more. A code that is still open goes with it. With that no new job
+	// comes to a machine that dmc can take out, while those that are there end.
+	if _, err := a.there(ctx, site.Ask{Want: site.Unpin}); err != nil {
+		return err
+	}
+	switch {
+	case joined:
+		a.tell("The key of %s is forgotten, and all its connections are cut.", a.name)
+	case gone:
+		a.tell("%s is removed already. Only its mark was left on the controller, and that is gone now.", a.name)
+		return nil
+	default:
+		a.tell("%s has no key at the door, so nothing was cut. An agent that comes in over ssh has a line in ~/.ssh/authorized_keys on the controller.", a.name)
+	}
+	if gone {
+		a.tell("What is left, for you to clean up:")
+		a.lines()
+		return nil
+	}
+	m, v, err := a.now()
+	if err != nil {
+		if !k.There || !k.Marked || k.Opened || ctx.Err() != nil { // it can have jobs
+			return err
+		}
+		if k.ByHand != "" {
+			return a.stuck(err)
+		}
+		// Its file may be why the controller does not start. The other half puts it back when that does not come without it either.
+		a.tell("The controller does not answer: %v. The file of %s is taken out all the same. What dmc allow has given there cannot be taken back now.", err, a.name)
+		return a.takeOut(ctx)
+	}
+	if !k.There { // before anything here can name a restart
+		if left, err := a.seats(); err != nil {
+			return err
+		} else if left {
+			return errShut
+		}
+	}
+	if a.closes && m != nil {
+		if m, v, err = a.settled(ctx, true); err != nil {
+			return err
+		}
+		if m != nil && !m.Untested && a.takes(v) {
+			return &failure{codeAway, fmt.Errorf("the controller has not closed %s, so a new job can still go there. Its dmc can be older than this one; on its machine: systemctl --user restart dmc-controller.service. Then type this again", a.name)}
+		}
+	}
+	// What dmc allow has given is kept without the machine, and would count again for another one of this name.
+	var back []string
+	for _, r := range v.Runners {
+		for _, one := range r.Allow {
+			right := one.Project + " " + r.Machine
+			if !slices.Contains(k.Tree, r.Machine) || one.Until.IsZero() || slices.Contains(back, right) {
+				continue
+			}
+			back = append(back, right)
+			if _, err := a.d.ask(wire.KindAllow, wire.Allow{Machine: r.Machine, Project: one.Project, Until: time.Unix(0, 0).UTC()}); err != nil {
+				return err
+			}
+			a.tell("%s may no longer use %s.", one.Project, r.Machine)
+		}
+	}
+	if k.ByHand != "" {
+		a.tell("%s still stands in the configuration. What is left, for you: what is said above, then", a.name)
+		a.leftovers()
+		return errShut
+	}
+	if left, err := a.seats(); err != nil {
+		return err
+	} else if left {
+		return errShut
+	}
+	if !k.There {
+		a.tell("The file of %s is gone already, but the controller still runs with it, closed. On its machine: systemctl --user restart dmc-controller.service. Then type dmc agent remove %s again. What is left after that, for you to clean up:", a.name, a.name)
+		a.leftovers()
+		return errShut
+	}
+	return a.takeOut(ctx)
+}
+
+// seats names the jobs that have one on the machine: without it the controller would not start.
+func (a *adding) seats() (left bool, err error) {
+	q, err := a.d.look(site.Seats)
+	if err != nil {
+		return false, err
+	}
+	for _, j := range q.Running {
+		if !slices.Contains(a.k.Tree, j.Machine) {
+			continue
+		}
+		if !left {
+			if left = true; a.k.There {
+				a.tell("%s stays in the configuration, closed, because jobs have a seat there:", a.name)
+			} else {
+				a.tell("The file of %s is gone already, but do not restart the controller: jobs have a seat there, and it would not start.", a.name)
+			}
+		}
+		a.tell("  %s %s of %s on %s, %s", j.ID, j.Name, j.Project, j.Machine, lasted(j))
+	}
+	if left {
+		a.tell("When they are over, type dmc agent remove %s again. dmc drop <id> removes one that is stuck.", a.name)
+	}
+	return left, nil
+}
+
+// takeOut takes the file of the machine away.
+func (a *adding) takeOut(ctx context.Context) error {
+	a.tell("The controller restarts: for about a minute no new job starts. Jobs that run go on.")
+	if _, err := a.there(ctx, site.Ask{Want: site.Remove}); err != nil {
+		return err
+	}
+	a.tell("%s is removed. What is left, for you to clean up:", a.name)
+	a.leftovers()
+	return nil
+}
+
+func (a *adding) leftovers() {
+	a.tell("  on %s: %s uninstall", a.typedOn(), a.agent())
+	a.lines()
+	if len(a.k.Runners) == 0 {
+		return
+	}
+	alias := a.name
+	for _, r := range a.k.Runners {
+		if r.SSH != "" && r.SSH != "local" {
+			alias = r.SSH
+			break
+		}
+	}
+	config := "~/.ssh/config"
+	if runtime.GOOS == "windows" {
+		config = `%UserProfile%\.ssh\config`
+	}
+	a.tell("  here: the part Host %s in %s, and ssh-keygen -R %s", alias, config, alias)
+}
+
+// lines names what dmc never touches. A key for CI there is let in without its machine too.
+func (a *adding) lines() {
+	a.tell("  on the controller: the lines for %s in ~/.ssh/authorized_keys, when there are any", a.name)
+}

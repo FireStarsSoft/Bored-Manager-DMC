@@ -96,6 +96,9 @@ var sshOptions = []string{
 	"-o", "ForwardX11=no",
 }
 
+// Options are those with which a job gets to its machine: a test of that way with others would say nothing about it.
+func Options() []string { return slices.Clone(sshOptions) }
+
 func sshArgs(l conf.Link, g wire.Gate) ([]string, error) {
 	words := []string{"gateway"}
 	if g.Role == wire.Agent {

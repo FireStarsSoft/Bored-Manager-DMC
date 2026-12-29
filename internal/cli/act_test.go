@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -42,8 +43,29 @@ func TestCommandsThatChange(t *testing.T) {
 		if code != 0 || out != "" || !strings.Contains(errs, c.say) || strings.Contains(errs, "\x1b") {
 			t.Errorf("%s: code %d, %q, %q", c.args, code, out, errs)
 		}
-		if got := l.asked[len(l.asked)-1]; got != c.asked {
+		if !slices.Contains(l.asked, c.asked) || len(l.asked) > 2 {
 			t.Errorf("%s asked %q, want %q", c.args, l.asked, c.asked)
+		}
+	}
+	// The end of a pause does not open a machine that is untested, nor one inside it.
+	for name, says := range map[string]string{
+		"win-1":     "win-1 is no longer paused, but it stays closed: win-1 is not tested yet. dmc agent add win-1 tests it and opens it\n",
+		"m1":        "m1 is no longer paused, but it stays closed: win-1 is not tested yet. dmc agent add win-1 tests it and opens it\n",
+		"win-1/wsl": "win-1/wsl is no longer paused, but it stays closed: win-1 is not tested yet. dmc agent add win-1 tests it and opens it\n",
+		"linux-1":   "linux-1 is no longer paused\n",
+	} {
+		_, a := example(t, "job.json")
+		for i := range a.Machines {
+			a.Machines[i].Untested = a.Machines[i].Name == "win-1"
+		}
+		with(t, func(kind string, _ []byte) (wire.Answer, error) {
+			if kind == wire.KindRead {
+				return pack(a), nil
+			}
+			return wire.Answer{}, nil
+		})
+		if _, errs, code := main("resume", name); code != 0 || errs != "dmc: "+says {
+			t.Errorf("resume %s: %d, %q", name, code, errs)
 		}
 	}
 	for _, args := range []string{"release j7", "drop j7", "pause win-1", "allow lab-1 --project shop --until 2026-12-31"} {

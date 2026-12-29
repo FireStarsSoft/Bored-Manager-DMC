@@ -55,7 +55,8 @@ func controllerMain(cmd command, args []string, s streams) int {
 	}
 	defer free()
 	say := logger(s.errs)
-	c, err := controller.New(controller.Options{Conf: machines, Store: files, Version: host.Version, Now: time.Now, Log: say, NewState: *fresh})
+	c, err := controller.New(controller.Options{Conf: machines, Store: files, Version: host.Version, Now: time.Now, Log: say, NewState: *fresh,
+		Untested: func() ([]string, error) { return conf.Untested(*config) }})
 	if err != nil {
 		s.say("%v", err)
 		return codeAway

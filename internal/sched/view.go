@@ -171,7 +171,7 @@ func (s *State) Machines() []Machine {
 	for i := range s.machines {
 		m, p := &s.machines[i], &s.lay.machines[i]
 		v := Machine{Name: p.Name, Parent: p.Parent, Open: true, Read: m.read, Total: m.Total, Reserve: p.Reserve,
-			FreeDisk: m.disk, TempC: m.temp, Paused: m.Paused, PausedUntil: m.PausedUntil, Restarts: m.Restarts}
+			FreeDisk: m.disk, TempC: m.temp, Paused: m.Paused, PausedUntil: m.PausedUntil, Untested: s.lay.machines[i].Untested, Restarts: m.Restarts}
 		if v.Closed = s.shut(i); v.Closed != nil {
 			v.Open, v.Why, v.Since = false, v.Closed.Why, cmp.Or(m.closed, s.now) // nothing has noted it before the first event
 		}

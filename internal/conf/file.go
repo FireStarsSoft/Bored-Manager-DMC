@@ -37,6 +37,11 @@ func open(path string) (table, error) {
 	if err != nil {
 		return table{}, err // it names the path
 	}
+	return parse(path, data)
+}
+
+// parse is open for a text that is already here. path is only for what is said about it.
+func parse(path string, data []byte) (table, error) {
 	t := table{file: &file{path: path, err: new(error)}}
 	meta, err := toml.Decode(string(data), &t.values)
 	if err != nil {

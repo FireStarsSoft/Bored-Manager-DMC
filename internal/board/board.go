@@ -59,6 +59,8 @@ type Now struct {
 	Version string // of the controller
 	Started time.Time
 	Trouble string
+	// Untested names the machines that have a mark, see conf.Untested. It is not stored: the marks are files.
+	Untested []string
 }
 
 // Live is what agents said last. It is not stored.

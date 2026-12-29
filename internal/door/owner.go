@@ -23,6 +23,7 @@ import (
 //	{"want":"who"}                       {"ok":true,"machines":[{"machine":"win-2","since":"...","reports":1,"stands":true,"carries":0}]}
 //	{"want":"carry","machine":"win-2"}   {"ok":true}, or {"ok":false,"why":"...","lacks":"agent"}
 //	{"want":"speed","machine":"win-2"}   {"ok":true}, then {"ok":true,"speed":{...}}; in place of each a no, as to carry
+//	{"want":"end","machine":"win-2"}     {"ok":true}
 //	{"want":"remove","machine":"win-2"}  {"ok":true}
 const SocketName = "door.sock"
 
@@ -39,6 +40,7 @@ const (
 	AskWho    = "who"    // all machines that have joined
 	AskCarry  = "carry"  // a connection through the agent of this machine to the ssh server beside it
 	AskSpeed  = "speed"  // measure the way between the door and the agent of this machine
+	AskEnd    = "end"    // end the join code of this machine, so that nobody joins with it any more. It may have none
 	AskRemove = "remove" // forget the key of this machine and its code, and cut all that it has open. It may have none
 )
 
@@ -97,7 +99,7 @@ func (d *Door) hear(g *guest) {
 		g.refuse(g.conn, "the line is not what the door expects")
 		return
 	}
-	needs := ask.Want == AskCode || ask.Want == AskCarry || ask.Want == AskSpeed || ask.Want == AskRemove
+	needs := ask.Want == AskCode || ask.Want == AskCarry || ask.Want == AskSpeed || ask.Want == AskEnd || ask.Want == AskRemove
 	switch {
 	case needs && ask.Machine == "":
 		g.refuse(g.conn, ask.Want+" needs the name of a machine")
@@ -113,6 +115,9 @@ func (d *Door) hear(g *guest) {
 		d.call(g, ask.Machine, rest)
 	case ask.Want == AskSpeed:
 		d.speed(g, ask)
+	case ask.Want == AskEnd:
+		d.endCode(ask.Machine)
+		g.finish(g.conn, Answer{OK: true})
 	case ask.Want == AskRemove:
 		if err := d.remove(ask.Machine); err != nil {
 			g.refuse(g.conn, "the door could not write that down, so "+ask.Machine+" keeps its key: "+err.Error())
@@ -120,7 +125,7 @@ func (d *Door) hear(g *guest) {
 			g.finish(g.conn, Answer{OK: true})
 		}
 	default:
-		g.refuse(g.conn, fmt.Sprintf("this door does not know what %.20q is. It knows %q, %q, %q, %q and %q", ask.Want, AskCode, AskWho, AskCarry, AskSpeed, AskRemove))
+		g.refuse(g.conn, fmt.Sprintf("this door does not know what %.20q is. It knows %q, %q, %q, %q, %q and %q", ask.Want, AskCode, AskWho, AskCarry, AskSpeed, AskEnd, AskRemove))
 	}
 }
 
@@ -134,6 +139,18 @@ func (d *Door) newCode(machine string) (string, error) {
 	defer d.mu.Unlock()
 	d.code = &code{hash: j.Secret.Hash(), machine: machine, until: time.Now().Add(d.o.Limits.Code)}
 	return j.Code(), nil
+}
+
+// endCode waits for a join that is at work, so that the one who asks who has joined afterwards hears of it. A code that was used stays for the
+// one who comes second with it.
+func (d *Door) endCode(machine string) {
+	d.change.Lock()
+	defer d.change.Unlock()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.code != nil && d.code.machine == machine && !d.code.used {
+		d.code = nil
+	}
 }
 
 func (d *Door) who() (out []Machine) {

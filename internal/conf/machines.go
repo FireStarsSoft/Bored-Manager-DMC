@@ -36,12 +36,15 @@ type set struct {
 
 // LoadMachines reads machines.toml, then the files *.toml of the folder machines.d beside it, by their names. What it returns has been
 // accepted by sched.New.
-func LoadMachines(path string) (*Machines, error) {
+func LoadMachines(path string) (*Machines, error) { return loadMachines(path, nil) }
+
+// loadMachines is LoadMachines with a file of the folder as it might become, see [TryMachines]. nil: all are as they are.
+func loadMachines(path string, trial *trial) (*Machines, error) {
 	t, err := open(path)
 	if err != nil {
 		return nil, err
 	}
-	more, err := others(path)
+	more, err := others(path, trial)
 	if err != nil {
 		return nil, err
 	}
@@ -71,20 +74,21 @@ func LoadMachines(path string) (*Machines, error) {
 
 // others opens the files of the folder. Without a folder there are none. A name with a dot in front is not one of a machine: editors keep
 // such files beside the one that is open, and macOS beside each that it copies.
-func others(path string) (files []table, err error) {
+func others(path string, trial *trial) (files []table, err error) {
 	dir := filepath.Join(filepath.Dir(path), folder)
-	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
 	list, err := os.ReadDir(dir) // by their names
-	if err != nil {
+	if _, none := os.Lstat(dir); err != nil && !errors.Is(none, fs.ErrNotExist) {
 		return nil, err
 	}
+	var names []string
 	for _, e := range list {
 		if e.IsDir() || strings.HasPrefix(e.Name(), ".") || !strings.EqualFold(filepath.Ext(e.Name()), ".toml") {
 			continue
 		}
-		t, err := open(filepath.Join(dir, e.Name()))
+		names = append(names, e.Name())
+	}
+	for _, name := range trial.names(names) {
+		t, err := trial.open(filepath.Join(dir, name))
 		if err != nil {
 			return nil, err
 		}
@@ -155,6 +159,12 @@ func (m *set) readNodes() {
 	for t := range m.each("node") {
 		t.twice("node", m.nodes)
 		m.nodes = append(m.nodes, t)
+		if t.file != m.files[0].file {
+			if m.Homes == nil {
+				m.Homes = map[string]string{}
+			}
+			m.Homes[t.name()] = folder + "/" + filepath.Base(t.file.path)
+		}
 		t.only("id", "address", "kind", "parent", "reserve", "min_disk_gib", "max_temp_c")
 		kind := t.text("kind")
 		switch kind {

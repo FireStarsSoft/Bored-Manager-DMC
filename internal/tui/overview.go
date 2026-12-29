@@ -262,6 +262,9 @@ func (m Model) machines(width int) (rows, reasons [][]Span) {
 		if reason != "" && view.Cells("Closed: "+reason) >= cols[len(cols)-1].width {
 			more(reason)
 		}
+		if v.Untested && v.Closed != nil && m.Away == nil {
+			more("not tested yet: dmc agent add " + v.Name)
+		}
 		if v.Paused && v.Closed != nil && v.Closed.Kind != "paused" && m.Away == nil {
 			until := "dmc resume"
 			if !v.PausedUntil.IsZero() {
@@ -388,6 +391,8 @@ func (m Model) state(v *view.Machine, narrow bool) (lines []Span, reason string)
 			what = word("Closed: lost ", "Lost ", since)
 		}
 		lines = bad(what, "")
+	case b.Kind == "untested": // what to do stands below the table, see the caller
+		lines = []Span{strong(Warn, "Not tested yet")}
 	case b.Kind == "paused" && !b.Ends.IsZero():
 		lines = []Span{strong(Warn, "Paused"), say(Dim, "Until "+day(b.Ends, a.Made.In(zone(a)), "15:04"))}
 	case b.Kind == "paused":

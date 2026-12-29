@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -11,7 +12,9 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/FireStarsSoft/DevMachinesController/internal/site"
 	"github.com/FireStarsSoft/DevMachinesController/internal/store"
+	"github.com/FireStarsSoft/DevMachinesController/internal/view"
 	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
 )
 
@@ -168,6 +171,13 @@ func TestAHotController(t *testing.T) {
 		time.Sleep(6 * time.Second)
 		if got := age(); got > 5*time.Second {
 			t.Errorf("it is %s old", got)
+		}
+		time.Sleep(3 * time.Second)
+		say(85)
+		var v view.Answer
+		json.Unmarshal(o.ask(wire.KindRead, site.Seats).View, &v) // dmc agent add and remove decide by it
+		if got, old := time.Since(v.Made).Round(time.Second), age(); got != 0 || old < 3*time.Second {
+			t.Errorf("the seats are %s old, and the overview %s", got, old)
 		}
 	})
 }

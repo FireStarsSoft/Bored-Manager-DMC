@@ -67,7 +67,7 @@ func (c Choice) rank() int {
 		return 0
 	}
 	switch c.block().Kind {
-	case "duplicate", "off", "trouble", "silent", "paused", "resting", "disk", "no-temperature", "hot":
+	case "duplicate", "off", "trouble", "silent", "untested", "paused", "resting", "disk", "no-temperature", "hot":
 		return 1
 	case "delays", "crowd", "": // it would fit
 		return 2

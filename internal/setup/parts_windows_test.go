@@ -45,6 +45,25 @@ func (b *bench) withServer() Options {
 	return o
 }
 
+// An update is typed here alone, and no dmc agent add waits for it. With the key for jobs alone one does.
+func TestWhoTestsTheSignInAfterIt(t *testing.T) {
+	b := newBench(t)
+	o := b.withServer()
+	const says = "Ready for Windows jobs while anna is signed in and the computer does not sleep.\n"
+	key := o.Key
+	for _, one := range []PublicKey{{}, key} {
+		b.forget()
+		o.Join, o.Key = nil, one
+		b.ends(OK, o)
+		if one.text != "" {
+			b.hasNamed(says + "Your PC tests the sign-in now, then opens win-2.\n")
+		} else {
+			b.hasNamed(says)
+			b.hasNot("Your PC")
+		}
+	}
+}
+
 func TestTheServerForJobs(t *testing.T) {
 	b := newBench(t)
 	o := b.withServer()

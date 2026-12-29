@@ -352,6 +352,10 @@ func mutations() []mutation {
 `),
 		broken("a step that is given up is not stored", lease, `			t.res.Save = t.res.Save || over
 `, ``),
+		broken("an untested machine is open", machine, `	case p.Untested: `, `	case false: `),
+		broken("a pause hides that a machine is not tested", machine, `	case p.Untested: `, `	case p.Untested && !m.Paused: `),
+		broken("which machines are untested cannot change", snapshot, `		a.Untested = b.Untested
+`, ``),
 		broken("a pause is not stored", machine, `t.res.Save = ev.Paused, until, true`, `t.res.Save = ev.Paused, until, t.res.Save`),
 		broken("a new step is not stored", lease, `		t.res.Save = true
 	}

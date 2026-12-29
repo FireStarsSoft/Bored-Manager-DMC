@@ -125,6 +125,7 @@ func TestWhyNot(t *testing.T) {
 		{Block{Kind: "paused", Machine: "m", Ends: now.Add(48 * time.Hour)}, "m is paused until 10:02 on 29/12", ""},
 		{Block{Kind: "resting", Machine: "m", Ends: now.Add(time.Minute), Why: "m rests for 1m0s"}, "m rests until 10:03", ""},
 		{Block{Kind: "resting", Machine: "m", Why: "m rests"}, "m rests", ""},
+		{Block{Kind: "untested", Machine: "m", Why: "m is not tested yet: dmc agent add m"}, "m is not tested yet: dmc agent add m", ""},
 		{Block{Kind: "disk", Machine: "m", Why: "m has 3 GiB of free disk, less than 5 GiB"}, "m has 3 GiB of free disk, less than 5 GiB", "m has too little free disk"},
 		{Block{Kind: "no-temperature", Machine: "m", Why: "the temperature of m is not known"}, "the temperature of m is not known", ""},
 		{Block{Kind: "hot", Machine: "m", Why: "m is at 78.0 degrees, above 75.0"}, "m is at 78.0 degrees, above 75.0", "m is too hot"},
@@ -175,6 +176,10 @@ func TestTheMostUsefulComesFirst(t *testing.T) {
 	}
 	if j.Choices[0].Runner != "outside" || j.Choices[7].Runner != "never" {
 		t.Error("the job itself was changed")
+	}
+	untested := on("new", Block{Kind: "untested", Machine: "n", Why: "n is not tested yet"})
+	if got := Starts(waits(order[6], order[5], untested), false); got[0] != "Not on new: n is not tested yet" {
+		t.Errorf("a machine that somebody can open: %q", got)
 	}
 	if got := Starts(waits(never, big), false); !slices.Equal(got, []string{"Never on never: it lacks the label kvm", "Never on big: m has 62 GiB of memory for jobs, 90 GiB are asked for"}) {
 		t.Errorf("no runner is left: %q", got)

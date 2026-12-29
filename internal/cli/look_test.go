@@ -190,6 +190,21 @@ func TestTheTextOfALook(t *testing.T) {
 	}
 }
 
+// Whatever closes an untested machine first, it is said that it is untested, and what ends that.
+func TestAnUntestedMachine(t *testing.T) {
+	_, a := example(t, "job.json")
+	m := &a.Machines[0]
+	m.Open, m.Untested, m.Paused = false, true, true
+	m.Closed = &view.Block{Kind: "untested", Machine: m.Name, Why: "win-1 is not tested yet: dmc agent add win-1"}
+	if got := machinesText(a, 0); strings.Count(got, "closed: win-1 is not tested yet: dmc agent add win-1") != 1 || strings.Count(got, "not tested") != 1 || !strings.Contains(got, "paused too") {
+		t.Errorf("%s", got)
+	}
+	m.Closed = &view.Block{Kind: "off", Machine: m.Name, Why: "win-1 does not run"}
+	if got := machinesText(a, 0); !strings.Contains(got, "closed: win-1 does not run") || !strings.Contains(got, "not tested yet: dmc agent add win-1") {
+		t.Errorf("%s", got)
+	}
+}
+
 func TestASilentMachine(t *testing.T) {
 	_, a := example(t, "job.json")
 	m := &a.Machines[0]

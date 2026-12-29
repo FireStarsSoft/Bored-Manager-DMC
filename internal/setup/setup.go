@@ -563,7 +563,9 @@ func (s *setup) able() {
 		text += fmt.Sprintf(" No %s: %s.", insideJobs, h.why)
 	}
 	s.say("%s", text)
-	s.say("Your PC tests the sign-in now, then opens %s.", s.name())
+	if s.Join != nil || s.Key.text != "" { // else it is only an update, and nobody waits for it there
+		s.say("Your PC tests the sign-in now, then opens %s.", s.name())
+	}
 	if inside && !h.inside {
 		s.say("%s", h.later)
 		s.say("  dmc agent add %s", s.name())

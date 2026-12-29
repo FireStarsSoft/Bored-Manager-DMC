@@ -17,7 +17,7 @@ func machines(n *Now) []view.Machine {
 			Name: m.Name, ID: label.ID, Address: label.Address, Parent: m.Parent, Kind: n.Conf.Kinds[i], Open: m.Open, Since: n.wall(m.Since), Read: n.wall(m.Read),
 			Total: view.Level(m.Total), Reserve: view.Level(m.Reserve), Outside: view.Level(m.Outside), Held: view.Level(m.Held), Free: view.Level(m.Free),
 			MinDisk: c.MinDisk, TempC: m.TempC, MaxTempC: c.MaxTempC,
-			Paused: m.Paused, PausedUntil: n.wall(m.PausedUntil), Restarts: m.Restarts,
+			Paused: m.Paused, PausedUntil: n.wall(m.PausedUntil), Untested: m.Untested, Restarts: m.Restarts,
 		}
 		if m.Closed != nil {
 			b := n.block(*m.Closed)

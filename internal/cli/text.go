@@ -405,6 +405,9 @@ func facts(m view.Machine) (out []string) {
 		has := cmp.Or(strings.Join(m.Addresses, ", "), "no address")
 		out = append(out, "its address in machines.toml is "+m.Address+", but it has "+has+" now")
 	}
+	if m.Untested && (m.Closed == nil || m.Closed.Kind != "untested") {
+		out = append(out, "not tested yet: dmc agent add "+m.Name)
+	}
 	if m.Paused && (m.Closed == nil || m.Closed.Kind != "paused") {
 		out = append(out, "paused too")
 	}

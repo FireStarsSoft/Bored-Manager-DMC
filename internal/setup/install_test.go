@@ -127,7 +127,7 @@ func TestAgainWithoutTheKeyForJobs(t *testing.T) {
 	if c := b.own(); c.SSHPort == nil || *c.SSHPort != port || !c.HasJoined() {
 		t.Errorf("agent.toml after it: %+v", c)
 	}
-	b.hasNot("takes no job.")
+	b.hasNot("takes no job.", "Your PC tests the sign-in now") // it is an update, and dmc agent line does not wait for it
 }
 
 func TestTheListOfDrivesStays(t *testing.T) {

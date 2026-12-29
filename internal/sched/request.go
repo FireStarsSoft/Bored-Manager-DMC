@@ -169,6 +169,10 @@ var (
 	jobName     = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,23}$`)
 )
 
+// GoodProject tells whether a project can have this name. It is asked wherever somebody names one: a name that is only refused later has already
+// been written down by then.
+func GoodProject(name string) bool { return projectName.MatchString(name) }
+
 // longest is the most characters that a text for people may have.
 const longest = 200
 

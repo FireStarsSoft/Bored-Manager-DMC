@@ -29,6 +29,7 @@ var may = map[string][]string{
 	"internal/read":       {"internal/view", "golang.org/x/sys"},
 	"internal/link":       {"internal/wire", "internal/conf", "golang.org/x/sys"},
 	"internal/door":       {"internal/pin", "internal/link", "internal/wire", "internal/speed"},
+	"internal/site":       {"internal/conf", "internal/door", "internal/link", "internal/sched", "internal/view", "internal/wire", "golang.org/x/sys"},
 	"internal/far":        {"internal/pin", "internal/link", "internal/wire", "internal/speed"},
 	"internal/agent":      {"internal/read", "internal/wire", "internal/view", "internal/link"},
 	"internal/host":       {"internal/agent", "internal/far", "internal/speed", "internal/pin", "internal/read", "internal/wire", "internal/view", "internal/link", "internal/conf", "golang.org/x/sys"},
@@ -102,7 +103,7 @@ func TestWhatTheAgentBringsWithIt(t *testing.T) {
 	if !seen["internal/agent"] || !seen["internal/far"] {
 		t.Fatal("dmc-agent is not in the list")
 	}
-	for _, p := range []string{"internal/cli", "internal/controller", "internal/door", "internal/board", "internal/store", "internal/tui", "internal/run"} {
+	for _, p := range []string{"internal/cli", "internal/controller", "internal/door", "internal/site", "internal/board", "internal/store", "internal/tui", "internal/run"} {
 		if seen[p] {
 			t.Errorf("dmc-agent brings %s with it", p)
 		}

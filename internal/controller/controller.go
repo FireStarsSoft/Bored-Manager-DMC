@@ -72,6 +72,9 @@ type Options struct {
 	// NewState: go on with an empty queue when the stored state is damaged or gone (dmc controller --new-state). A state that is whole
 	// is used all the same, so it does no harm to leave this set.
 	NewState bool
+	// Untested says which machines take no job until dmc agent add has seen that one reaches them, see conf.Untested. It is asked at the start
+	// and at every tick. nil: there are none.
+	Untested func() ([]string, error)
 }
 
 // Controller decides. Make one with [New] and let it work with [Controller.Serve].
@@ -93,6 +96,7 @@ type Controller struct {
 	unsaved bool                        // the last state could not be stored, or none was since the start
 	stored  bool                        // there is a state in the folder
 	failed  string                      // why the last state could not be stored
+	blind   string                      // why it is not known which machines are untested
 	full    bool                        // the disk has only room for the state
 	silent  string                      // why the last line of the history could not be written
 	began   string                      // what the event of the start says beside the version
@@ -130,6 +134,13 @@ func New(o Options) (*Controller, error) {
 		spans: []*span{{kind: store.Minutes, long: time.Minute}, {kind: store.Quarters, long: 15 * time.Minute}},
 		past:  &past{Store: o.Store, runs: map[[2]string][]run{}},
 	}
+	if o.Untested != nil {
+		var err error
+		if n.Untested, err = o.Untested(); err != nil {
+			// Nothing is known from before, and to guess could open a machine that nobody has tested.
+			return nil, fmt.Errorf("cannot see which machines are untested: %w", err)
+		}
+	}
 	saved, err := o.Store.Load()
 	if err == nil && saved != nil {
 		err = c.restore(n, saved)
@@ -147,7 +158,7 @@ func New(o Options) (*Controller, error) {
 		return nil, err
 	}
 	if saved == nil {
-		n.State, err = sched.New(o.Conf.Sched)
+		n.State, err = sched.New(c.approved(n))
 	} else if saved.Program != o.Version {
 		// An older program may not be able to read what this one will write in its place.
 		err = o.Store.Keep(cmp.Or(saved.Program, "unknown"))

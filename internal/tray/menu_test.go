@@ -190,6 +190,7 @@ func TestMenusOtherwise(t *testing.T) {
 		{"many drives", up(func(s *Status) { s.Drives = []host.Drive{d, drive("fast", 1, 2), gone("f"), drive("g", 1, 2)} }), Windows, Idle, "info Disk D Free | 208 of 930 GiB\ninfo Disk fast Free | 1 of 2 GiB\ninfo Disk F is not there\n-\n", nil},
 		{"full", up(why("disk")), Windows, Paused, "info Jobs Here | None\ninfo Takes no new job: disk is full\n-\nmore Pause New Jobs\n", nil},
 		{"full on Linux", up(why("disk")), Linux, Paused, "info Takes no new job: disk is full\n", []string{"line Open Log", "line Open Overview", "line Quit"}},
+		{"untested", up(why("untested")), Windows, Paused, "info Takes no new job: it is not tested yet by dmc agent add\n", nil},
 		{"resting", up(why("resting")), Windows, Idle, "info Takes no new job: it waits some minutes after a start\n", nil},
 		{"a reason of tomorrow", up(why("lunch")), Windows, Paused, "info Takes no new job\n-\nmore Pause New Jobs\n", nil},
 		{"a trouble", up(why("trouble")), Windows, Paused, "info Takes no new job\n", nil},

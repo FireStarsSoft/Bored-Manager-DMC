@@ -77,14 +77,13 @@ func (n Name) String() string {
 }
 
 var (
-	projectName = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,14}[a-z0-9])?$`)
-	jobName     = regexp.MustCompile(`^j[0-9]{1,18}$`)
-	stepName    = regexp.MustCompile(`^(s[a-z0-9]{1,20})?$`) // it never looks like the ID of a job: the agent tells works by their names
+	jobName  = regexp.MustCompile(`^j[0-9]{1,18}$`)
+	stepName = regexp.MustCompile(`^(s[a-z0-9]{1,20})?$`) // it never looks like the ID of a job: the agent tells works by their names
 )
 
 // check refuses what is no name: it becomes that of a folder, of a unit and of a job object here.
 func (n Name) check() error {
-	if !projectName.MatchString(n.Project) || !jobName.MatchString(n.Job) || !stepName.MatchString(n.Step) {
+	if conf.WrongProject(n.Project) != "" || !jobName.MatchString(n.Job) || !stepName.MatchString(n.Step) {
 		return fmt.Errorf("%q is no name of a job", n.String())
 	}
 	if !filepath.IsLocal(n.Project) { // such as con and nul on Windows

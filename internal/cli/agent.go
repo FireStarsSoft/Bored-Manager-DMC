@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
@@ -18,6 +19,13 @@ import (
 
 // agentMain is dmc agent. It runs until it is told to stop, or until the controller does not want it.
 func agentMain(c command, args []string, s streams) int {
+	if one, ok := agentWord(args); ok {
+		return one.run(one, args[1:], s)
+	}
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		s.say("there is no dmc agent %s: dmc agent add, line and remove are for the owner, and dmc agent alone runs the one of this computer", args[0])
+		return codeWrong
+	}
 	if _, code, ok := c.parse(newFlags(c.name), args, s); !ok {
 		return code
 	}

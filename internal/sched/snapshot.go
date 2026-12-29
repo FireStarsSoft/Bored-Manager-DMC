@@ -159,9 +159,9 @@ func Restore(c Config, snapshot []byte) (*State, error) {
 	return s, nil
 }
 
-// Reconfigure returns the state with other runners, for example after an approval was given or taken back. Nothing is cut off:
-// jobs that have a seat keep it, also when their runner is gone. The queue is then looked at with the new runners, as after a
-// [Tick]; see [Result.Changes]. s stays as it was.
+// Reconfigure returns the state with other runners, for example after an approval was given or taken back, or with other machines
+// untested. Nothing is cut off: jobs that have a seat keep it, also when their runner is gone or their machine is closed now. The queue
+// is then looked at anew, as after a [Tick]; see [Result.Changes]. s stays as it was.
 //
 // Everything else in the configuration, and the order of the machines in it, must be as it was; otherwise the answer is an error.
 // For that the caller starts again, with [Restore].
@@ -173,7 +173,11 @@ func (s *State) Reconfigure(now Point, c Config) (*State, Result, error) {
 	if l.times != s.lay.times {
 		return nil, Result{}, errors.New("the limits of time have changed: that needs a restart")
 	}
-	if !slices.EqualFunc(l.machines, s.lay.machines, func(a, b place) bool { return a.MachineConfig == b.MachineConfig }) {
+	same := func(a, b place) bool {
+		a.Untested = b.Untested
+		return a.MachineConfig == b.MachineConfig
+	}
+	if !slices.EqualFunc(l.machines, s.lay.machines, same) {
 		return nil, Result{}, errors.New("the machines have changed: that needs a restart")
 	}
 	n := *s

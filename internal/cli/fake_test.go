@@ -21,10 +21,14 @@ type fake struct {
 	asked  []string
 	state  link.State
 	opened int
+	open   bool
 	who    string
 }
 
 func (l *fake) Ask(ctx context.Context, kind string, body any) (wire.Answer, error) {
+	if ctx.Err() != nil { // like the real one
+		return wire.Answer{}, link.ErrAway
+	}
 	b, _ := json.Marshal(body)
 	l.asked = append(l.asked, kind+" "+string(b))
 	a, err := l.answer(kind, b)
@@ -40,7 +44,7 @@ var errSilent = errors.New("no answer until the question is given up")
 func (l *fake) Up() <-chan wire.Welcome { return nil }
 func (l *fake) Lines() <-chan wire.Line { return nil }
 func (l *fake) State() link.State       { return l.state }
-func (l *fake) Close() error            { return nil }
+func (l *fake) Close() error            { l.open = false; return nil }
 
 // with lets every command of this test ask l, from the machine win-1.
 func with(t *testing.T, answer func(kind string, body []byte) (wire.Answer, error)) *fake {
@@ -49,6 +53,7 @@ func with(t *testing.T, answer func(kind string, body []byte) (wire.Answer, erro
 	newDesk = func() (*desk, error) {
 		return &desk{conf: &conf.Client{Machine: "win-1"}, within: time.Minute, connect: func(d *desk) link.Link {
 			l.opened++
+			l.open = true
 			l.who = d.who
 			return l
 		}}, nil

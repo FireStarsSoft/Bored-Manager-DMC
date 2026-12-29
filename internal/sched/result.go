@@ -130,5 +130,6 @@ type Machine struct {
 	Paused   bool    // by the person who runs the machines
 	// PausedUntil is when the pause ends by itself; zero: it does not.
 	PausedUntil Point
-	Restarts    int // how often it was seen to come back with a new identity
+	Untested    bool // as configured
+	Restarts    int  // how often it was seen to come back with a new identity
 }

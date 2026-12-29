@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/FireStarsSoft/DevMachinesController/internal/host"
 	"github.com/FireStarsSoft/DevMachinesController/internal/pin"
 	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
 )
 
 // lookMost is how long a door may take to say who it is.
@@ -133,6 +135,7 @@ func status(p *program, args []string) int {
 		p.say("%s. The agent goes on trying.", text)
 	}
 	p.paused(s, now)
+	p.untested(s)
 	if s.Carried > 0 {
 		p.say("SSH connections through this agent: %d. They end when it does.", s.Carried)
 	}
@@ -144,6 +147,13 @@ func status(p *program, args []string) int {
 		p.say("The file is wrong, and the one before counts: %s", s.Wrong)
 	}
 	return codeOK
+}
+
+// untested says that the controller sends no job yet, and what ends that. What it said before the connection was lost may be old.
+func (p *program) untested(s *host.Status) {
+	if s.State == host.Up && slices.ContainsFunc(s.Here, func(h wire.Here) bool { return h.Machine == s.Machine && h.Closed == "untested" }) {
+		p.say("No new job comes yet: %s is not tested. On the computer from which you manage your machines this tests it and opens it: dmc agent add %s", s.Machine, s.Machine)
+	}
 }
 
 // drives prints those for jobs.

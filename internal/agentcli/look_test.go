@@ -11,6 +11,7 @@ import (
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/host"
 	"github.com/FireStarsSoft/DevMachinesController/internal/view"
+	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
 )
 
 // a runs a command with nothing on its stdin.
@@ -47,6 +48,10 @@ func TestStatus(t *testing.T) {
 			"win-2 is connected to 192.0.2.10:7443, 2 ms. No job runs here. It is only measured.\nSSH connections through this agent: 2. They end when it does.\n"},
 		"a report that was not used": {with(func(s *host.Status) { s.Why = "too old" }),
 			"win-2 is connected to 192.0.2.10:7443, 2 ms. No job runs here. It is only measured.\nThe controller did not use the last report: too old\n"},
+		"untested": {with(func(s *host.Status) {
+			s.Here = []wire.Here{{Machine: "win-2", Closed: "untested"}, {Machine: "win-2/wsl", Closed: "untested"}}
+		}),
+			"win-2 is connected to 192.0.2.10:7443, 2 ms. No job runs here. It is only measured.\nNo new job comes yet: win-2 is not tested. On the computer from which you manage your machines this tests it and opens it: dmc agent add win-2\n"},
 		"drives": {with(func(s *host.Status) {
 			free := int64(590 << 30)
 			s.Drives = []host.Drive{{Drive: view.Drive{Name: "d", Kind: "nvme", Size: 930 << 30, Free: &free}, Folder: "/d/jobs"}, {Drive: view.Drive{Name: "e", Gone: true}, Folder: "/e/jobs", Why: "nothing is mounted at /e. Mount its drive"},

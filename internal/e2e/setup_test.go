@@ -474,6 +474,164 @@ func TestTheDoorHasTheFilesOfTheAgent(t *testing.T) {
 	}
 }
 
+// standCurl is curl for a Linux that has neither that nor wget.
+func standCurl(args []string) int {
+	a, err := http.Get(args[len(args)-1])
+	if err != nil || a.StatusCode != http.StatusOK {
+		return 22
+	}
+	if _, err := io.Copy(os.Stdout, a.Body); err != nil {
+		return 23
+	}
+	return 0
+}
+
+// The line as dmc agent add prints it, pasted into a shell without a change, up to the first report. The other half, the controller and the door
+// have the usual places of their user, who lives in the folder of the test. On Linux it is a machine for jobs, so the line has their key too.
+func TestThePrintedLine(t *testing.T) {
+	t.Parallel()
+	d := newDesk(t)
+	user := filepath.Join(d.dir, "owner")
+	config, agents, down := filepath.Join(d.dir, "config", "dmc"), filepath.Join(user, ".local", "share", "dmc-door", "agents"), filepath.Join(d.dir, "tools")
+	for _, dir := range []string{config, agents, down, filepath.Join(user, ".ssh"), filepath.Join(d.dir, "dmc")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	more := []string{"HOME=" + user, "USERPROFILE=" + user, "XDG_CONFIG_HOME=" + filepath.Dir(config), "AppData=" + filepath.Dir(config), "XDG_RUNTIME_DIR=" + d.dir, "LocalAppData=" + d.dir}
+	begin := func(stdin string, args ...string) *process {
+		t.Helper()
+		cmd := d.command(context.Background(), "local.toml", args...)
+		cmd.Env, cmd.Stdin = append(cmd.Env, more...), strings.NewReader(stdin)
+		return d.watch(&process{d: d, ended: make(chan struct{}), cmd: cmd})
+	}
+
+	jobs, kind, name, shells := runtime.GOOS == "linux", "windows", "agent-windows.exe", []string{"cmd", "powershell"}
+	if jobs {
+		kind, name, shells = "linux", "agent-linux", []string{"sh", "bash"}
+		if _, err := exec.LookPath("curl"); err != nil {
+			if err := os.Symlink(d.self(), filepath.Join(down, "curl")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, shell := range shells {
+		if _, err := exec.LookPath(shell); err != nil {
+			t.Skip(err)
+		}
+	}
+	d.patient()
+	text, err := os.ReadFile(filepath.Join(d.dir, "cluster.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	at, end := strings.Index(string(text), "[runner."), strings.Index(string(text), "[times]")
+	runner := ""
+	if jobs {
+		runner = "[runner.linux-1]\nnode = \"linux-1\"\nlabels = [\"linux\"]\nssh = \"linux-1\"\n"
+	}
+	d.write("config/dmc/machines.toml", string(text[:at])+runner+string(text[end:]))
+	d.write("local.toml", "machine = \"win-1\"\ncontroller = \"local\"\n")
+	d.socket = filepath.Join(d.dir, "dmc", "control.sock")
+	d.client("client.toml", "win-1")
+	w := d.way()
+	d.write("config/dmc/door.toml", fmt.Sprintf("listen = %q\n", w.address))
+	word := sshKey(t, filepath.Join(user, ".ssh", "id_ed25519"))
+	if err := os.WriteFile(filepath.Join(user, ".ssh", "id_ed25519.pub"), []byte("ssh-ed25519 "+word+" anna@win-1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d.copies(d.self(), filepath.Join(agents, name), "")
+
+	p := begin("", "controller", "--dir", filepath.Join(d.dir, "state"))
+	d.until("the controller listens", func() string {
+		if strings.Contains(p.text(), "listens on") {
+			return ""
+		}
+		return "it has said: " + p.text()
+	})
+	d.listens(begin("", "door"), w)
+
+	c, _, _ := d.installs("new")
+	home := filepath.Join(c.dir, "home")
+	paste := func(shell, line string) string {
+		t.Helper()
+		args := map[string][]string{"cmd": {"/d", "/q"}, "powershell": {"-NoProfile", "-Command", "-"}}[shell]
+		ctx, stop := context.WithTimeout(t.Context(), 90*time.Second)
+		defer stop()
+		cmd := exec.CommandContext(ctx, shell, args...)
+		cmd.Dir = home
+		// It installs the file that it is. PowerShell keeps a list of its modules, and would put it beside these tests.
+		cmd.Env = append(append(append(os.Environ(), "LocalAppData="+c.dir, "AppData="+c.dir), c.more...), "DMC_TEST_SELF=", "PSModuleAnalysisCachePath="+filepath.Join(down, "modules"),
+			"HOMEDRIVE="+filepath.VolumeName(home), "HOMEPATH="+strings.TrimPrefix(home, filepath.VolumeName(home)), "PATH="+down+string(filepath.ListSeparator)+os.Getenv("PATH"))
+		cmd.Stdin = strings.NewReader(line + "\n")
+		cmd.WaitDelay = 2 * time.Second
+		out, _ := cmd.CombinedOutput() // nobody reads the exit code of a line that he has pasted
+		return string(out)
+	}
+	real, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, shell := range shells {
+		if at := paste(shell, map[bool]string{true: "cd; pwd", false: `powershell -NoProfile -Command "cd ~; (pwd).Path"`}[jobs]); !strings.Contains(at, home) && !strings.Contains(at, real) {
+			t.Fatalf("%s: the home folder is not that of the test, so the line is not tried: %s", shell, at)
+		}
+	}
+	printed := func(p *process) (line string) {
+		t.Helper()
+		d.until("the line is there", func() string {
+			if line, _, _ = strings.Cut(strings.TrimSpace(p.out.String()), "\n"); !strings.Contains(line, "dmc-agent") || !strings.HasSuffix(p.out.String(), "\n") {
+				return "it has said: " + p.out.String() + p.text()
+			}
+			return ""
+		})
+		return line
+	}
+
+	add := begin(map[bool]string{true: "n\n\n", false: "n\n"}[jobs], "agent", "add", "linux-1")
+	line := printed(add)
+	out := paste(shells[0], line)
+	if !strings.Contains(out, "Connected: the controller took the first report of linux-1 at ") {
+		t.Fatalf("%s\n%s", line, out)
+	}
+	if key, err := setup.ReadKey(word); err != nil || strings.Contains(out, key.Fingerprint()) != jobs {
+		t.Errorf("the key for jobs: %v\n%s", err, out)
+	}
+	if jobs {
+		d.until("the first report", func() string {
+			if strings.Contains(add.text(), "First report") {
+				return ""
+			}
+			return add.text()
+		})
+		add.kill() // no SSH server of this test answers there
+	} else if n := add.code(); n != 0 || !strings.Contains(add.text(), "linux-1 is measured, and takes no jobs.") {
+		t.Errorf("code %d\n%s", n, add.text())
+	}
+	first := c.is(host.Up)
+
+	// The code is used up, and here that is no fault.
+	if out := paste(shells[1], line); !strings.Contains(out, "used here before, for linux-1: this is a repair") {
+		t.Errorf("the same line again: %s", out)
+	}
+	if now := c.is(host.Up); !now.Since.Equal(first.Since) {
+		t.Errorf("the connection was cut: up since %s, and before since %s", now.Since, first.Since)
+	}
+
+	// The controller has another file now. The line from before names the old one, and dmc agent line prints one that updates.
+	d.copies(d.self(), filepath.Join(agents, name), "another version")
+	if out := paste(shells[0], line); strings.Contains(out, "Looking at this computer") || !strings.Contains(out, map[bool]string{true: "dmc-agent: FAILED", false: "Not the file that the controller named."}[jobs]) {
+		t.Errorf("the line from before: %s", out)
+	}
+	p = begin("", "agent", "line", kind)
+	if out := paste(shells[1], printed(p)); !strings.Contains(out, "Updated: ") {
+		t.Errorf("%s\n%s", p.out.String(), out)
+	}
+	if now := c.is(host.Up); now.Since.Equal(first.Since) {
+		t.Error("the former agent still runs")
+	}
+}
+
 // sshKey is a key of SSH: the word for --jobs, and the file for ssh.
 func sshKey(t *testing.T, path string) (word string) {
 	t.Helper()

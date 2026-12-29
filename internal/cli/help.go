@@ -127,7 +127,27 @@ wait to be called. You reach the door over a socket that only you can open. It
 runs beside dmc controller, as the same user.
 `
 
-const moreAgent = `It reads the part [agent] of client.toml. On Windows it also measures WSL, and
+const moreAdd = `It asks what the machine is for, writes ~/.config/dmc/machines.d/<name>.toml on
+the controller and restarts that; when it does not come back, the file is taken
+out again. Then it prints the line to paste on the new machine, waits for it,
+tests the way for jobs, and opens it. Until then no job goes there, and dmc
+resume does not change that. The same command goes on where the one before was
+ended. A machine that you have paused yourself stays paused.
+The controller must run as a user service there, with dmc door beside it.
+`
+
+const moreRemove = `Its key is forgotten and all its connections are cut, also those of jobs. What
+dmc allow has given there is taken back. The machine leaves the configuration
+when no job has a seat there; else its jobs are listed. One that stands in
+machines.toml, or in a file with others, is taken out by hand: this command
+says how, and asks before it does the rest.
+`
+
+const moreAgent = `dmc agent add <name>, dmc agent line <kind> and dmc agent remove <name> are for
+the owner, on his own computer: they let other computers in, which then run
+dmc-agent. Each has its own --help. Without such a word:
+
+It reads the part [agent] of client.toml. On Windows it also measures WSL, and
 never starts it; inside WSL there is no agent. Run it as a normal user in the
 session of the desktop.
 `

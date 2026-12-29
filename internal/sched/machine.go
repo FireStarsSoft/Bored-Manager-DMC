@@ -95,6 +95,8 @@ func (s *State) shutItself(i int) *Block {
 		return closed(BlockTrouble, 0, p.Name+": "+m.trouble)
 	case !s.heard(i):
 		return closed(BlockSilent, 0, "no contact with "+p.Name)
+	case p.Untested: // before the pause: who only reads this one shall not think that the end of the pause opens it
+		return closed(BlockUntested, 0, p.Name+" is not tested yet: dmc agent add "+p.Name)
 	case m.Paused && !m.PausedUntil.IsZero():
 		return closed(BlockPaused, m.PausedUntil, fmt.Sprintf("%s is paused for another %s", p.Name, left(m.PausedUntil.Sub(s.now))))
 	case m.Paused:

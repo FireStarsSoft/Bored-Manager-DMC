@@ -114,8 +114,9 @@ func (c *Controller) save(n *board.Now) error {
 // tick lets time pass. After a state could not be stored it tries again, so the trouble is over soon after its reason is.
 func (c *Controller) tick(save bool) error {
 	c.space()
+	untested := c.untested()
 	_, err := c.change(func(n *board.Now) sched.Result {
-		res := apply(n, sched.Tick{})
+		res := c.close(n, untested)
 		res.Save = res.Save || save
 		return res
 	})
@@ -126,6 +127,41 @@ func (c *Controller) tick(save bool) error {
 	c.settle()
 	c.clean()
 	return err
+}
+
+// untested names the machines with a mark. When that cannot be found out, it is as it was: a machine does not open because a folder cannot
+// be read.
+func (c *Controller) untested() []string {
+	known := c.now.Load().Untested
+	if c.o.Untested == nil {
+		return known
+	}
+	now, err := c.o.Untested()
+	if err != nil {
+		if text := "cannot see which machines are untested, so that stays as it was: " + err.Error(); text != c.blind {
+			c.blind = text
+			c.o.Log(text)
+		}
+		return known
+	}
+	c.blind = ""
+	return now
+}
+
+// close lets time pass, with these machines untested from now on.
+func (c *Controller) close(n *board.Now, untested []string) sched.Result {
+	if slices.Equal(untested, n.Untested) {
+		return apply(n, sched.Tick{})
+	}
+	before := *n
+	n.Untested = untested
+	res, err := c.reconfigure(n)
+	if err != nil {
+		c.o.Log(err.Error())
+		*n = before
+		return apply(n, sched.Tick{})
+	}
+	return res
 }
 
 // leastFree is how much of the disk is left for the state alone.

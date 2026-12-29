@@ -15,6 +15,7 @@ const (
 	BlockOff       BlockKind = "off"       // an inner machine does not run
 	BlockTrouble   BlockKind = "trouble"   // the agent or the caller has a reason: see Why
 	BlockSilent    BlockKind = "silent"    // no fresh reading
+	BlockUntested  BlockKind = "untested"  // see MachineConfig.Untested
 	BlockPaused    BlockKind = "paused"
 	BlockResting   BlockKind = "resting" // after a restart, a gap in the readings or a drop
 	BlockDisk      BlockKind = "disk"
