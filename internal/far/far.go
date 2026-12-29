@@ -76,10 +76,14 @@ var ErrRefused = errors.New("the door refuses this computer")
 // conn is a connection to the door after its answer.
 type conn struct {
 	*tls.Conn
-	r *bufio.Reader // has what came with the answer
+	r   *bufio.Reader // has what came with the answer
+	raw net.Conn      // below TLS, as the system has it
 }
 
 func (c *conn) Read(b []byte) (int, error) { return c.r.Read(b) }
+
+// NetConn is in place of that of TLS, which gives what package pin has put around it: that has no settings of TCP.
+func (c *conn) NetConn() net.Conn { return c.raw }
 
 // mostLine is how long a line of the door may be before the language of the controller begins.
 const mostLine = 4 << 10
@@ -112,7 +116,7 @@ func (w Way) ask(ctx context.Context, a wire.DoorAsk) (_ *conn, line []byte, err
 	}
 	// The door may have refused the key already. Then the reason is what a read finds, whatever became of the write.
 	t.Write(append(b, '\n'))
-	c := &conn{t, bufio.NewReaderSize(t, mostLine)}
+	c := &conn{t, bufio.NewReaderSize(t, mostLine), raw}
 	line, err = c.r.ReadSlice('\n')
 	if err == nil && !keep() {
 		err = ctx.Err() // too late: it is closed

@@ -471,12 +471,12 @@ func TestItListensLater(t *testing.T) {
 		}
 	}, func(d *desk) {
 		time.Sleep(499 * time.Second)
-		if logs := d.said(); p != nil || len(logs) != 1 || !strings.Contains(logs[0], "cannot assign requested address") {
+		if logs := d.said(); p != nil || len(logs) != 2 || !strings.Contains(logs[1], "cannot assign requested address") {
 			t.Errorf("listens %v, and has said %q", p != nil, logs)
 		}
 		time.Sleep(time.Second)
 		d.report(wantReport)
-		if logs := d.said(); len(logs) != 2 || !strings.Contains(logs[1], "192.0.2.10:7443") {
+		if logs := d.said(); len(logs) != 3 || !strings.Contains(logs[2], "192.0.2.10:7443") {
 			t.Errorf("it has said %q", logs)
 		}
 	})
@@ -525,7 +525,7 @@ func TestHTTP(t *testing.T) {
 func TestTheLog(t *testing.T) {
 	work(t, nil, func(d *desk) {
 		time.Sleep(time.Hour)
-		if logs := d.said(); len(logs) != 1 {
+		if logs := d.said(); len(logs) != 2 { // which machines there are, and where it listens
 			t.Errorf("a quiet hour: %q", logs)
 		}
 		agent, _ := d.report(wantReport)
@@ -539,17 +539,17 @@ func TestTheLog(t *testing.T) {
 		d.signIn(d.agents["linux-2"], wantReport)
 		time.Sleep(time.Minute)
 		logs := d.said()
-		if len(logs) != 2 {
+		if len(logs) != 3 {
 			t.Fatalf("it has said %q", logs)
 		}
 		for _, part := range []string{"1 let in", "3 refused", "1 without a controller", "40 without a sign-in, 9 of them"} {
-			if !strings.Contains(logs[1], part) {
-				t.Errorf("%q is missing in %q", part, logs[1])
+			if !strings.Contains(logs[2], part) {
+				t.Errorf("%q is missing in %q", part, logs[2])
 			}
 		}
 		agent.conn.Close()
 		time.Sleep(time.Hour)
-		if logs := d.said(); len(logs) != 2 {
+		if logs := d.said(); len(logs) != 3 {
 			t.Errorf("it goes on: %q", logs)
 		}
 		// What it has counted is not lost when it stops.
@@ -557,7 +557,7 @@ func TestTheLog(t *testing.T) {
 		synctest.Wait()
 		d.stop()
 		<-d.ended
-		if logs := d.said(); len(logs) != 3 {
+		if logs := d.said(); len(logs) != 4 {
 			t.Errorf("at the end: %q", logs)
 		}
 	})

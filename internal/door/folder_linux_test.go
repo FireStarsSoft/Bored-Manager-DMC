@@ -7,6 +7,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // The folders that a test makes must be good for a door also where the group may write to new ones.
@@ -46,5 +47,37 @@ func TestTheFolderOfTheDoor(t *testing.T) {
 	}
 	if _, _, err := openFolder(dir); err == nil || !strings.Contains(err.Error(), "another user") || !strings.Contains(err.Error(), dir) {
 		t.Errorf("a folder of another user: %v", err)
+	}
+}
+
+// Who can write into pins.json lets in whom he likes, also when the folder is closed to him. Reading it does no harm.
+func TestPinsThatOthersCanWrite(t *testing.T) {
+	dir := t.TempDir()
+	_, p, err := openFolder(dir)
+	must(t, err)
+	must(t, p.set("win-2", newKey(t).Fingerprint(), "anna", time.Now()))
+	path := filepath.Join(dir, pinsName)
+	for mode, good := range map[os.FileMode]bool{0o600: true, 0o400: true, 0o644: true, 0o620: false, 0o602: false, 0o664: false, 0o666: false} {
+		must(t, os.Chmod(path, mode))
+		_, p, err := openFolder(dir)
+		if good && (err != nil || len(p.list) != 1) {
+			t.Errorf("%04o: %v", mode, err)
+		}
+		if !good && (err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "chmod 600") || !strings.Contains(err.Error(), fmt.Sprintf("%04o", mode))) {
+			t.Errorf("%04o: %v", mode, err)
+		}
+		if i, _ := os.Stat(path); i.Mode().Perm() != mode {
+			t.Errorf("%04o became %04o", mode, i.Mode().Perm())
+		}
+	}
+	must(t, os.Remove(path))
+	if os.Getuid() == 0 {
+		write(t, path, `{"format":1,"pins":[]}`)
+		must(t, os.Chown(path, 12345, -1))
+	} else {
+		must(t, os.Symlink("/etc/passwd", path)) // of root
+	}
+	if _, _, err := openFolder(dir); err == nil || !strings.Contains(err.Error(), "another user") || !strings.Contains(err.Error(), path) {
+		t.Errorf("a file of another user: %v", err)
 	}
 }

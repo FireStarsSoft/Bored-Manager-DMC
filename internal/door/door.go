@@ -47,6 +47,7 @@ type Limits struct {
 	Stuck     time.Duration // so long one side may take nothing. For a carry see Silent
 
 	Code       time.Duration // a join code is good for
+	Checks     int           // answers to what a code is good for, for each code
 	Ping       time.Duration // between two signs of life to an agent that stands
 	Silent     time.Duration // after which such an agent counts as gone. One that carries too, when it takes nothing, or when the owner has ended his side
 	Pair       time.Duration // an agent that was called has to come
@@ -54,22 +55,24 @@ type Limits struct {
 	AllCarries int           // likewise, to all of them
 	Rest       time.Duration // after a measurement of the speed, until the next one of any machine
 
-	Files int           // downloads of dmc-agent at a time
+	Files int           // downloads of dmc-agent at a time, and only one of an address
 	File  time.Duration // that one may take
+	Still time.Duration // so long one may take nothing of it. TCP tries again ever more seldom, so after a short cut it needs some time
 
 	Again time.Duration // between two tries to listen
 	Log   time.Duration // at most one line about connections in this time
 }
 
-// DefaultLimits returns the usual ones. Two connections report when an agent comes back before the first one is known to be dead.
+// DefaultLimits returns the usual ones. Two connections report when an agent comes back before the first one is known to be dead. An agent
+// asks once or twice about a code each time that somebody types it, and the controller logs each: so 20 are enough for ten tries.
 func DefaultLimits() Limits {
 	return Limits{
 		Handshake: 5 * time.Second, First: 10 * time.Second, Waiting: 32,
 		Reports: 2, SignIns: 6, Bytes: 512 << 10, Lines: 30,
 		Stuck: 20 * time.Second,
-		Code:  15 * time.Minute, Ping: 30 * time.Second, Silent: 90 * time.Second,
+		Code:  15 * time.Minute, Checks: 20, Ping: 30 * time.Second, Silent: 90 * time.Second,
 		Pair: 10 * time.Second, Carries: 8, AllCarries: 32, Rest: time.Minute,
-		Files: 4, File: 5 * time.Minute,
+		Files: 4, File: 5 * time.Minute, Still: time.Minute,
 		Again: 5 * time.Second, Log: time.Minute,
 	}
 }
@@ -89,8 +92,8 @@ type Door struct {
 	open     map[*guest]bool
 	waiting  []*guest // have not signed in; the oldest first
 	machines map[string]*traffic
-	code     *code // or nil
-	files    int   // downloads that go on
+	code     *code           // or nil
+	files    map[string]bool // the addresses that download now
 	seen     tally
 	measures string    // the machine whose speed is measured now, or empty
 	measured time.Time // when the last measurement has ended
@@ -124,7 +127,7 @@ func New(o Options) (*Door, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &Door{o: o, key: key, pins: pins, open: map[*guest]bool{}, machines: map[string]*traffic{}}
+	d := &Door{o: o, key: key, pins: pins, open: map[*guest]bool{}, machines: map[string]*traffic{}, files: map[string]bool{}}
 	d.enter = func(ctx context.Context, machine string) (net.Conn, error) {
 		return link.Enter(ctx, o.Socket, wire.Gate{Role: wire.Agent, Machine: machine})
 	}
@@ -143,6 +146,7 @@ func (d *Door) Serve(ctx context.Context) {
 	quiet := make(chan struct{})
 	var log sync.WaitGroup
 	log.Go(func() { d.keepLog(quiet) })
+	d.o.Log(d.pins.start)
 	// The owner can come in before the door has its address.
 	d.all.Go(func() { d.accept(d.o.Owner, d.visit, func(g *guest) outcome { d.hear(g); return entered }) })
 	if l := d.listen(ctx); l != nil {

@@ -105,6 +105,9 @@ func body[T any](l wire.Line) (v T, problem string) {
 // report takes in one round of an agent.
 func (c *Controller) report(k *conn, l wire.Line) wire.Answer {
 	r, problem := body[wire.Report](l)
+	if problem == "" {
+		problem = c.bounded(&r)
+	}
 	root := k.gate.Machine
 	computer, ping := known(r.Computer), time.Duration(0)
 	if r.Ping > 0 && r.Ping < time.Hour.Microseconds() { // only shown, as the computer
@@ -128,7 +131,7 @@ func (c *Controller) report(k *conn, l wire.Line) wire.Answer {
 		if computer == nil {
 			computer = n.Live.Agents[root].Computer
 		}
-		n.Live.Agents[root] = board.Heard{Version: k.hello.Version, Refused: res.Reason, Computer: computer, Ping: ping, At: n.Made}
+		n.Live.Agents[root] = board.Heard{Version: k.hello.Version, Refused: cut(res.Reason), Computer: computer, Ping: ping, At: n.Made}
 		return res
 	})
 	if err != nil {

@@ -405,8 +405,8 @@ func TestThePastedLine(t *testing.T) {
 				t.Skip("there is no PowerShell here")
 			}
 			cmd = exec.Command("powershell", "-NoProfile", "-Command", "cd '"+down+"'; rm dmc-agent.exe -ea 0; curl.exe -fsSo dmc-agent.exe http://"+address+
-				"/w; if (-not (Test-Path dmc-agent.exe)) { 'The controller did not answer. Check the network, then paste this line again.' } elseif ((Get-FileHash dmc-agent.exe).Hash -eq '"+
-				hash+"') { .\\dmc-agent.exe stand-setup install --join "+join+" } else { 'Not the file that the controller named. Get a new line on your PC.' }")
+				"/w; if (-not (Test-Path dmc-agent.exe)) { 'The controller did not give the file. Wait a minute, check the network, then paste this line again.' } elseif ((Get-FileHash dmc-agent.exe).Hash -eq '"+
+				hash+"') { .\\dmc-agent.exe stand-setup install --join "+join+" } else { 'Not the file that the controller named, or not all of it. Paste this line again. When that does not help, get a new line on your PC.' }")
 		} else {
 			if _, err := exec.LookPath("curl"); err != nil {
 				if _, err := exec.LookPath("wget"); err != nil {
@@ -436,11 +436,11 @@ func TestThePastedLine(t *testing.T) {
 	}
 
 	out, err := paste("127.0.0.1:1", hash, join)
-	if nothing("nobody answers", out); runtime.GOOS == "windows" && !strings.Contains(out, "The controller did not answer.") || runtime.GOOS != "windows" && err == nil {
+	if nothing("nobody answers", out); runtime.GOOS == "windows" && !strings.Contains(out, "The controller did not give the file.") || runtime.GOOS != "windows" && err == nil {
 		t.Errorf("a closed port: %v, %s", err, out)
 	}
 	out, err = paste(w.address, strings.Repeat("0", 64), join)
-	if nothing("it is another file", out); runtime.GOOS == "windows" && !strings.Contains(out, "Not the file that the controller named.") || runtime.GOOS != "windows" && err == nil {
+	if nothing("it is another file", out); runtime.GOOS == "windows" && !strings.Contains(out, "Not the file that the controller named") || runtime.GOOS != "windows" && err == nil {
 		t.Errorf("another hash: %v, %s", err, out)
 	}
 	out, err = paste(w.address, hash, join)
@@ -462,6 +462,14 @@ func TestTheDoorHasTheFilesOfTheAgent(t *testing.T) {
 	want, _ := os.ReadFile(d.self())
 	for path, code := range map[string]int{"/l": 200, "/w": 200, "/": 404, "/door-key": 404, "/../door-key": 404} {
 		a, err := http.Get("http://" + w.address + path)
+		for range 100 { // the door may not have seen yet that the download before it, from the same address, has ended
+			if err != nil || a.StatusCode != http.StatusTooManyRequests {
+				break
+			}
+			a.Body.Close()
+			time.Sleep(50 * time.Millisecond)
+			a, err = http.Get("http://" + w.address + path)
+		}
 		if err != nil {
 			t.Errorf("%s: %v", path, err)
 			continue
@@ -620,7 +628,7 @@ func TestThePrintedLine(t *testing.T) {
 
 	// The controller has another file now. The line from before names the old one, and dmc agent line prints one that updates.
 	d.copies(d.self(), filepath.Join(agents, name), "another version")
-	if out := paste(shells[0], line); strings.Contains(out, "Looking at this computer") || !strings.Contains(out, map[bool]string{true: "dmc-agent: FAILED", false: "Not the file that the controller named."}[jobs]) {
+	if out := paste(shells[0], line); strings.Contains(out, "Looking at this computer") || !strings.Contains(out, map[bool]string{true: "dmc-agent: FAILED", false: "Not the file that the controller named"}[jobs]) {
 		t.Errorf("the line from before: %s", out)
 	}
 	p = begin("", "agent", "line", kind)

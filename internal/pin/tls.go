@@ -30,7 +30,7 @@ func (k Key) Accept(ctx context.Context, conn net.Conn, known []Fingerprint, str
 		return nil
 	})
 	c.ClientAuth = tls.RequireAnyClientCert
-	return shake(ctx, tls.Server(conn, c))
+	return shake(ctx, tls.Server, conn, c)
 }
 
 // ErrOtherDoor is in the error of [Key.Connect] when something answers that has another key than the door.
@@ -48,7 +48,7 @@ func (k Key) Connect(ctx context.Context, conn net.Conn, doors []Fingerprint) (*
 		return nil
 	})
 	c.InsecureSkipVerify = true // of names and authorities, which there are none of; allow is instead of it
-	t, _, err := shake(ctx, tls.Client(conn, c))
+	t, _, err := shake(ctx, tls.Client, conn, c)
 	return t, err
 }
 
@@ -61,7 +61,7 @@ func Look(ctx context.Context, conn net.Conn) (Fingerprint, error) {
 	}
 	c := k.config(func(Fingerprint) error { return nil })
 	c.InsecureSkipVerify = true // as in Connect
-	_, f, err := shake(ctx, tls.Client(conn, c))
+	_, f, err := shake(ctx, tls.Client, conn, c)
 	return f, err
 }
 
@@ -87,11 +87,15 @@ func (k Key) config(allow func(Fingerprint) error) *tls.Config {
 	}
 }
 
-// mostError is how many characters of an error are kept. The library repeats what the other side has sent, up to 50 KB of it, and errors
-// get into logs.
+// mostError is how many characters of an error are kept. The library repeats what the other side has sent, almost all that is taken
+// from it, and errors get into logs.
 const mostError = 200
 
-func shake(ctx context.Context, t *tls.Conn) (*tls.Conn, Fingerprint, error) {
+// shake is the handshake of either side: as is tls.Server or tls.Client. Until it is over the other side is bounded, see mostBefore. So
+// NetConn of the result is not conn itself: who has to set something there keeps conn.
+func shake(ctx context.Context, as func(net.Conn, *tls.Config) *tls.Conn, conn net.Conn, c *tls.Config) (*tls.Conn, Fingerprint, error) {
+	u := &untrusted{Conn: conn, left: mostBefore}
+	t := as(u, c)
 	if err := t.HandshakeContext(ctx); err != nil {
 		if len(err.Error()) > mostError {
 			err = fmt.Errorf("%.*s...", mostError, err)
@@ -102,6 +106,7 @@ func shake(ctx context.Context, t *tls.Conn) (*tls.Conn, Fingerprint, error) {
 	if err != nil {
 		return nil, Fingerprint{}, err
 	}
+	u.over = true
 	return t, f, nil
 }
 

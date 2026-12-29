@@ -115,8 +115,8 @@ func TestSignIn(t *testing.T) {
 		return tls.Certificate{Certificate: from.cert.Certificate, PrivateKey: other.cert.PrivateKey}
 	}
 	old := func(c *tls.Config) { c.MinVersion, c.MaxVersion = tls.VersionTLS12, tls.VersionTLS12 }
-	var many []string // as many as a stranger can send: the library puts them into its error
-	for range 200 {
+	var many []string // much, and still taken: the library puts them into its error
+	for range mostBefore / 2 / 250 {
 		many = append(many, strings.Repeat("x", 250))
 	}
 	speaks := func(names ...string) func(*tls.Config) { return func(c *tls.Config) { c.NextProtos = names } }

@@ -31,9 +31,10 @@ const (
 
 // pins are the keys that the door knows, each with its machine, as they are in pins.json.
 type pins struct {
-	path string
-	mu   sync.Mutex
-	list []pinned // guarded by mu; never changed in place
+	path  string
+	start string // what the log says of them when the door starts
+	mu    sync.Mutex
+	list  []pinned // guarded by mu; never changed in place
 }
 
 type pinned struct {
@@ -67,8 +68,14 @@ func openFolder(dir string) (pin.Key, *pins, error) {
 		return pin.Key{}, nil, err
 	}
 	path := filepath.Join(dir, keyName)
-	if _, err := os.Lstat(path); there && errors.Is(err, fs.ErrNotExist) {
+	_, err = os.Lstat(path)
+	fresh := errors.Is(err, fs.ErrNotExist)
+	if there && fresh {
 		return pin.Key{}, nil, fmt.Errorf("the key %s is missing, and the machines in %s know the door by it. Put back a copy of the key; or remove that file too for a new key, and join every machine again", path, p.path)
+	}
+	p.start = fmt.Sprintf("machines that have joined: %d", len(p.list))
+	if !there && !fresh {
+		p.start += fmt.Sprintf(". There is a key and no %s. That is right when no machine has joined yet; else put back a copy of that file and start the door again, or all of them have to join again", p.path)
 	}
 	key, err := pin.OpenKey(path)
 	return key, p, err
@@ -76,10 +83,22 @@ func openFolder(dir string) (pin.Key, *pins, error) {
 
 // read is true when there is a file. What this program does not know in it is an error: it may be there to take a right away.
 func (p *pins) read() (there bool, err error) {
-	b, err := os.ReadFile(p.path)
+	f, err := os.Open(p.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	i, err := f.Stat()
+	if err != nil {
+		return false, err
+	}
+	if err := unwritten(p.path, i); err != nil {
+		return true, err
+	}
+	b, err := io.ReadAll(f)
 	if err != nil {
 		return false, err
 	}

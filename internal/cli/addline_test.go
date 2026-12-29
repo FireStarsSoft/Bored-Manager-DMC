@@ -63,7 +63,7 @@ func TestInstallLines(t *testing.T) {
 		kind, more, want string
 		only             bool
 	}{
-		{"windows", "", `powershell -NoProfile -Command "cd ~; rm dmc-agent.exe -ea 0; curl.exe -fsSo dmc-agent.exe http://192.0.2.10:7443/w; if (-not (Test-Path dmc-agent.exe)) { 'The controller did not answer. Check the network, then paste this line again.' } elseif ((Get-FileHash dmc-agent.exe).Hash -eq 'HASH') { .\dmc-agent.exe install --join dmc-join-1.AbC-_9 --jobs AAAAC3Nz+/8= } else { 'Not the file that the controller named. Get a new line on your PC.' }"`, false},
+		{"windows", "", `powershell -NoProfile -Command "cd ~; rm dmc-agent.exe -ea 0; curl.exe -fsSo dmc-agent.exe http://192.0.2.10:7443/w; if (-not (Test-Path dmc-agent.exe)) { 'The controller did not give the file. Wait a minute, check the network, then paste this line again.' } elseif ((Get-FileHash dmc-agent.exe).Hash -eq 'HASH') { .\dmc-agent.exe install --join dmc-join-1.AbC-_9 --jobs AAAAC3Nz+/8= } else { 'Not the file that the controller named, or not all of it. Paste this line again. When that does not help, get a new line on your PC.' }"`, false},
 		{"linux", "--docker", `cd; rm -f dmc-agent; u=http://192.0.2.10:7443/l; (curl -fsS $u || wget -qO- $u) > dmc-agent && echo 'HASH  dmc-agent' | sha256sum -c && chmod +x dmc-agent && ./dmc-agent install --join dmc-join-1.AbC-_9 --jobs AAAAC3Nz+/8= --docker`, false},
 		{"linux", "", `cd; rm -f dmc-agent; u=http://192.0.2.10:7443/l; (curl -fsS $u || wget -qO- $u) > dmc-agent && echo 'HASH  dmc-agent' | sha256sum -c && chmod +x dmc-agent && ./dmc-agent install`, true},
 	} {
@@ -151,8 +151,8 @@ func TestInstallLinesInAShell(t *testing.T) {
 			}{
 				{"the right file", good, server, true, map[string]string{view.KindLinux: "dmc-agent: OK"}},
 				{"another file", append([]byte("x"), good...), server, false, map[string]string{view.KindWindows: "Not the file that the controller named", view.KindLinux: "dmc-agent: FAILED"}},
-				{"a refusal", nil, server, false, map[string]string{view.KindWindows: "The controller did not answer"}},
-				{"no answer", good, dead, false, map[string]string{view.KindWindows: "The controller did not answer"}},
+				{"a refusal", nil, server, false, map[string]string{view.KindWindows: "The controller did not give the file"}},
+				{"no answer", good, dead, false, map[string]string{view.KindWindows: "The controller did not give the file"}},
 			} {
 				home := t.TempDir()
 				run := func(line string) string {

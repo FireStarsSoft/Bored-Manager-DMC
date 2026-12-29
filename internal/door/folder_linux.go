@@ -18,3 +18,16 @@ func private(dir string, i fs.FileInfo) error {
 	}
 	return nil
 }
+
+// unwritten refuses a file with the keys of the machines into which others can write, also in a folder that is closed to them: they could let
+// in whom they like. As with the folder, it does not close the file by itself: somebody may have used that already. That they can read it does
+// no harm, because a fingerprint is no secret.
+func unwritten(path string, i fs.FileInfo) error {
+	if s, ok := i.Sys().(*syscall.Stat_t); !ok || int(s.Uid) != os.Getuid() {
+		return fmt.Errorf("the file %s belongs to another user, who could let in any computer. Look whether the machines in it are yours, and put a copy of your own in its place", path)
+	}
+	if m := i.Mode().Perm(); m&0o022 != 0 {
+		return fmt.Errorf("others can write to the file %s (mode %04o), and so let in any computer. Look whether the machines in it are yours, and close it with chmod 600", path, m)
+	}
+	return nil
+}

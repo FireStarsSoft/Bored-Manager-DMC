@@ -308,7 +308,7 @@ type Watch struct {
 	Started time.Time `json:"started,omitzero"` // absent: it has the seat and has not begun
 }
 
-// From an agent.
+// From an agent. The controller keeps no more of it than a real one says: see bound.go in package controller.
 type (
 	// Report is one round over all machines of the agent, read together.
 	Report struct {

@@ -97,7 +97,7 @@ func TestTheEndOfADownload(t *testing.T) {
 
 // Who downloads does not hold a place of those that sign in, and only some do it at a time, for some minutes.
 func TestManyDownloads(t *testing.T) {
-	_, _, change := agents(t, 1<<20)
+	_, _, change := agents(t, slowFile)
 	work(t, change, func(d *desk) {
 		began := time.Now()
 		var slow []*halfway
@@ -108,7 +108,7 @@ func TestManyDownloads(t *testing.T) {
 			if _, err := c.Read(b); err != nil {
 				t.Fatal(err)
 			}
-			slow = append(slow, &halfway{c})
+			slow = append(slow, &halfway{c: c})
 		}
 		p := d.dial()
 		p.say("GET /l HTTP/1.1\r\n")
@@ -118,14 +118,15 @@ func TestManyDownloads(t *testing.T) {
 		for range 40 {
 			d.dial() // they push each other out, and not who downloads
 		}
-		synctest.Wait()
-		time.Sleep(4 * time.Minute)
-		for i, h := range slow {
-			if _, err := h.Read(make([]byte, 10)); err != nil {
-				t.Errorf("download %d after %s: %v", i+1, time.Since(began), err)
+		for time.Since(began) < 5*time.Minute-15*time.Second { // each takes one piece, a little sooner than it has to
+			time.Sleep(15 * time.Second)
+			for i, h := range slow {
+				if _, err := io.ReadFull(h, make([]byte, onePiece)); err != nil {
+					t.Fatalf("download %d after %s: %v", i+1, time.Since(began), err)
+				}
 			}
 		}
-		time.Sleep(time.Minute + time.Second)
+		time.Sleep(16 * time.Second) // less than one may take nothing: what is over now is their time
 		synctest.Wait()
 		for i, h := range slow {
 			if h.over() {
@@ -141,24 +142,121 @@ func TestManyDownloads(t *testing.T) {
 	})
 }
 
-// halfway is somebody who takes a file in small pieces.
-type halfway struct {
-	c interface {
-		Read([]byte) (int, error)
+// One address has one of the places for downloads, whoever is behind it. The next one from there is told so at once, and gets the file when the
+// first has ended, in whatever way.
+func TestOneDownloadForAnAddress(t *testing.T) {
+	linux, _, change := agents(t, 1<<20)
+	work(t, change, func(d *desk) {
+		begin := func(address string) net.Conn {
+			c := d.rawFrom(address)
+			fmt.Fprint(c, "GET /l HTTP/1.1\r\n")
+			return c
+		}
+		first := begin("192.0.2.7")
+		if _, err := first.Read(make([]byte, 100)); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now()
+		got, err := io.ReadAll(begin("192.0.2.7"))
+		head, body, _ := strings.Cut(string(got), "\r\n\r\n")
+		if err != nil || !strings.HasPrefix(head, "HTTP/1.1 429 ") || !strings.Contains(head, fmt.Sprintf("\r\nContent-Length: %d\r\n", len(body))) || !strings.Contains(body, "Wait until that has ended") {
+			t.Errorf("another one from there gets %q, %v", got, err)
+		}
+		if took := time.Since(at); took > 2*lastWords {
+			t.Errorf("the answer took %s", took)
+		}
+		whole := func(address string) {
+			t.Helper()
+			got, err := io.ReadAll(begin(address))
+			if err != nil || !strings.HasSuffix(string(got), "\r\n\r\n"+string(linux)) {
+				t.Errorf("%s gets %d bytes, %v", address, len(got), err)
+			}
+			synctest.Wait()
+		}
+		whole("192.0.2.8")
+		first.Close() // given up in the middle
+		synctest.Wait()
+		whole("192.0.2.7")
+		whole("192.0.2.7") // and after one that was whole
+	})
+}
+
+// Somebody has lost the network in the middle of a download, and nobody says so to the door. It waits no longer than for anybody who takes
+// nothing, so the same address can begin again soon.
+func TestADownloadThatStops(t *testing.T) {
+	linux, _, change := agents(t, 1<<20)
+	work(t, change, func(d *desk) {
+		begin := func() net.Conn {
+			c := d.rawFrom("192.0.2.7")
+			fmt.Fprint(c, "GET /l HTTP/1.1\r\n")
+			return c
+		}
+		first := begin()
+		if _, err := io.ReadFull(first, make([]byte, 100_000)); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(DefaultLimits().Still + time.Second)
+		if got, err := io.ReadAll(begin()); err != nil || !strings.HasSuffix(string(got), "\r\n\r\n"+string(linux)) {
+			t.Errorf("the next one gets %.60q, %v", got, err)
+		}
+	})
+}
+
+// The buffer of the system must not make one piece larger than what the door counts: a slow reader would lose the download.
+func TestADownloadHasASmallBuffer(t *testing.T) {
+	_, _, change := agents(t, 1<<20)
+	work(t, change, func(d *desk) {
+		here, there := net.Pipe()
+		c := &buffered{Conn: here}
+		d.port.conns <- c
+		fmt.Fprint(there, "GET /l HTTP/1.1\r\n")
+		io.Copy(io.Discard, there)
+		if c.size == 0 || c.size > 2*onePiece {
+			t.Errorf("the buffer is set to %d bytes", c.size)
+		}
+	})
+}
+
+type buffered struct {
+	net.Conn
+	size int
+}
+
+func (b *buffered) SetWriteBuffer(n int) error { b.size = n; return nil }
+
+func TestOrigin(t *testing.T) {
+	for address, want := range map[string]string{"192.0.2.7:1": "192.0.2.7", "[::ffff:192.0.2.7]:1": "192.0.2.7", "[2001:db8::7]:1": "2001:db8::7"} {
+		if got := origin(from{nil, written(address)}); got != want {
+			t.Errorf("%s is from %s", address, got)
+		}
 	}
 }
 
-func (h *halfway) Read(b []byte) (int, error) { return h.c.Read(b) }
+// written is an address as the system may write it.
+type written string
+
+func (written) Network() string  { return "tcp" }
+func (w written) String() string { return string(w) }
+
+// slowFile takes longer than the time for a download when somebody takes one piece in 15 s.
+const slowFile = 4 << 20
+
+// halfway is somebody who takes a file in small pieces.
+type halfway struct {
+	c   io.Reader
+	got int
+}
+
+func (h *halfway) Read(b []byte) (int, error) {
+	n, err := h.c.Read(b)
+	h.got += n
+	return n, err
+}
 
 // over reads what is left, which ends early when the door has closed.
 func (h *halfway) over() bool {
-	b, n := make([]byte, 64<<10), 0
-	for {
-		more, err := h.c.Read(b)
-		if n += more; err != nil {
-			return n < 1<<20-1000
-		}
-	}
+	io.Copy(io.Discard, h)
+	return h.got < slowFile-1000 // the first bytes were not counted, and the file is some bytes shorter
 }
 
 // Who comes second with a code hears for which machine it was: he has to remove it.

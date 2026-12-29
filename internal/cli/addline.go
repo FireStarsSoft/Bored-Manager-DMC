@@ -69,9 +69,9 @@ func (v invitation) line() (string, error) {
 	if v.kind == view.KindWindows {
 		// No dollar sign in it: a PowerShell around this one would put a value of its own there.
 		return `powershell -NoProfile -Command "cd ~; rm dmc-agent.exe -ea 0; curl.exe -fsSo dmc-agent.exe http://` + v.address + `/w; ` +
-			`if (-not (Test-Path dmc-agent.exe)) { 'The controller did not answer. Check the network, then paste this line again.' } ` +
+			`if (-not (Test-Path dmc-agent.exe)) { 'The controller did not give the file. Wait a minute, check the network, then paste this line again.' } ` +
 			`elseif ((Get-FileHash dmc-agent.exe).Hash -eq '` + v.hash + `') { .\dmc-agent.exe ` + words + ` } ` +
-			`else { 'Not the file that the controller named. Get a new line on your PC.' }"`, nil
+			`else { 'Not the file that the controller named, or not all of it. Paste this line again. When that does not help, get a new line on your PC.' }"`, nil
 	}
 	return `cd; rm -f dmc-agent; u=http://` + v.address + `/l; (curl -fsS $u || wget -qO- $u) > dmc-agent && echo '` + v.hash +
 		`  dmc-agent' | sha256sum -c && chmod +x dmc-agent && ./dmc-agent ` + words, nil

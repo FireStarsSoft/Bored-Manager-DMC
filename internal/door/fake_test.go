@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"strings"
@@ -50,6 +51,8 @@ type desk struct {
 	stop   context.CancelFunc
 	ended  chan struct{}
 	peers  []*peer
+
+	came int // so many connections, see raw
 
 	mu   sync.Mutex
 	away error    // the controller is not there. Guarded by mu
@@ -178,12 +181,25 @@ func (p *peer) ended() bool {
 	}
 }
 
-// raw opens a connection that says nothing.
+// raw opens a connection that says nothing. Each comes from an address of its own.
 func (d *desk) raw() net.Conn {
+	return d.rawFrom(fmt.Sprintf("192.0.2.%d", d.came%250+1))
+}
+
+func (d *desk) rawFrom(address string) net.Conn {
 	here, there := net.Pipe()
-	d.port.conns <- here
+	d.came++
+	d.port.conns <- from{here, &net.TCPAddr{IP: net.ParseIP(address), Port: 1024 + d.came}}
 	return there
 }
+
+// from is a connection from an address.
+type from struct {
+	net.Conn
+	addr net.Addr
+}
+
+func (f from) RemoteAddr() net.Addr { return f.addr }
 
 // dial opens one and only listens.
 func (d *desk) dial() *peer {

@@ -63,6 +63,35 @@ func TestTheKeyOfTheDoor(t *testing.T) {
 	}
 }
 
+// A door that has lost pins.json starts, because one that nobody has joined yet looks the same. The log says what it knows, and what is odd.
+func TestWhatTheLogSaysOfTheMachines(t *testing.T) {
+	dir := t.TempDir()
+	says := func(count string, odd bool) {
+		t.Helper()
+		work(t, func(o *Options) { o.Folder = dir }, func(d *desk) {
+			logs := d.said()
+			if len(logs) == 0 || !strings.HasPrefix(logs[0], "machines that have joined: "+count) {
+				t.Fatalf("the log says %q, want %s", logs, count)
+			}
+			if got := strings.Contains(logs[0], filepath.Join(dir, pinsName)); got != odd {
+				t.Errorf("that the file is missing: %v, want %v: %s", got, odd, logs[0])
+			}
+		})
+	}
+	says("0", false) // it has made its key just now
+	says("0", true)
+	_, p, err := openFolder(dir)
+	must(t, err)
+	must(t, p.set("win-2", newKey(t).Fingerprint(), "anna", time.Now()))
+	must(t, p.set("linux-2", newKey(t).Fingerprint(), "anna", time.Now()))
+	says("2", false)
+	must(t, p.remove("win-2"))
+	must(t, p.remove("linux-2"))
+	says("0", false) // the file is there, and has none
+	must(t, os.Remove(filepath.Join(dir, pinsName)))
+	says("0", true)
+}
+
 func TestReadPins(t *testing.T) {
 	a, b := newKey(t).Fingerprint(), newKey(t).Fingerprint()
 	one := func(machine, role, key string) string {

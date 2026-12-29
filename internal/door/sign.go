@@ -38,7 +38,7 @@ func (d *Door) serve(ctx context.Context, g *guest) outcome {
 	}
 	t, who, err := d.key.Accept(ctx, conn, d.pins.known(), d.invites())
 	if err != nil {
-		if !errors.Is(err, os.ErrDeadlineExceeded) {
+		if !errors.Is(err, os.ErrDeadlineExceeded) && !errors.Is(err, pin.ErrLong) {
 			g.farewell() // TLS has told the other side why
 		}
 		return stranger

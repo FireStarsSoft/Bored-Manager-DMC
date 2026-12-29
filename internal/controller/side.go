@@ -139,6 +139,11 @@ func (c *Controller) seen(l wire.Line) wire.Answer {
 	if problem == "" && s.Containers == nil {
 		problem = "the containers are missing: [] when there is none"
 	}
+	// None is left out: it would count as one of the job, and get its limit. Refused, the job starts all the same, and nothing with such a name
+	// is taken for its work: see given.
+	if long := func(id string) bool { return len(id) > mostName }; problem == "" && (len(s.Containers) > mostParts || slices.ContainsFunc(s.Containers, long)) {
+		problem = fmt.Sprintf("at most %d containers can be named, each with an ID of at most %d bytes", mostParts, mostName)
+	}
 	return c.edit(problem, func(n *board.Now) sched.Result {
 		_, res := seat(n, s.ID)
 		if x := n.Side.Jobs[s.ID]; res.Code == sched.CodeOK && x.Old == nil {
@@ -149,9 +154,6 @@ func (c *Controller) seen(l wire.Line) wire.Answer {
 	})
 }
 
-// mostLimits is how many limits of one job are kept: a container that is made again and again must not fill the state.
-const mostLimits = 100
-
 // limited stores that dmc has set a limit, or could not. Of two lines about one container the later one counts, so both stay in
 // their order; one that is said again is there already.
 func (c *Controller) limited(l wire.Line) wire.Answer {
@@ -161,7 +163,7 @@ func (c *Controller) limited(l wire.Line) wire.Answer {
 	}
 	return c.edit(problem, func(n *board.Now) sched.Result {
 		_, res := seat(n, s.ID)
-		x, one := n.Side.Jobs[s.ID], board.Limit{Container: s.Container, Name: s.Name, Limit: s.Limit, Error: s.Error}
+		x, one := n.Side.Jobs[s.ID], board.Limit{Container: short(s.Container), Name: short(s.Name), Limit: s.Limit, Error: cut(s.Error)}
 		for _, known := range slices.Backward(x.Limits) {
 			if known.Container == one.Container {
 				if known == one {
@@ -196,6 +198,10 @@ func (c *Controller) edit(problem string, f func(n *board.Now) sched.Result) wir
 // kills counts how often something of a job was killed for memory. The number of a container begins again when it is made again, and is
 // gone with it, so what was seen before stays in the sum. Only a job on a machine with a reading in this report counts: an agent has
 // nothing to say of the others. It returns the numbers of this round: [Controller.report] keeps them once the sum is stored.
+//
+// A name whose number is 0 is not kept, because it counts the same as one that was never seen. So only a job of which more than mostParts
+// containers were killed, each with a name of its own, comes to the bound. Then the names that are not in this report are forgotten: when one
+// of them comes back with its old number, that is counted a second time. The sum is too high then, never too low.
 func (c *Controller) kills(n *board.Now, r wire.Report) map[string]map[string]int64 {
 	next := map[string]map[string]int64{}
 	for _, w := range r.Works {
@@ -217,7 +223,14 @@ func (c *Controller) kills(n *board.Now, r wire.Report) map[string]map[string]in
 			} else {
 				sum += count
 			}
-			now[p.Name] = count
+			if now[p.Name] = count; count == 0 {
+				delete(now, p.Name)
+			}
+		}
+		if len(now) > mostParts {
+			maps.DeleteFunc(now, func(name string, _ int64) bool {
+				return !slices.ContainsFunc(w.Parts, func(p view.Part) bool { return p.Name == name })
+			})
 		}
 		if !known { // the first look since the start: what is stored may have these already
 			sum = max(x.OOM, all)

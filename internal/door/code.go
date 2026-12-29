@@ -17,6 +17,7 @@ type code struct {
 	hash    string // of its secret, see pin.Secret.Hash
 	machine string
 	until   time.Time
+	checks  int  // so many were answered, see Limits.Checks
 	used    bool // it lets nobody in any more. It stays here until its time is over, so that who comes second with it hears that
 }
 
@@ -51,10 +52,18 @@ func (d *Door) opens(secret string, who pin.Fingerprint) (c code, why string) {
 }
 
 // check says what a code is good for, and leaves it open. To see whether the controller answers, each check opens a connection to it and
-// closes it again. The controller logs that as a connection that it has refused, because nobody has said who he is.
+// closes it again. The controller logs that as a connection that it has refused, because nobody has said who he is. So Limits.Checks ends it.
 func (d *Door) check(ctx context.Context, g *guest, t *tls.Conn, who pin.Fingerprint, ask wire.DoorAsk) outcome {
 	d.mu.Lock()
 	c, why := d.opens(ask.Secret, who)
+	switch {
+	case why != "":
+	case c.checks >= d.o.Limits.Checks:
+		why = fmt.Sprintf("this code was checked %d times, and the door says no more about it. Nobody has joined with it. Ask the owner of the controller for a new code", c.checks)
+		c.machine = "" // it was not used for that
+	default:
+		d.code.checks++
+	}
 	d.mu.Unlock()
 	if why != "" {
 		g.finish(t, wire.DoorAnswer{Why: why, Used: c.machine})

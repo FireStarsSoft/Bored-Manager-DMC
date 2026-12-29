@@ -30,7 +30,7 @@ func TestCheckAndJoin(t *testing.T) {
 		k := newKey(t)
 		secret := d.code("win-3")
 		time.Sleep(5 * time.Minute)
-		for range 3 { // as often as somebody likes
+		for range 3 { // it stays open
 			var got wire.DoorCheck
 			d.one(d.signIn(k, wantCheck(secret)), &got)
 			if !got.OK || got.Machine != "win-3" || got.LeftS < 590 || got.LeftS > 600 || got.Version != "9.9.9" || !got.Now.Equal(time.Now()) || !got.Controller {
@@ -77,6 +77,44 @@ func TestCheckAndJoin(t *testing.T) {
 			t.Errorf("after its time a stranger gets %q", p.text())
 		}
 		d.signIn(k, wantJoin(secret, "anna")).refused(notValid)
+	})
+}
+
+// Each check that the door answers is a line in the log of the controller, so there are only so many for a code. Ten times to check, to look
+// again and then to stop fit in, and the code itself stays good for who joins.
+func TestACodeIsNotCheckedForEver(t *testing.T) {
+	work(t, nil, func(d *desk) {
+		k := newKey(t)
+		secret := d.code("win-3")
+		check := func(secret string) *peer {
+			p := d.signIn(k, wantCheck(secret))
+			p.text()
+			time.Sleep(time.Second)
+			return p
+		}
+		for n := range 20 {
+			if got := check(secret).text(); !strings.Contains(got, `"ok":true`) {
+				t.Fatalf("check %d says %s", n+1, got)
+			}
+		}
+		asked := len(d.names)
+		for range 30 {
+			p := check(secret)
+			p.refused("was checked 20 times")
+			if strings.Contains(p.text(), "used") {
+				t.Errorf("nobody has used it: %s", p.text())
+			}
+		}
+		if n := len(d.names) - asked; asked != 20 || n != 0 {
+			t.Errorf("%d connections to the controller, and then %d more", asked, n)
+		}
+		if got := d.signIn(k, wantJoin(secret, "anna")).text(); !strings.Contains(got, `"ok":true`) {
+			t.Errorf("join says %s", got)
+		}
+		check(secret).refused(wasUsed)
+		if got := check(d.code("win-3")).text(); !strings.Contains(got, `"ok":true`) {
+			t.Errorf("a new code: %s", got)
+		}
 	})
 }
 
