@@ -50,6 +50,23 @@ runner, over SSH; that machine needs `dmc-agent`, see [the door](#the-door). Whe
 there, and `dmc attach <id>` comes back to it. If nobody does, it is suspended after 30 minutes and ended a day later
 (`dmc help run`).
 
+To end such a job, type `dmc stop j142` on any of your computers, or Ctrl-C in its `dmc run` while that is connected. To
+close the window of `dmc run` only breaks the line. The command has 10 seconds to clean up, then it is ended with
+everything it has started, and the seat goes back. Containers go on, and keep the seat until they have ended: a script
+that starts some has to stop them itself.
+
+A command of `--there` starts in `$DMC_DIR`, a folder of the project that stays there between jobs. It is on one of the
+drives which that machine has for jobs; `$DMC_DRIVE` is the name of the drive. The folder is empty at first: `dmc` does
+not copy your code there, so the command has to bring it, for example through its stdin. The first drive with room is
+taken, unless you ask for more:
+
+```
+dmc run --project shop --name build --desc "Build" --size m --runner win-1 --there --drive ssd --disk 50g -- go build ./...
+```
+
+`--drive` takes the name of a drive or its kind: `nvme`, `ssd` or `hdd`. `--disk` is the free space that the command needs.
+`dmc` looks at the space once, before the start, and does not reserve it: two jobs can count on the same free space.
+
 Without `--there` it finds the machine it was given in `DMC_MACHINE` (an SSH alias, or `local`). In both cases its
 limits are in `DMC_CPUS` and `DMC_MEM`, and the label for its containers is in `DMC_LABEL`:
 
@@ -65,8 +82,25 @@ it when `dmc` comes to set it. It also leaves out those that it knows only by a 
 `db`. Give those their limits yourself, as above.
 
 Exit code 125 means that the command was not started; `code=` in the last line says why. A job that still waits when its
-command goes away keeps its place for a while: `dmc run --ticket j142 -- ./ci/e2e.sh` goes on with it. `dmc --help` and
-`dmc help run` have the rest.
+command goes away keeps its place for a while: `dmc run --ticket j142 -- ./ci/e2e.sh` goes on with it.
+
+The other commands. Those for the owner are open to everyone who can log in to the account of the
+controller; only a key that is restricted to a role cannot use them, see [What it is not](#what-it-is-not):
+
+| Command | What it does |
+|---|---|
+| `dmc queue`, `dmc job <id>` | Shows what runs, what waits and why; all about one job |
+| `dmc machines`, `dmc screen` | Shows the machines and what is free there; everything in the terminal, always up to date |
+| `dmc mine --project <name>` | Lists the jobs of a project, with those that ended in the last 7 days |
+| `dmc history` | Lists jobs that have ended, and what they used |
+| `dmc probe` | Measures this computer; needs no controller |
+| `dmc lease`, `dmc wait <id>` | Only asks for a seat, for a script that cannot be put into one command; goes on waiting for it |
+| `dmc release <id>`, `dmc cancel <id>` | Gives a seat back; takes a waiting job out of the queue |
+| `dmc pause <machine>`, `dmc resume <machine>` | For the owner: no new job there; end of that |
+| `dmc allow <machine> --project <name> --until <day>` | For the owner: lets a project use a machine that is only for approved projects, until the end of that day |
+| `dmc drop <id>` | For the owner: removes a job that is stuck from the list. It ends no program |
+
+`dmc --help` and `dmc help <command>` have the rest.
 
 ## Install
 
@@ -317,6 +351,17 @@ when no job has a seat there; `dmc-agent uninstall` on that machine removes the 
 A machine that takes jobs needs an SSH server. On Windows `dmc-agent install` sets up one that only that computer itself
 can reach. On Linux it uses the one of the system; where there is none, it asks before it installs one, and that one
 listens on port 22 in every network of the computer.
+
+`dmc speedtest <name>` measures the way between the door and a machine behind it, in some 20 seconds: the speed in each
+direction and the round trip.
+
+- It is the way from the controller, not from the computer where you type.
+- It is the speed of one encrypted TCP connection. Of each direction the first 2 seconds are left out and the next 6
+  are counted, with at most 1 GB sent.
+- It takes speed from a job over there, and a job from it. So it refuses while a job has a seat there; `--force` measures
+  all the same.
+- The door rests for a minute after each test, and `speed_gb_per_day` in `agent.toml` on that machine limits a day: 10 when
+  it is not given, both directions together, and 0 allows none. `--force` does not change these two.
 
 The door is made for one network: do not open its port to the internet.
 
