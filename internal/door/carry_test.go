@@ -256,7 +256,7 @@ func TestACarryThatDoesNotComeAbout(t *testing.T) {
 		token := d.called(stand, 1)
 		stand.say(ping)
 		<-owner.over
-		owner.refused("within 10s")
+		owner.refused("within 10 s")
 		if took := owner.at.Sub(at); took < 10*time.Second || took > 11*time.Second {
 			t.Errorf("the owner waits %s", took)
 		}
@@ -498,7 +498,7 @@ func TestAnAgentThatDoesNotListen(t *testing.T) {
 		at := time.Now()
 		owner := d.ask(carryTo("win-2"))
 		<-owner.over
-		owner.refused("within 10s")
+		owner.refused("within 10 s")
 		if took := owner.at.Sub(at); took > 11*time.Second {
 			t.Errorf("the owner waits %s", took)
 		}

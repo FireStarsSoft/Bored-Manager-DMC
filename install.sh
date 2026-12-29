@@ -6,6 +6,8 @@
 # With "sh -s -- agent" at its end it is dmc-agent, whose own installer takes over. With "sh -s -- v0.3.0" it is that release and not the
 # newest one. Both words work together. The same line again updates.
 #
+# Beside dmc comes a link with the name devmachinescontroller, which opens its screen.
+#
 # It writes to ~/.local/bin, and after a yes one line to ~/.bashrc or ~/.zshrc. It starts and stops no service.
 #
 # DMC_RELEASES is for a mirror and for the tests: the address that stands in the place of https://github.com/.../releases.
@@ -120,6 +122,23 @@ in_path() {
 	say "  $line"
 }
 
+# name_screen puts the other name of dmc beside it. The link has no folder in it, so it leads to whatever dmc is there. What is not from here
+# stays, and without the link everything else works.
+name_screen() {
+	link=$bin/devmachinescontroller
+	leads=$(readlink "$link" 2>/dev/null || :)
+	case $leads in
+	dmc | "$target") return ;;
+	esac
+	if [ -n "$leads" ] || [ -e "$link" ]; then
+		say "$link is not from here, so it stays as it is. The screen opens with $target screen."
+	elif ln -s dmc "$link" 2>/dev/null; then
+		say "The name devmachinescontroller opens the screen of dmc."
+	else
+		say "$link cannot be made. The screen opens with $target screen."
+	fi
+}
+
 program=dmc
 version=
 for word; do
@@ -176,6 +195,7 @@ if [ -e "$target" ]; then
 	if [ -n "$starts" ] && [ "$(sum "$target")" = "$want" ]; then # one that does not start is loaded again: it can have lost its rights
 		say "$old is up to date: $target"
 		[ "$program" = dmc ] || hand "$target"
+		name_screen
 		in_path
 		exit 0
 	fi
@@ -216,6 +236,7 @@ if [ -n "$old" ]; then
 else
 	say "Installed: $target ($now)."
 fi
+name_screen
 in_path
 exit 0
 }

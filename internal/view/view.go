@@ -160,9 +160,10 @@ type Allow struct {
 }
 
 // Use says whether a job of a project, typed on the machine that asked, can come to a runner without asking for it by a label or by
-// name. If not, Why says what is in the way, or how to ask for it.
+// name. If not, Why says what is in the way, or how to ask for it; then How has the flags for that.
 type Use struct {
 	OK  bool   `json:"ok"`
+	How string `json:"how,omitempty"` // only without OK: it comes there with these flags
 	Why string `json:"why,omitempty"`
 }
 

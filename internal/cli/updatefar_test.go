@@ -174,7 +174,7 @@ func TestHowACommandThereEnds(t *testing.T) {
 		"1 says: A remark.\nIt is too late for that.":                              {1, "It is too late for that.", true},
 		"255 fails: Connection closed by 192.0.2.7":                                {255, "Connection closed by 192.0.2.7", false},
 		"255 fails: @ WARNING: " + otherKey + "! @\nHost key verification failed.": {255, otherKey, false},
-		"sleep": {-1, "it has not ended within 100ms", false},
+		"sleep": {-1, "it has not ended within 0.1 s", false},
 	} {
 		t.Setenv("DMC_TEST_FAR", says)
 		within := time.Minute

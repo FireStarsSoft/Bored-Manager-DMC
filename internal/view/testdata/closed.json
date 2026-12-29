@@ -264,6 +264,7 @@
    ],
    "use": {
     "ok": false,
+    "how": "--need lab",
     "why": "shop asks for it with --need lab"
    }
   }

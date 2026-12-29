@@ -318,6 +318,43 @@ func TestQuickSteps(t *testing.T) {
 	}
 }
 
+// The controller step says how fast the line of the agent was when it was measured last. No speed, and none that is slow, makes it fail.
+func TestQuickSaysTheKnownSpeed(t *testing.T) {
+	h := inHouse(t)
+	ping := 2.04
+	h.a.Machines[2].Ping = &ping
+	h.a.Speeds = []view.Speed{
+		{From: "win-1", Bits: 100_000, At: h.a.Made.Add(-5 * time.Hour), Why: "the line was cut"},
+		{From: "win-2", Bits: 220e6, Back: 930e6, At: h.a.Made.Add(-12 * time.Minute)},
+		{From: "win-1", To: "linux-1", Bits: 1e9, Back: 1e9, At: h.a.Made},
+		{From: "linux-1", Why: "its agent is 0.3.1"},
+	}
+	out, _, _ := main("test", "--json")
+	got := results(t, out)
+	for runner, want := range map[string]string{
+		"r-win-1":     "agent 0.3.1, 0.1 Mbit/s, back not known, measured 5 h ago, last try failed",
+		"r-win-2":     "agent 0.3.0, 2.0 ms, 220 Mbit/s, back 930, measured 12 min ago",
+		"r-win-2-wsl": "agent 0.3.0, 2.0 ms, 220 Mbit/s, back 930, measured 12 min ago",
+		"r-linux":     "agent 0.3.1",
+	} {
+		if r := got[runner]; r.Result != testOK || r.Steps[0].Name != "controller" || r.Steps[0].Result != testOK || r.Steps[0].Why != want {
+			t.Errorf("%s: %+v, want %q", runner, r, want)
+		}
+	}
+
+	// A person reads it below the row, and the row stays as it is.
+	const line = "    Line to the controller: "
+	out, _, _ = main("test")
+	for _, want := range []string{line + "0.1 Mbit/s, back not known, measured 5 h ago, last try failed\n", line + "220 Mbit/s, back 930, measured 12 min ago\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("%q is missing in\n%s", want, out)
+		}
+	}
+	if n := strings.Count(out, line); n != 4 {
+		t.Errorf("%d speeds, want 4: linux-1 has none\n%s", n, out)
+	}
+}
+
 // What can go wrong in a step: it is that step that has failed, the seat is given back, and the job has the code for it.
 func TestQuickFindsWhatIsWrong(t *testing.T) {
 	change := func(f func(*outcome)) func(context.Context, errand) (outcome, error) {
@@ -705,15 +742,15 @@ func TestQuickGoesTheWaysOfAJob(t *testing.T) {
 			w.no, w.wrong["fast past dmc"] = errors.New("the port is taken"), errors.New("no memory")
 		},
 			tried: "ask win-2, fast past dmc, usual", more: noDirect + "the port is taken. " + noFast + "no memory"},
-		"the ssh hangs": {fast: true, change: func(w *tries) { w.silent["fast past dmc"] = true }, tried: "fast past dmc, usual", more: noFast + "nothing has answered in 20s", took: greetWithin},
+		"the ssh hangs": {fast: true, change: func(w *tries) { w.silent["fast past dmc"] = true }, tried: "fast past dmc, usual", more: noFast + "nothing has answered in 20 s", took: greetWithin},
 		"a way hangs, and the usual one too": {fast: true, change: func(w *tries) {
 			w.silent["fast past dmc"], w.silent["usual"] = true, true
 			w.usual = func(ctx context.Context) (io.ReadWriteCloser, error) { <-ctx.Done(); return nil, ctx.Err() }
-		}, tried: "fast past dmc", never: true, why: "command: not over within 35 s", steps: "controller=ok seat=ok way=ok command=failed back=ok", more: noFast + "nothing has answered in 20s. Until then no way there had answered."},
+		}, tried: "fast past dmc", never: true, why: "command: not over within 35 s", steps: "controller=ok seat=ok way=ok command=failed back=ok", more: noFast + "nothing has answered in 20 s. Until then no way there had answered."},
 		"every way hangs": {direct: true, fast: true, change: func(w *tries) {
 			w.silent["fast direct"], w.silent["usual ssh direct"], w.silent["fast past dmc"] = true, true, true
 		}, tried: looked + "fast direct, look 192.0.2.7:7444, usual ssh direct, fast past dmc", never: true, why: "command: not over when the 55 s for the whole test were",
-			steps: "controller=ok seat=ok way=ok command=failed back=skipped", more: noDirect + "nothing has answered in 20s. Until then no way there had answered."},
+			steps: "controller=ok seat=ok way=ok command=failed back=skipped", more: noDirect + "nothing has answered in 20 s. Until then no way there had answered."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

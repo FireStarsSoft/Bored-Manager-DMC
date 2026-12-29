@@ -36,6 +36,7 @@ type trial struct {
 	away  bool            // the controller has not answered
 	there onto            // the ways of dmc run --there, once they are needed
 	said  noted           // what these say of themselves
+	speed string          // of the line between the computer and the controller, as it was measured last; empty: not known
 }
 
 // stage is a part of a test: one seat, and what is done in it.
@@ -142,6 +143,10 @@ func (t *trial) closed(since time.Time) bool {
 		why := "agent " + cmp.Or(t.outer.Agent, "not known")
 		if t.outer.Ping != nil {
 			why += fmt.Sprintf(", %.1f ms", *t.outer.Ping)
+		}
+		if s := t.q.a.Speed(t.outer.Name, ""); s.Known() { // of the line between the two, as it was measured last. A slow one is no fault
+			t.speed = s.Rate() + ", measured " + s.Measured(t.q.a.Made)
+			why += ", " + t.speed
 		}
 		t.did("controller", since, verdict{why: why})
 		return false

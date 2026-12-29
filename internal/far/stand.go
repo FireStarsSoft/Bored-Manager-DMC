@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/link"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
@@ -79,7 +80,7 @@ func (w Way) wait(ctx context.Context, c *conn, k *Carrier) error {
 		text, err := c.r.ReadSlice('\n')
 		switch {
 		case errors.Is(err, os.ErrDeadlineExceeded):
-			return fmt.Errorf("nothing has come from it for %s", w.Times.Silent)
+			return fmt.Errorf("nothing has come from it for %s", view.Lasts(w.Times.Silent))
 		case errors.Is(err, io.EOF):
 			return errors.New("the door has ended the connection")
 		case err != nil: // also when the line is too long

@@ -1,6 +1,7 @@
 package tray
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/far"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/host"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
@@ -35,6 +37,18 @@ func computer(cpu int64, mem float64, drives ...host.Drive) *Status {
 		Total: &view.Level{CPU: 16000, Mem: 64 << 30}, Used: &view.Level{CPU: cpu, Mem: int64(mem * (1 << 30))},
 		Drives: drives, Here: []wire.Here{{Machine: "win-2", ID: "m5"}, {Machine: "win-2/wsl", ID: "m7", Closed: "off"}},
 	}}
+}
+
+// noAnswer is what an agent says of a port where nobody answers. Its context is over from the start, so nothing goes out.
+func noAnswer(t *testing.T) string {
+	t.Helper()
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	_, err := far.Way{Address: "192.0.2.10:7443", Times: far.DefaultTimes()}.Report(false)(ctx)
+	if err == nil || err.Error() != "192.0.2.10:7443 gave no answer in 10 s" {
+		t.Fatalf("the agent says %v", err)
+	}
+	return err.Error()
 }
 
 func job() Job {
@@ -75,6 +89,34 @@ func written(list []Line) string {
 		b.WriteString("\n")
 	}
 	return strings.ReplaceAll(b.String(), "\u2026", `\u2026`)
+}
+
+// The usual reasons have few words, and each is in the list under what the agent or the system really says.
+func TestShortReasons(t *testing.T) {
+	const to = "192.0.2.10:7443"
+	for why, want := range map[string]string{
+		noAnswer(t): "no answer from the port",
+		"cannot connect to " + to + ": connectex: No connection could be made because the target machine actively refused it.":        "the port is closed",
+		"cannot connect to " + to + ": connectex: A socket operation was attempted to an unreachable network.":                        "its network cannot be reached",
+		"cannot connect to " + to + ": connect: no route to host":                                                                     "its network cannot be reached",
+		"there is no computer with the name in lab-1:7443":                                                                            "no computer has its name",
+		"the name in lab-1:7443 cannot be looked up: server misbehaving":                                                              "its name cannot be looked up",
+		"what answers at " + to + " is no dmc door: EOF":                                                                              "no dmc door at this port",
+		"the door at " + to + " has another key than the one that this computer knows. If the controller was set up anew":             "the door has another key",
+		"the door at " + to + " speaks another version of the language: dmc on the controller or dmc-agent here is too old":           "the door has another version",
+		to + " takes connections, and then says nothing. That is no dmc door, or it hangs":                                            "no answer from the door",
+		"the door at " + to + " did not answer in 10 s":                                                                               "no answer from the door",
+		to + " has closed the connection at once. That is no dmc door, or it is busy or stops just now":                               "the door ends the connection",
+		"the door has closed the connection without a word. When that happens again: the door does not know the key of this computer": "the door ends the connection",
+		"the door does not know the key of this computer. Its machine was removed there":                                              "the door does not know this computer",
+		"the door has ended the connection":                                                                                           "the door has ended the connection",
+	} {
+		st := computer(1, 1)
+		st.Address, st.Why = to, why
+		if got := reason(st); got != want {
+			t.Errorf("%s: %q, want %q", why, got, want)
+		}
+	}
 }
 
 // single is the menu as Linux shows it: one text in each line, and none of them bold.
@@ -119,7 +161,7 @@ func TestMenusAsDrawn(t *testing.T) {
 		"windows, lost": {seen(computer(2200, 25, d, e), func(s *Status) {
 			j := job()
 			j.Suspended, j.Ends = now.Add(-17*time.Minute), now.Add(-17*time.Minute+24*time.Hour)
-			s.State, s.Since, s.Why, s.Ping, s.Jobs = host.Lost, now.Add(-47*time.Minute), "no answer from the port", 0, []Job{j}
+			s.State, s.Since, s.Why, s.Ping, s.Jobs = host.Lost, now.Add(-47*time.Minute), noAnswer(t), 0, []Job{j}
 		}), Lost, "win-2: lost for 47 min, 1 job"},
 		"windows, new":       {seen(computer(2200, 25, drive("c", 96, 475)), func(s *Status) { s.State, s.Machine, s.Here, s.Ping = host.New, "", nil, 0 }), Lost, "This computer: not connected"},
 		"linux, paused here": {seen(linux), Paused, "linux-2: paused, 2 ms, no job"},
@@ -197,9 +239,11 @@ func TestMenusOtherwise(t *testing.T) {
 		{"a trouble", up(why("trouble")), Windows, Paused, "info Takes no new job\n", nil},
 		{"a pause here is over, and the controller has not heard of it", up(paused(`"2027-01-01T12:00:00Z"`), why("trouble")), Windows, Paused, "info Takes no new job\n-\nmore Pause New Jobs\n", []string{"info Paused"}},
 		{"nobody answers there", lost("cannot connect to 192.0.2.10:7443: connectex: A connection attempt failed because the connected party did not properly respond after a period of time, or established connection failed because connected host has failed to respond."), Windows, Lost,
-			"info Reason | A connection attempt failed because the connected party did not properly respond after a period of time, or established\\u2026\n", nil},
-		{"no controller there", lost("dial tcp 192.0.2.10:7443: connect: connection refused"), Linux, Lost, "info Reason | connection refused\n", nil},
-		{"another reason", lost("192.0.2.10:7443 gave no answer in 10s"), Windows, Lost, "info Reason | 192.0.2.10:7443 gave no answer in 10s\n", nil},
+			"info Reason | no answer from the port\n", nil},
+		{"no controller there", lost("dial tcp 192.0.2.10:7443: connect: connection refused"), Linux, Lost, "info Reason | the port is closed\n", nil},
+		{"another reason", lost("cannot connect to 192.0.2.10:7443: too many open files"), Windows, Lost, "info Reason | too many open files\n", nil},
+		{"a reason of the door", lost("the door says: the controller gave no answer in time"), Windows, Lost, "info Reason | the door says: the controller gave no answer in time\n", nil},
+		{"a long reason", lost(strings.Repeat("x", 130)), Windows, Lost, "info Reason | " + strings.Repeat("x", 119) + "\\u2026\n", nil},
 		{"paused there without an end", up(why("paused")), Windows, Paused, "head m5 win-2 | Paused, 2 ms\n", []string{"more Pause", "line Resume"}},
 		{"its line", up(why("paused")), Windows, Paused, "info Paused on the controller\n-\nline Open Overview\n", nil},
 		{"paused here without an end", up(paused("null"), why("trouble")), Windows, Paused, "info Jobs Here | None\ninfo Paused Until | I Resume\n-\nline Resume New Jobs\n-\n", []string{"info Takes", "more Pause"}},

@@ -47,6 +47,14 @@ func TestAgo(t *testing.T) {
 	}
 }
 
+func TestLasts(t *testing.T) {
+	for want, d := range map[string]time.Duration{"0 s": 0, "0.2 s": 200 * time.Millisecond, "5 s": 5 * time.Second, "90 s": 90 * time.Second, "1 min": time.Minute, "10 min": 10 * time.Minute, "24 h": 24 * time.Hour} {
+		if got := Lasts(d); got != want {
+			t.Errorf("%v: %q, want %q", d, got, want)
+		}
+	}
+}
+
 func TestThreadsAndGiB(t *testing.T) {
 	for n, want := range map[int64]string{
 		0: "0.0", 7500: "7.5", 8000: "8.0", 5249: "5.2", 5250: "5.3", 9949: "9.9", 9950: "10.0", 999: "1.0",

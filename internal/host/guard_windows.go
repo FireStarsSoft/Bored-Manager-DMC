@@ -10,6 +10,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // GuardAgain is how long the guard waits before it starts a program again, as systemd does for the service on Linux.
@@ -44,7 +46,7 @@ func Guard(program func() *exec.Cmd, again time.Duration, say func(string)) erro
 			return nil
 		default:
 		}
-		say(fmt.Sprintf("the agent has ended: %v. It starts again in %s", err, again))
+		say(fmt.Sprintf("the agent has ended: %v. It starts again in %s", err, view.Lasts(again)))
 		select {
 		case <-stop:
 			return nil

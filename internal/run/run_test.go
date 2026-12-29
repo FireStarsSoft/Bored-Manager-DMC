@@ -212,7 +212,7 @@ func TestSubmitRefused(t *testing.T) {
 	got, _ := run(t, Options{Submit: submit, Child: &work{}, Most: -1}, on, nil)
 	check(t, got, 125, "DMC_RESULT id=none started=no state=refused exit=none code=3")
 	contains(t, got.errs, "no runner could ever take it")
-	contains(t, got.errs, "tests: it has 4 threads")
+	contains(t, got.errs, "dmc: no runner could ever take it\ndmc:   tests: it has 4 threads\n")
 	if strings.Count(got.errs, "it has 4 threads") != 1 {
 		t.Errorf("it says it twice:\n%s", got.errs)
 	}

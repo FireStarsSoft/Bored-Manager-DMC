@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"time"
+
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // Greeted waits until dmc-agent job has greeted over a connection, and gives back one on which that can be read again. Before the greeting nothing
@@ -21,7 +23,7 @@ func Greeted(ctx context.Context, conn io.ReadWriteCloser, within time.Duration)
 	case !cut() && ctx.Err() != nil:
 		err = ctx.Err()
 	case soon.Err() != nil:
-		err = fmt.Errorf("nothing has answered in %v", within)
+		err = fmt.Errorf("nothing has answered in %s", view.Lasts(within))
 	case err == nil:
 		return struct {
 			io.Reader

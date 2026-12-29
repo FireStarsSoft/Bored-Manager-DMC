@@ -100,7 +100,8 @@ func newComputer(t *testing.T, w way, g *github) *computer {
 	})
 	local := filepath.Join(c.home, "AppData", "Local")
 	c.env = append(c.env, "HOME="+c.home, "USERPROFILE="+c.home, "SHELL=/bin/bash", "LOCALAPPDATA="+local, "TEMP="+filepath.Join(local, "Temp"), "TMP="+filepath.Join(local, "Temp"),
-		"PATH="+c.tools+string(filepath.ListSeparator)+path, "DMC_RELEASES="+g.URL+"/releases", "DMC_TEST_REGISTRY="+filepath.Join(c.home, "registry"))
+		"PATH="+c.tools+string(filepath.ListSeparator)+path, "DMC_RELEASES="+g.URL+"/releases", "DMC_TEST_REGISTRY="+filepath.Join(c.home, "registry"),
+		"MSYS=winsymlinks:sys") // the ln of Git would make a copy
 	return c
 }
 
@@ -203,8 +204,11 @@ func (c *computer) files(t *testing.T) map[string]string {
 		if err != nil || d.IsDir() {
 			return err
 		}
-		b, err := os.ReadFile(path)
 		rel, _ := filepath.Rel(c.home, path)
+		b, err := os.ReadFile(path)
+		if d.Type()&os.ModeSymlink != 0 || strings.HasPrefix(string(b), "!<symlink>") { // the second is one of Git, for the rest of Windows a file
+			b, err = []byte("a link to "+c.shell(t, `readlink "$1"`, path)), nil
+		}
 		all[filepath.ToSlash(rel)] = string(b)
 		return err
 	})
@@ -217,6 +221,18 @@ func (c *computer) files(t *testing.T) map[string]string {
 		}
 	}
 	return all
+}
+
+// shell runs a few words of sh with a path as $1, and returns what they print.
+func (c *computer) shell(t *testing.T, text, path string) string {
+	t.Helper()
+	cmd := exec.Command("sh", "-c", text, "sh", filepath.ToSlash(path))
+	cmd.Env, cmd.Dir = c.env, c.home
+	b, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s: %v: %s", text, err, b)
+	}
+	return strings.TrimSuffix(string(b), "\n")
 }
 
 // put places a program as an earlier run of the script has done.

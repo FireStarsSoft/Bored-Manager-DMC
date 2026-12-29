@@ -142,7 +142,7 @@ func TestSpeedtestThatDoesNotEnd(t *testing.T) {
 	go func() { io.WriteString(there, `{"ok":true}`+"\n") }()
 	with(t, says(pack(&view.Answer{Format: view.Version})))
 	beside = func(conf.Link, string, ...string) (link.Half, error) { return mute{here}, nil }
-	if out, errs, code := main("speedtest", "win-2", "--force"); code != 69 || out != "" || !strings.Contains(errs, "the door has not said within 100ms") {
+	if out, errs, code := main("speedtest", "win-2", "--force"); code != 69 || out != "" || !strings.Contains(errs, "the door has not said within 0.1 s") {
 		t.Errorf("code %d, %s%s", code, out, errs)
 	}
 }

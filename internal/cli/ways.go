@@ -314,7 +314,7 @@ func askDirect(ctx context.Context, machine string) (a door.Answer, err error) {
 		return a, errors.New("the dmc on the machine of the controller does not know them, and has to be a newer one")
 	}
 	if ctx.Err() == context.DeadlineExceeded && err != nil {
-		return a, fmt.Errorf("the door has not answered in %v", askWithin)
+		return a, fmt.Errorf("the door has not answered in %s", view.Lasts(askWithin))
 	}
 	conn.Close()
 	return a, err

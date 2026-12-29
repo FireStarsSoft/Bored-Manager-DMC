@@ -148,7 +148,7 @@ func TestWays(t *testing.T) {
 			says: "the usual one takes its place: no memory"},
 		"it ends": {fast: true, change: func(w *tries) { w.ends["fast past dmc"] = true }, first: "fast past dmc, usual", again: "usual", says: "the usual one takes its place: the connection was cut"},
 		"it hangs": {fast: true, change: func(w *tries) { w.silent["fast past dmc"] = true }, first: "fast past dmc, usual", again: "usual",
-			says: "the usual one takes its place: nothing has answered in 20s"},
+			says: "the usual one takes its place: nothing has answered in 20 s"},
 		"it cannot carry a name": {fast: true, change: func(w *tries) { w.conf.Command.Program = `C:\dmc` }, first: "usual", again: "usual", says: "cannot be in a command"},
 
 		"it is off": {direct: true, fast: true, change: func(w *tries) { w.no = errors.New("win-2 says: " + wire.NoDirect) }, first: "ask win-2, fast past dmc", again: "fast past dmc",

@@ -39,6 +39,10 @@ func TestTheCommandLine(t *testing.T) {
 		{"queue --project", 2, "", "flag needs an argument: --project"},
 		{"help quue", 2, "", "did you mean queue?"},
 		{"help queue", 0, "Usage: dmc queue [flags]\n", ""},
+		{"help agent", 0, "dmc agent update <machine>", ""},
+		{"help agent update", 0, "  --from ", ""},
+		{"help agent nonsense", 2, "", "there is no dmc agent nonsense"},
+		{"help run", 0, "Any other command is only counted", ""},
 		{"help help", 0, "dmc help <command> says", ""},
 		{"help version", 0, "Usage: dmc version\n", ""},
 		{"version", 0, "dmc dev, protocol ", ""},
@@ -166,6 +170,7 @@ func TestTheOverview(t *testing.T) {
 	a.Machines[3].Total, a.Machines[3].Open = view.Level{}, false
 	a.Machines[3].Closed = &view.Block{Why: "no contact with lab-1\x1b]0;title\x07"}
 	a.Runners[0].Use, a.Runners[1].Use = &view.Use{OK: true}, &view.Use{Why: "it cannot be reached from laptop"}
+	a.Runners[2].Use = &view.Use{How: "--runner linux-1", Why: "shop asks for it with --runner linux-1"}
 	got := overview(&a, 0)
 	for _, want := range []string{
 		"The controller has a problem: less than 200 MB are free\n\nMachine ",
@@ -174,6 +179,7 @@ func TestTheOverview(t *testing.T) {
 		"\nlab-1      CPU (Threads)  -     -      -         -           -     closed: no contact with lab-1\n",
 		"\nwin-1    win-1      yes\n",
 		"no: it cannot be reached from laptop\n",
+		"  yes, with --runner linux-1\n",
 		"\nRunning: 3 jobs\n",
 		"\nj140  win-build  chat     win-1      8 held         12 held    31 min\n",
 		"  9.3 of 16      7.1 of 12  14 min\n",
@@ -233,6 +239,11 @@ func TestEveryCommandHasHelp(t *testing.T) {
 			if view.Cells(strings.TrimSuffix(line, "\n")) > 80 {
 				t.Errorf("%s: too wide: %q", c.name, line)
 			}
+		}
+	}
+	for _, c := range agentCommands {
+		if c.name != "agent there" && !strings.Contains(teach, c.name) { // that one is not typed
+			t.Errorf("dmc --help does not name %s", c.name)
 		}
 	}
 	for name, text := range map[string]string{"dmc --help": teach, "the text of dmc run --help": moreRun} {

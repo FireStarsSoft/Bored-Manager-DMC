@@ -295,7 +295,7 @@ func (l *line) report(ctx context.Context, w far.Way, o Serving) {
 		why = err.Error()
 		l.forget() // the controller says no: it will not tell when a seat ends
 		l.set(nil, why)
-		o.Say(fmt.Sprintf("%v. The agent tries again in %s", err, o.Times.Rest))
+		o.Say(fmt.Sprintf("%v. The agent tries again in %s", err, view.Lasts(o.Times.Rest)))
 		select {
 		case <-time.After(o.Times.Rest):
 		case <-ctx.Done():
