@@ -7,7 +7,9 @@ import (
 	"io"
 	"net"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
@@ -15,9 +17,28 @@ import (
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
+// paced is a line with a speed, as seen from over there: 200 Mbit/s to it and 100 Mbit/s back. A bare pipe has none. It lets all that is counted
+// through in some 7 ms, and the clock of Windows can stand still for longer than that.
+type paced struct{ io.ReadWriter }
+
+const pacedTo, pacedBack = 40, 80 // ns for each byte
+
+func (p paced) Read(b []byte) (int, error) {
+	n, err := p.ReadWriter.Read(b)
+	time.Sleep(time.Duration(n) * pacedTo)
+	return n, err
+}
+
+func (p paced) Write(b []byte) (int, error) {
+	time.Sleep(time.Duration(len(b)) * pacedBack)
+	return p.ReadWriter.Write(b)
+}
+
 // measuring is a computer with the command gauge at the end of each way that is not broken. why: it does not measure.
 func measuring(t *testing.T, direct, fast bool, why string) *tries {
 	w := newTries(t, direct, fast)
+	var over sync.WaitGroup // synctest wants that nobody over there is still at work at the end
+	t.Cleanup(over.Wait)
 	jobs := w.open
 	w.ways.open = func(ctx context.Context, with link.With) (io.ReadWriteCloser, error) {
 		if with.Command == "" {
@@ -38,7 +59,8 @@ func measuring(t *testing.T, direct, fast bool, why string) *tries {
 		case w.ends[name]:
 			there.Close()
 		default:
-			go link.GaugeHere(context.Background(), there, there, "9.9.9", why)
+			line := paced{there}
+			over.Go(func() { link.GaugeHere(context.Background(), line, line, "9.9.9", why) })
 		}
 		return here, nil
 	}
@@ -66,7 +88,8 @@ func (w *tries) refuses(name, why string) {
 	}
 }
 
-// The way that is measured is the one that the job takes then, and what was tried in vain is said once.
+// The way that is measured is the one that the job takes then, and what was tried in vain is said once. The time is that of synctest, so the
+// speeds are those of the line, however busy this computer is.
 func TestTheWayThatIsMeasured(t *testing.T) {
 	const looked = "ask win-2, look 192.0.2.7:7444, "
 	broken := errors.New("broken")
@@ -92,23 +115,26 @@ func TestTheWayThatIsMeasured(t *testing.T) {
 		"it ends without a word": {fast: true, change: func(w *tries) { w.ends["fast past dmc"] = true }, tried: "fast past dmc, usual ssh", job: "usual",
 			says: "the usual one takes its place: ssh does not get there"},
 	} {
-		w := measuring(t, c.direct, c.fast, "")
-		if c.change != nil {
-			c.change(w)
-		}
-		b, err := w.gauge(t.Context(), "the command")
-		if err != nil || b.To.Rate().Bits <= 0 || b.Back.Rate().Bits <= 0 {
-			t.Errorf("%s: %+v, %v", name, b, err)
-		}
-		if got := strings.Join(w.all, ", "); got != c.tried {
-			t.Errorf("%s: measured over %s, want %s", name, got, c.tried)
-		}
-		if said := strings.Join(w.notes, "\n"); !strings.Contains(said, c.says) || (c.says == "") != (said == "") {
-			t.Errorf("%s: it says %q", name, said)
-		}
-		if got, said := w.goes(); got != c.job || said != "" {
-			t.Errorf("%s: the job goes over %s, want %s, and says %q", name, got, c.job, said)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			w := measuring(t, c.direct, c.fast, "")
+			if c.change != nil {
+				c.change(w)
+			}
+			b, err := w.gauge(t.Context(), "the command")
+			near := func(got, perByte int64) bool { want := 8e9 / perByte; return got > want*95/100 && got < want*105/100 }
+			if err != nil || !near(b.To.Rate().Bits, pacedTo) || !near(b.Back.Rate().Bits, pacedBack) {
+				t.Errorf("%s: %+v, %v", name, b, err)
+			}
+			if got := strings.Join(w.all, ", "); got != c.tried {
+				t.Errorf("%s: measured over %s, want %s", name, got, c.tried)
+			}
+			if said := strings.Join(w.notes, "\n"); !strings.Contains(said, c.says) || (c.says == "") != (said == "") {
+				t.Errorf("%s: it says %q", name, said)
+			}
+			if got, said := w.goes(); got != c.job || said != "" {
+				t.Errorf("%s: the job goes over %s, want %s, and says %q", name, got, c.job, said)
+			}
+		})
 	}
 }
 
