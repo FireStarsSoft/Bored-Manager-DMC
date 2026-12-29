@@ -471,7 +471,7 @@ func TestItListensLater(t *testing.T) {
 		}
 	}, func(d *desk) {
 		time.Sleep(499 * time.Second)
-		if logs := d.said(); p != nil || len(logs) != 2 || !strings.Contains(logs[1], "cannot assign requested address") {
+		if logs := d.said(); p != nil || len(logs) != 2 || !strings.Contains(logs[1], "tries again every 5 s: listen tcp 192.0.2.10:7443: cannot assign requested address") {
 			t.Errorf("listens %v, and has said %q", p != nil, logs)
 		}
 		time.Sleep(time.Second)

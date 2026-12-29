@@ -709,7 +709,7 @@ func TestAnAgentOverABadWay(t *testing.T) {
 		if s := c.status(); s.State != host.Lost || s.Why == "" {
 			return fmt.Sprintf("%+v", s)
 		}
-		if !strings.Contains(p.text(), "nothing has come from it for 3s") {
+		if !strings.Contains(p.text(), "nothing has come from it for 3 s") {
 			return p.text()
 		}
 		return ""

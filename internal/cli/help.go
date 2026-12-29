@@ -32,7 +32,8 @@ After a restart, or in a new session: dmc mine --project shop
 Commands:
   jobs      run, lease, wait, attach, stop, release, cancel
   look      queue, machines, job, mine, history, screen, probe, test
-  owner     pause, resume, allow, drop, speedtest
+  owner     pause, resume, allow, drop, speedtest,
+            agent add, agent line, agent update, agent remove
   services  controller, door, agent, gateway
   other     connect, help, version
 
@@ -48,7 +49,7 @@ const moreRun = `The command behind -- runs here (but see --there) and has in it
   DMC_PREFIX        for names: docker compose -p "$DMC_PREFIX" ...
   DMC_JOB           the ID of the job
 
-The first line is JOB=<id>, the last one
+The first line is JOB=<id>, the last one is as here. With > file both go there:
   DMC_RESULT id=j142 started=yes state=released exit=0 code=0
 The exit code is that of the command. It is 125 when the command was not
 started, and 126 or 127 when it cannot be run or is not there. code= then has
@@ -65,10 +66,10 @@ Ctrl-C or SIGTERM while it waits: the job keeps its place. Go on with
 dmc run --ticket <id> -- <command>. A dmc run inside another one works in the
 seat of that one. --lease <id> runs one more step in a seat that is there.
 
-In Git Bash on Windows write MSYS_NO_PATHCONV=1 before dmc when an argument is
-a path of another machine, such as /srv/data: it is changed otherwise.
+Only containers, and a command of --there on Linux, are held to the amount that
+you name. Any other command is only counted. Git Bash on Windows changes paths
+like /srv/data in arguments: put MSYS_NO_PATHCONV=1 before dmc.
 A timeout that ends the whole process group gives the command SIGTERM twice.
-dmc run ... > file also puts JOB= and DMC_RESULT into the file.
 `
 
 const moreLease = `It prints JOB=<id> at once, and when the seat is there RUNNER=, MACHINE=, NODE=,

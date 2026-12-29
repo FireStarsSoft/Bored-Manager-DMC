@@ -104,8 +104,8 @@ func TestLoadFromSomebodyElse(t *testing.T) {
 		{"it says no size", "HTTP/1.1 200 OK\r\n\r\n" + string(file), false, "another size", 0},
 		{"in pieces of its own size", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" + fmt.Sprintf("%x\r\n%s\r\n0\r\n\r\n", len(file), file), false, "another size", 0},
 		{"half of it", head(len(file)) + string(file[:5000]), false, "cannot be loaded", 0},
-		{"half of it, and then nothing", head(len(file)) + string(file[:5000]), true, "nothing has come from the door for 1m0s", loadStill},
-		{"nothing at all", "", true, "nothing has come from the door for 1m0s", loadStill},
+		{"half of it, and then nothing", head(len(file)) + string(file[:5000]), true, "nothing has come from the door for 1 min", loadStill},
+		{"nothing at all", "", true, "nothing has come from the door for 1 min", loadStill},
 		{"it closes at once", "", false, "cannot be loaded", 0},
 		{"to this computer", "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:80/w\r\nContent-Length: 0\r\n\r\n", false, "the answer 302", 0},
 		{"to another one", "HTTP/1.1 301 Moved\r\nLocation: http://192.0.2.66/w\r\nContent-Length: " + fmt.Sprint(len(file)) + "\r\n\r\n" + string(file), false, "the answer 301", 0},
@@ -172,7 +172,7 @@ func TestALoadThatNeverEnds(t *testing.T) {
 			return here, nil
 		}}
 		began := time.Now()
-		if err := w.load(t.Context(), "linux", o, io.Discard); err == nil || !strings.Contains(err.Error(), "not here after 10m0s") || time.Since(began) != loadMost {
+		if err := w.load(t.Context(), "linux", o, io.Discard); err == nil || !strings.Contains(err.Error(), "not here after 10 min") || time.Since(began) != loadMost {
 			t.Errorf("%v after %s", err, time.Since(began))
 		}
 		ctx, stop := context.WithCancel(t.Context())

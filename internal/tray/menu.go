@@ -241,10 +241,40 @@ func name(st *Status) string {
 // reason is why the connection is not there. What an error of the network begins with is known here, and would leave no room for the rest.
 func reason(st *Status) string {
 	why := st.Why
+	if !strings.HasPrefix(why, "the door says: ") { // those are words of the controller
+		for _, u := range usual {
+			if strings.Contains(why, u.long) {
+				return u.short
+			}
+		}
+	}
 	for _, known := range []string{"cannot connect to " + st.Address + ": ", "dial tcp " + st.Address + ": ", "connectex: ", "connect: "} {
 		why = strings.TrimPrefix(why, known)
 	}
 	return view.Clean(why, 120)
+}
+
+// usual are the reasons that come most often, in the few words that a menu has room for. dmc-agent status and the log have all of them. long is a
+// part of what package far or the system says; the first one that fits counts.
+var usual = []struct{ long, short string }{
+	{" gave no answer in ", "no answer from the port"},
+	{"connected party did not properly respond", "no answer from the port"}, // Windows
+	{"connection timed out", "no answer from the port"},
+	{"connection refused", "the port is closed"},
+	{"actively refused it", "the port is closed"}, // Windows
+	{"there is no computer with the name in ", "no computer has its name"},
+	{" cannot be looked up: ", "its name cannot be looked up"},
+	{"network is unreachable", "its network cannot be reached"},
+	{"unreachable network", "its network cannot be reached"}, // Windows
+	{"no route to host", "its network cannot be reached"},
+	{"unreachable host", "its network cannot be reached"}, // Windows
+	{"what answers at ", "no dmc door at this port"},
+	{" has another key than the one ", "the door has another key"},
+	{" speaks another version of the language", "the door has another version"},
+	{" takes connections, and then says nothing", "no answer from the door"},
+	{" did not answer in ", "no answer from the door"},
+	{" has closed the connection ", "the door ends the connection"},
+	{"the door does not know the key of this computer", "the door does not know this computer"},
 }
 
 // here is what the controller says of this computer itself, without the machines inside it.

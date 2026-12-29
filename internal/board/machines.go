@@ -99,11 +99,16 @@ func use(n *Now, r view.Runner, project, from string) *view.Use {
 	case r.SSH == "" && outermost(n, from) != outermost(n, r.Machine):
 		return &view.Use{Why: "it cannot be reached from " + cmp.Or(from, "there")}
 	case !slices.Contains(r.Labels, "linux"): // package sched adds that label to a request that names no system
-		return &view.Use{Why: project + " asks for it with --runner " + r.Name}
+		return named(project, "--runner "+r.Name)
 	case r.Exclusive != "":
-		return &view.Use{Why: project + " asks for it with --need " + r.Exclusive}
+		return named(project, "--need "+r.Exclusive)
 	}
 	return &view.Use{OK: true}
+}
+
+// named is for a runner that comes only to a request with these flags. Why says it too, for a dmc that does not know How.
+func named(project, how string) *view.Use {
+	return &view.Use{How: how, Why: project + " asks for it with " + how}
 }
 
 func (n *Now) block(b sched.Block) view.Block {

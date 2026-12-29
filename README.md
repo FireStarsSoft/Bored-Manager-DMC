@@ -82,6 +82,10 @@ it when `dmc` comes to set it. It also leaves out those that it knows only by a 
 `--compose-project`, when that name does not begin with the project: in the project `demo` it limits `demo-db`, but not
 `db`. Give those their limits yourself, as above.
 
+On Linux, `dmc` does not see a container that was started with a `cgroup_parent` of its own (`--cgroup-parent` of
+`docker run`). Such a container gets no limit, what it uses is not shown as that of its job, and the seat does not wait
+for its end. Leave that setting out for the containers of a job.
+
 Exit code 125 means that the command was not started; `code=` in the last line says why. A job that still waits when its
 command goes away keeps its place for a while: `dmc run --ticket j142 -- ./ci/e2e.sh` goes on with it.
 
@@ -123,6 +127,10 @@ For x64 and arm64. It needs `curl`, and puts `dmc` into `~/.local/bin`:
 ```
 curl -fsSL https://raw.githubusercontent.com/FireStarsSoft/Bored-Manager-DMC/main/install.sh | sh
 ```
+
+It also makes a link `devmachinescontroller` beside it, a second name of the same program. Typed alone in a terminal, that
+name opens the screen, as `dmc screen` does. In a script it prints the short help, and with words behind it, such as
+`devmachinescontroller queue`, it does what `dmc` does with them.
 
 The agent, on Linux and not in WSL:
 
@@ -256,7 +264,7 @@ starts again. There are three ways for the new program to get there:
 - **From the door.** Put the two files of `dmc-agent` from the new release into its folder
   ([packaging](packaging/README.md) names it) just before you restart the controller; until then new computers get the old
   one from there too. The controller then tells each older `dmc-agent` that the door has a newer one, and the computer there
-  shows it in the menu of its icon and in `dmc-agent status`. Nothing is loaded before somebody at that computer says yes, in
+  shows it in the menu of [its icon](#the-icon) and in `dmc-agent status`. Nothing is loaded before somebody at that computer says yes, in
   that menu or with `dmc-agent update`. When you put the versions of before back, a yes that still waits ends within some
   minutes.
 - **From your computer,** with `dmc agent update <name>`, for a machine that takes jobs: see [The door](#the-door).
@@ -273,9 +281,9 @@ To take the agent away, on Linux `~/.local/bin/dmc-agent uninstall`, and on Wind
 ```
 
 For `dmc`, stop its services (`systemctl --user disable --now dmc-controller`, and `dmc-door` where there is one), then
-delete the program. Delete `~/.config/dmc` and `~/.local/share/dmc` (on Windows `%AppData%\dmc`) too when you no longer want
-its settings and the history of the jobs, and `~/.local/share/dmc-door`, which has the keys of the door. A line that was
-added for the `PATH` stays; nothing else needs it.
+delete the program, and the link `devmachinescontroller` beside it where there is one. Delete `~/.config/dmc` and
+`~/.local/share/dmc` (on Windows `%AppData%\dmc`) too when you no longer want its settings and the history of the jobs, and
+`~/.local/share/dmc-door`, which has the keys of the door. A line that was added for the `PATH` stays; nothing else needs it.
 
 ## Try it on one computer
 
@@ -393,6 +401,44 @@ machine, the speed in each direction and the round trip, and then your computer 
 - When only one part could be measured, that one is printed, and the exit code is 69.
 
 The door is made for one network: do not open its port to the internet.
+
+### The icon
+
+`dmc-agent` has an icon in the notification area of its computer. Its shape says how things are, not only its colour:
+
+| Icon | What it means |
+|---|---|
+| Three white blocks and a bow on blue, together a D | Connected, and no job is here |
+| The middle block is green and inside the D | A job is here |
+| An orange corner with two bars | This computer takes no new job: somebody has paused it, here or on the controller, or there is another reason, such as a full disk |
+| Grey, with a red corner and a cross | There is no connection to the controller, or no agent runs |
+
+The corner goes before the green block: a paused computer can still have a job, and the menu says so. In the first minutes
+after a start the icon stays as usual, although no new job comes yet.
+
+The pointer on it shows the same in words. Its menu shows what is used of this computer, the jobs here, and why it takes no
+new one. In it are also:
+
+- **Pause New Jobs**, for 1 hour, for 8 hours or until you resume. Jobs that run here go on. **Resume New Jobs** ends such a
+  pause; one that was made on the controller ends there, with `dmc resume <machine>`.
+- **Connection…** opens a page in your browser that checks the way to a controller, and connects this computer with an invite
+  code of `dmc agent add`. Before the first time the line is **Connect to a Controller…**.
+- **Quit**, on Windows. It ends the agent too: this computer is then not measured and takes no new job. When a job is here, it
+  first says what becomes of it, and asks. The agent and its icon come back when you sign in again, unless **Start at Sign-In**
+  is off.
+- **Hide This Icon**, on Linux, in the place of Quit. Only the icon goes. The agent is a service of its own and goes on. The icon
+  comes back at the next sign-in, unless **Show This Icon at Sign-In** is off.
+
+`dmc-agent tray` brings it back at once. On Linux type `~/.local/bin/dmc-agent tray`: it shows the icon for as long as that
+command runs. On Windows it starts the agent with its icon, and turns Start at Sign-In on again:
+
+```
+& "$env:LOCALAPPDATA\dmc-agent\dmc-agent.exe" tray
+```
+
+On Linux the desktop has to show icons of the kind StatusNotifierItem. KDE Plasma does; GNOME needs an extension for it, such as
+AppIndicator. Where nothing shows them, `dmc-agent tray` says so after a minute and ends, and the agent works all the same:
+`dmc-agent status` says what the icon would.
 
 ### Faster ways for the data of a job
 
@@ -547,6 +593,10 @@ version 0.1.0, which reports every 5 seconds: update the agents soon after the c
 
 What runs directly on Windows, or in WSL without Docker, is not measured job by job: it holds what it asked for until its
 command ends. A job of `dmc run --there` on Windows itself is measured, one in WSL without Docker is not.
+
+Only containers, and a command of `dmc run --there` on Linux, are held to what the job names with `--cpus` and `--mem`. Any
+other command is only counted, on Linux and in WSL as on Windows: nothing stops it when it takes more, and other jobs then
+have less than they were promised.
 
 ## What it is not
 

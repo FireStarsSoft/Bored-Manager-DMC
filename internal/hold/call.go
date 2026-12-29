@@ -15,6 +15,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // Asked is what [Start] needs to have a command done on another computer.
@@ -239,7 +241,7 @@ func (c *Call) why(l *line, err error) error {
 	l.close()
 	switch {
 	case l.mute:
-		err = fmt.Errorf("nothing came for %v", l.silence.Round(time.Second))
+		err = fmt.Errorf("nothing came for %s", view.Lasts(l.silence.Round(time.Second)))
 	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, io.ErrClosedPipe):
 		err = errors.New("the connection was cut")
 	}

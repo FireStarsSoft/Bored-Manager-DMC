@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/pin"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
@@ -77,7 +78,7 @@ func (d *Door) await(c *call, machine string) arrival {
 	defer time.AfterFunc(d.o.Limits.Pair, func() {
 		d.mu.Lock()
 		defer d.mu.Unlock()
-		c.settle(arrival{why: fmt.Sprintf("%s was called, and has not come within %s", machine, d.o.Limits.Pair), lacks: LacksAgent})
+		c.settle(arrival{why: fmt.Sprintf("%s was called, and has not come within %s", machine, view.Lasts(d.o.Limits.Pair)), lacks: LacksAgent})
 	}).Stop()
 	return <-c.came
 }

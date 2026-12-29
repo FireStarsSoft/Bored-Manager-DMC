@@ -314,7 +314,7 @@ func TestWords(t *testing.T) {
 			"one that says nothing":             {report(speaks(func(c net.Conn) { io.Copy(io.Discard, c) })), AtDoor, "takes connections, and then says nothing"},
 			"a door that closes without a word": {report(silent(func(c *tls.Conn) { c.NetConn().Close() })), AtAnswer, "the door has closed the connection without a word. When that happens again: the door does not know"},
 			"the same, for a code":              {check(silent(func(c *tls.Conn) { c.NetConn().Close() })), AtAnswer, "without a word. When that happens again: this code is not valid any more"},
-			"a door that does not answer":       {report(silent(func(c *tls.Conn) { io.Copy(io.Discard, c) })), AtAnswer, "did not answer in 10s"},
+			"a door that does not answer":       {report(silent(func(c *tls.Conn) { io.Copy(io.Discard, c) })), AtAnswer, "did not answer in 10 s"},
 			"a door that says something else":   {report(silent(func(c *tls.Conn) { io.WriteString(c, "hello\n") })), AtAnswer, "the answer of the door cannot be read"},
 			"a door that says more than fits":   {report(silent(func(c *tls.Conn) { io.WriteString(c, strings.Repeat("x", mostLine+1)) })), AtAnswer, "the answer of the door cannot be read"},
 			"a door with another number of its words": {report(speaks(func(c net.Conn) {
@@ -499,7 +499,7 @@ func TestTheDoorGoesSilent(t *testing.T) {
 			t.Errorf("it gives up before 90 s: %s", n.all())
 		}
 		time.Sleep(34 * time.Second) // the last ping came a second before the silence
-		if p.count() != 2 || !d.stands() || !strings.Contains(n.all(), "nothing has come from it for 1m30s") {
+		if p.count() != 2 || !d.stands() || !strings.Contains(n.all(), "nothing has come from it for 90 s") {
 			t.Errorf("after 93 s: %d connections, %v, %s", p.count(), d.stands(), n.all())
 		}
 		stop()

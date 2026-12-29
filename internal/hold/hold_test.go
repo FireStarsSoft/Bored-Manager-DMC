@@ -84,7 +84,7 @@ func TestHoldCut(t *testing.T) {
 	if p.count() < 4 {
 		t.Errorf("only %d connections: the test has not cut enough", p.count())
 	}
-	if !strings.Contains(c.notes.String(), "the line is down") || !strings.Contains(c.notes.String(), "nothing came for 3s") || !strings.Contains(c.notes.String(), "the line is up again") {
+	if !strings.Contains(c.notes.String(), "the line is down") || !strings.Contains(c.notes.String(), "nothing came for 3 s") || !strings.Contains(c.notes.String(), "the line is up again") {
 		t.Error("the person who waits was told: ", c.notes.String())
 	}
 }

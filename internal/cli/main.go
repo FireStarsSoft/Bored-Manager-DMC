@@ -129,7 +129,11 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			fmt.Fprint(stdout, "Usage: dmc version\n\nPrint the version of this program and the number of the language that it speaks.\n")
 			return codeOK
 		}
-		args = []string{args[1], "--help"} // dmc help run
+		if args[1] == "agent" && len(args) > 2 {
+			args = []string{"agent", args[2], "--help"} // dmc help agent update
+		} else {
+			args = []string{args[1], "--help"} // dmc help run
+		}
 	case gauge:
 		return near(s)
 	case "version", "-version", "--version":

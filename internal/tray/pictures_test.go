@@ -14,7 +14,7 @@ import (
 	"testing"
 )
 
-// The shapes of the drawing, on a field of 16 by 16. A shape tells whether a point is in it.
+// The shapes of the drawing. A shape tells whether a point is in it.
 type shape func(x, y float64) bool
 
 func rect(x, y, w, h, r float64) shape {
@@ -48,13 +48,38 @@ func any1(list ...shape) shape {
 	}
 }
 
-// bow is the arc of the controller: two straight ends and a half ring.
-func bow(x, y float64) bool {
-	if x < 8 {
-		return x >= 6 && (y >= 2 && y < 5 || y >= 11 && y < 14)
+// form has the measures of the drawing on a field of so many pixels. All are whole, so that no straight edge lies inside a pixel.
+type form struct {
+	field float64
+	edge  float64 // from the edge of the field to the D
+	bar   float64 // how thick the bow is; the blocks above and below have this side too
+	gap   float64 // between the blocks, and from them to the bow
+	// The two bars of Paused in the lower right quarter: how far they are from its sides and from its top, and how wide.
+	side, top, wide float64
+}
+
+// formOf is the one for a picture of this size. 20 and 24 have their own: 16, made larger, would end between two pixels there.
+func formOf(size int) form {
+	switch size {
+	case 20:
+		return form{field: 20, edge: 3, bar: 4, gap: 1, side: 2, top: 2, wide: 2}
+	case 24:
+		return form{field: 24, edge: 3, bar: 4, gap: 2, side: 2, top: 3, wide: 3}
 	}
-	d := math.Hypot(x-8, y-8)
-	return d >= 3 && d <= 6
+	return form{field: 16, edge: 2, bar: 3, gap: 1, side: 1, top: 2, wide: 2}
+}
+
+// inner is where the bow and the middle block begin.
+func (f form) inner() float64 { return f.edge + f.bar + f.gap }
+
+// bow is the arc of the controller: two straight ends and a half ring.
+func (f form) bow(x, y float64) bool {
+	c := f.field / 2
+	d := math.Abs(y - c)
+	if x >= c {
+		d = math.Hypot(x-c, y-c)
+	}
+	return x >= f.inner() && d >= c-f.edge-f.bar && d <= c-f.edge
 }
 
 type layer struct {
@@ -62,24 +87,29 @@ type layer struct {
 	fill uint32
 }
 
-func layers(name string) (list []layer) {
+func layers(name string, f form) (list []layer) {
 	const blue, mint, grey, amber, red, ink, white = 0x1E6DB3, 0x6BE0BD, 0x6B7883, 0xF5B25E, 0xD93D42, 0x15212B, 0xFFFFFF
 	ground := uint32(blue)
 	if name == Lost {
 		ground = grey
 	}
-	list = []layer{{rect(0, 0, 16, 16, 3.5), ground}, {any1(rect(2, 2, 3, 3, 0), rect(2, 11, 3, 3, 0), bow), white}}
+	c, one, in := f.field/2, f.field/16, f.inner() // one: what is round or at an angle only gets larger
+	middle := 2 * (c - in)
+	list = []layer{{rect(0, 0, f.field, f.field, 3.5*one), ground},
+		{any1(rect(f.edge, f.edge, f.bar, f.bar, 0), rect(f.edge, f.field-f.edge-f.bar, f.bar, f.bar, 0), f.bow), white}}
 	switch name {
 	case Busy:
-		list = append(list, layer{rect(6, 6, 4, 4, .8), mint})
+		list = append(list, layer{rect(in, in, middle, middle, .8*one), mint})
 	case Idle, Paused:
-		list = append(list, layer{rect(2, 6, 3, 4, .6), white})
+		list = append(list, layer{rect(f.edge, in, f.bar, middle, .6*one), white})
 	}
 	switch name {
 	case Paused:
-		list = append(list, layer{rect(8, 8, 8, 8, 2), amber}, layer{any1(rect(9, 10, 2, 4, 0), rect(13, 10, 2, 4, 0)), ink})
+		bar := func(x float64) shape { return rect(x, c+f.top, f.wide, c-2*f.top, 0) }
+		list = append(list, layer{rect(c, c, c, c, 2*one), amber}, layer{any1(bar(c+f.side), bar(f.field-f.side-f.wide)), ink})
 	case Lost:
-		list = append(list, layer{rect(8, 8, 8, 8, 2), red}, layer{any1(stroke(10, 10, 14, 14, 1.5), stroke(14, 10, 10, 14, 1.5)), white})
+		from, to := c+2*one, f.field-2*one
+		list = append(list, layer{rect(c, c, c, c, 2*one), red}, layer{any1(stroke(from, from, to, to, 1.5*one), stroke(to, from, from, to, 1.5*one)), white})
 	}
 	return list
 }
@@ -87,15 +117,16 @@ func layers(name string) (list []layer) {
 // drawn is a picture as a browser would draw it: each shape covers a part of a pixel, and lies over what is below it.
 func drawn(name string, size int) *image.NRGBA {
 	const fine = 16
+	f := formOf(size)
 	m := image.NewNRGBA(image.Rect(0, 0, size, size))
 	for py := range size {
 		for px := range size {
 			var r, g, b, a float64 // with the alpha in them
-			for _, l := range layers(name) {
+			for _, l := range layers(name, f) {
 				in := 0
 				for i := range fine * fine {
 					x, y := float64(px)+(float64(i%fine)+.5)/fine, float64(py)+(float64(i/fine)+.5)/fine
-					if l.in(x*16/float64(size), y*16/float64(size)) {
+					if l.in(x*f.field/float64(size), y*f.field/float64(size)) {
 						in++
 					}
 				}
@@ -174,6 +205,45 @@ func TestPictures(t *testing.T) {
 	for wanted, want := range map[int]int{0: 16, 16: 16, 17: 20, 20: 20, 24: 24, 28: 32, 32: 32, 48: 32} {
 		if _, size := picture(Idle, wanted); size != want {
 			t.Errorf("for %d pixels: one of %d, want %d", wanted, size, want)
+		}
+	}
+}
+
+// A straight edge between two pixels leaves none partly covered. Where it does not, pixels of one mixed colour lie side by side along it.
+func TestSharp(t *testing.T) {
+	for _, name := range states {
+		pure := map[color.NRGBA]bool{{}: true}
+		for _, l := range layers(name, formOf(16)) {
+			pure[color.NRGBA{byte(l.fill >> 16), byte(l.fill >> 8), byte(l.fill), 0xff}] = true
+		}
+		for _, size := range sizes {
+			b, _ := picture(name, size)
+			m, err := png.Decode(bytes.NewReader(b))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, along := range []string{"row", "column"} {
+				at := func(line, i int) color.NRGBA {
+					if along == "column" {
+						line, i = i, line
+					}
+					return color.NRGBAModel.Convert(m.At(i, line)).(color.NRGBA)
+				}
+				for line := range size {
+					for from := 0; from < size; {
+						to := from + 1
+						for to < size && at(line, to) == at(line, from) {
+							to++
+						}
+						// The bow and the cross are alike on both sides of their middle, and have two such pixels there.
+						middle := to-from == 2 && (from+1 == size/2 || from+1 == size*3/4)
+						if to-from > 1 && !middle && !pure[at(line, from)] {
+							t.Errorf("%s in %d pixels: %s %d is partly covered from %d to %d", name, size, along, line, from, to-1)
+						}
+						from = to
+					}
+				}
+			}
 		}
 	}
 }

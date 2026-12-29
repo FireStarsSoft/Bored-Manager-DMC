@@ -19,6 +19,7 @@ import (
 
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/link"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/pin"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
@@ -170,7 +171,7 @@ func (d *Door) listen(ctx context.Context) net.Listener {
 		}
 		if err.Error() != said {
 			said = err.Error()
-			d.o.Log(fmt.Sprintf("cannot listen, and tries again every %s: %s", d.o.Limits.Again, said))
+			d.o.Log(fmt.Sprintf("cannot listen, and tries again every %s: %s", view.Lasts(d.o.Limits.Again), said))
 		}
 		select {
 		case <-time.After(d.o.Limits.Again):

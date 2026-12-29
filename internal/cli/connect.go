@@ -16,6 +16,7 @@ import (
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/door"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/link"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
@@ -132,7 +133,7 @@ func answerOf(ctx context.Context, conn link.Half, r *bufio.Reader) ([]byte, err
 	line, err := r.ReadBytes('\n')
 	switch {
 	case !keep():
-		err = fmt.Errorf("the door has not answered in %s", passWithin())
+		err = fmt.Errorf("the door has not answered in %s", view.Lasts(passWithin()))
 	case err != nil:
 		err = fmt.Errorf("the door has ended the connection before it has answered: %w", err)
 	default:
@@ -168,7 +169,7 @@ func heard(ctx context.Context, conn link.Half) (r *bufio.Reader, a door.Answer,
 	case errors.Is(err, errNotOwner):
 		return nil, a, err
 	case late.Load():
-		return nil, a, &failure{codeAway, fmt.Errorf("the door has not answered in %s. When ssh comes to the controller with a key for CI or for an agent, it never does: this needs your own key", doorWithin)}
+		return nil, a, &failure{codeAway, fmt.Errorf("the door has not answered in %s. When ssh comes to the controller with a key for CI or for an agent, it never does: this needs your own key", view.Lasts(doorWithin))}
 	case errors.As(ended, &left):
 		code := codeAway
 		if n := left.ExitCode(); n == 127 || n == 255 { // of ssh: no dmc over there, or no way to it

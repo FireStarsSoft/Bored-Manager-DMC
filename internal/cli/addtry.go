@@ -87,7 +87,7 @@ func startThere(ctx context.Context, dial link.Dialer, m *view.Machine, project 
 	<-said // two do not write at once
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return "", fmt.Errorf("the test command has not ended within %v", startWithin)
+		return "", fmt.Errorf("the test command has not ended within %s", view.Lasts(startWithin))
 	case ctx.Err() != nil:
 		return "", ctx.Err()
 	case e.What == hold.Ended && e.Unable == 0 && e.Exit == 0:
@@ -207,7 +207,7 @@ const (
 const silentWithin = 40 * time.Second
 
 // errSlow is the end of a sign-in that has taken all its time. Nobody knows then whether it would have worked.
-var errSlow = fmt.Errorf("has not ended within %v", silentWithin)
+var errSlow = fmt.Errorf("has not ended within %s", view.Lasts(silentWithin))
 
 // signInSilently says nothing of what fails there after the sign-in: that is not its question.
 func signInSilently(ctx context.Context, alias string) error {

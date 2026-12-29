@@ -756,8 +756,11 @@ func TestThePageAsDrawn(t *testing.T) {
 	good := []host.Step{{Name: "Address", State: "ok", Text: "192.0.2.10"}, {Name: "Port", State: "ok", Text: "7443 answers in 2 ms"}, {Name: "Identity", State: "ok", Text: "the controller of this code, door 0.3.0"},
 		{Name: "Controller", State: "ok", Text: "runs"}, {Name: "Invite code", State: "ok", Text: "for win-2, 11 min left; checking does not use it up"}, {Name: "This computer", State: "ok", Text: "16 threads, 64 GiB of RAM, 96 GiB of disk free on C:"},
 		{Name: "Jobs", State: "none", Text: "none, only measured"}}
-	closed := []host.Step{good[0], {Name: "Port", State: "fail", Text: "7443 gave no answer in 5 s"}, {Name: "Identity", State: "none", Text: "not checked"}, {Name: "Controller", State: "none", Text: "not checked"},
-		{Name: "Invite code", State: "none", Text: "not checked"}, {Name: "This computer", State: "ok", Text: "16 threads, 64 GiB of RAM, 208 GiB of disk free on D:"}, {Name: "Jobs", State: "ok", Text: "SSH server answers on 127.0.0.1:7422"}}
+	over, stop := context.WithCancel(t.Context())
+	stop() // so nothing goes out, and the steps are those of a port where nobody answers
+	closed, _ := host.Port(over, "192.0.2.10:7443")
+	closed = append(closed, []host.Step{{Name: "Identity", State: "none", Text: "not checked"}, {Name: "Controller", State: "none", Text: "not checked"},
+		{Name: "Invite code", State: "none", Text: "not checked"}, {Name: "This computer", State: "ok", Text: "16 threads, 64 GiB of RAM, 208 GiB of disk free on D:"}, {Name: "Jobs", State: "ok", Text: "SSH server answers on 127.0.0.1:7422"}}...)
 	got := map[string]string{
 		"paste the code": strings.Replace(seen(blank(Now{}, "x", time.Minute)), "<name>", "win-2", 1),
 		"check, then connect": said(written(Answer{Steps: good, Machine: "win-2", Notes: []Note{

@@ -217,8 +217,11 @@ var units = []struct {
 }{{"g", 1 << 30}, {"m", 1 << 20}, {"k", 1 << 10}}
 
 func note(w io.Writer, text string) {
-	for line := range strings.Lines(strings.TrimSpace(text)) {
-		fmt.Fprintln(w, "dmc: "+view.Clean(strings.TrimRight(line, "\r\n"), longest))
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	for line := range strings.Lines(strings.Trim(text, "\r\n")) { // the spaces at the beginning of a line are meant
+		fmt.Fprintln(w, "dmc: "+view.Clean(strings.TrimRight(line, " \t\r\n"), longest))
 	}
 }
 

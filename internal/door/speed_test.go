@@ -171,7 +171,7 @@ func TestWhyTheSpeedIsNotMeasured(t *testing.T) {
 		stand := d.lives()
 		waits := d.ask(speedOf("win-2"))
 		time.Sleep(10 * time.Second)
-		if a := d.last(waits, false); a.OK || !strings.Contains(a.Why, "has not come within 10s") || a.Lacks != LacksAgent {
+		if a := d.last(waits, false); a.OK || !strings.Contains(a.Why, "has not come within 10 s") || a.Lacks != LacksAgent {
 			t.Errorf("it does not come: %+v", a)
 		}
 		for n, c := range []struct{ says, why, lacks string }{

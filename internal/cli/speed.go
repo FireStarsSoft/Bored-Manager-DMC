@@ -399,7 +399,7 @@ func measured(conn link.Half, r *bufio.Reader) (*speed.Result, error) {
 	conn.Close()
 	switch {
 	case !intime:
-		err = fmt.Errorf("the door has not said within %s what it has measured", speedWithin)
+		err = fmt.Errorf("the door has not said within %s what it has measured", view.Lasts(speedWithin))
 	case err != nil:
 		err = fmt.Errorf("the connection was cut before the speed was measured: %w", err)
 	case !a.OK:

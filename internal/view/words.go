@@ -43,6 +43,17 @@ func Ago(d time.Duration) string {
 	}
 }
 
+// Lasts writes how long something was waited for, without rounding: 5 s, 90 s, 3 min.
+func Lasts(d time.Duration) string {
+	switch {
+	case d >= time.Hour && d%time.Hour == 0:
+		return fmt.Sprintf("%d h", d/time.Hour)
+	case d >= time.Minute && d%time.Minute == 0:
+		return fmt.Sprintf("%d min", d/time.Minute)
+	}
+	return fmt.Sprintf("%g s", d.Seconds())
+}
+
 // Threads writes thousandths of a thread as threads, always with one digit after the point: 7.5, 8.0.
 func Threads(milli int64) string { return tenths(milli, 1000) }
 

@@ -66,6 +66,7 @@ func (c *terminal) meanwhile(t *testing.T, question string, do func()) {
 
 func TestTheFirstTimeAndAgain(t *testing.T) {
 	each(t, func(t *testing.T, w way, g *github, c *computer) {
+		want := map[string]int{unix.name: 2, powershell.name: 1}[w.name] // with the other name, which TestTheOtherName looks at
 		g.release(t, "0.3.0")
 		out, code := c.run(t, w.line(g, ""))
 		see(t, out, "Installed: ", "(dmc 0.3.0).", "is not in your PATH, so type ")
@@ -73,7 +74,7 @@ func TestTheFirstTimeAndAgain(t *testing.T) {
 			t.Errorf("exit code %d", code)
 		}
 		c.has(t, "dmc", "0.3.0")
-		if n := len(c.files(t)); n != 1 {
+		if n := len(c.files(t)); n != want {
 			t.Errorf("%d files, not only the program: %v", n, slices.Collect(maps.Keys(c.files(t))))
 		}
 		if got := g.loaded(); len(got) != 2 || got[0] != "SHA256SUMS" || !slices.Contains(assets, got[1]) {
@@ -106,10 +107,55 @@ func TestTheFirstTimeAndAgain(t *testing.T) {
 		if code != 1 {
 			t.Errorf("exit code %d", code)
 		}
-		if n := len(c.files(t)); n != 1 {
+		if n := len(c.files(t)); n != want {
 			t.Errorf("%d files, not only the program: %v", n, slices.Collect(maps.Keys(c.files(t))))
 		}
 	})
+}
+
+// The name that opens the screen is a link beside dmc. What somebody else has put there stays.
+func TestTheOtherName(t *testing.T) {
+	g := newGithub(t)
+	c := newComputer(t, unix, g)
+	const name = ".local/bin/devmachinescontroller"
+	path := filepath.Join(c.home, filepath.FromSlash(name))
+	try := func(want string, parts ...string) {
+		t.Helper()
+		out, code := c.run(t, unix.line(g, ""))
+		see(t, out, parts...)
+		if len(parts) == 0 && strings.Contains(out, "devmachinescontroller") {
+			t.Errorf("it speaks of the other name: %s", out)
+		}
+		if got := c.files(t)[name]; code != 0 || got != want {
+			t.Errorf("exit code %d, and there is %q, not %q", code, got, want)
+		}
+	}
+	const ours, new, left = "a link to dmc", "The name devmachinescontroller opens the screen of dmc.", "devmachinescontroller is not from here, so it stays as it is. The screen opens with "
+	g.release(t, "0.3.0")
+	try(ours, "Installed: ", new)
+	try(ours)
+	g.release(t, "0.4.0")
+	try(ours, "Updated: ")
+	os.Remove(path)
+	try(ours, "is up to date", new) // it came with a version that had no such name
+	os.Remove(path)
+	c.shell(t, `ln -s "$HOME/.local/bin/dmc" "$1"`, path) // by hand
+	try("a link to " + c.shell(t, `readlink "$1"`, path))
+
+	os.Remove(path)
+	c.shell(t, `ln -s other "$1"`, path) // it leads to nothing
+	try("a link to other", "is up to date", left)
+	os.Remove(path)
+	if err := os.WriteFile(path, []byte("of anna"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	g.release(t, "0.5.0")
+	try("of anna", "Updated: ", left)
+	c.has(t, "dmc", "0.5.0")
+
+	os.Remove(path)
+	c.tool(t, "ln", "exit 1")
+	try("", "is up to date", "devmachinescontroller cannot be made. The screen opens with ")
 }
 
 // Whatever does not come as it should: the old program stays, nothing else is left, and each trouble has its own sentence.
@@ -468,7 +514,7 @@ func TestTheFileOfZsh(t *testing.T) {
 		s.wait()
 		var changed []string
 		for name := range c.files(t) {
-			if name != ".local/bin/dmc" {
+			if name != ".local/bin/dmc" && name != ".local/bin/devmachinescontroller" {
 				changed = append(changed, name)
 			}
 		}

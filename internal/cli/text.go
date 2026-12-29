@@ -230,6 +230,8 @@ func use(r view.Runner) string {
 		return "not known"
 	case r.Use.OK:
 		return "yes"
+	case r.Use.How != "":
+		return "yes, with " + r.Use.How
 	}
 	return "no: " + r.Use.Why
 }

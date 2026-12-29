@@ -21,6 +21,7 @@ import (
 
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/link"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/pin"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
@@ -137,7 +138,7 @@ func (w Way) atPort(ctx context.Context, err error) error {
 	case errors.As(err, &name):
 		text = fmt.Sprintf("the name in %s cannot be looked up: %s", w.Address, name.Err)
 	case late(ctx, err):
-		text = fmt.Sprintf("%s gave no answer in %s", w.Address, w.Times.Dial)
+		text = fmt.Sprintf("%s gave no answer in %s", w.Address, view.Lasts(w.Times.Dial))
 	}
 	return &Trouble{AtPort, text, err}
 }
@@ -171,7 +172,7 @@ func (w Way) atAnswer(ctx context.Context, a wire.DoorAsk, err error) error {
 		text = unknown
 		err = fmt.Errorf("%w: %w", ErrRefused, err)
 	case late(ctx, err):
-		text = fmt.Sprintf("the door at %s did not answer in %s", w.Address, w.Times.Dial)
+		text = fmt.Sprintf("the door at %s did not answer in %s", w.Address, view.Lasts(w.Times.Dial))
 	case cut(err):
 		text = "the door has closed the connection without a word. When that happens again: " + unknown
 	}

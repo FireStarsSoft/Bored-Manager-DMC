@@ -284,17 +284,20 @@ func TestUseOfRunners(t *testing.T) {
 		}
 		var out []string
 		for _, r := range a.Runners {
-			if r.Use.OK {
+			switch u := r.Use; {
+			case u.OK && u.How == "":
 				out = append(out, "yes")
-			} else {
-				out = append(out, r.Use.Why)
+			case !u.OK && u.How != "" && u.Why == project+" asks for it with "+u.How: // Why is for a dmc that does not know How
+				out = append(out, "with "+u.How)
+			default:
+				out = append(out, u.Why)
 			}
 		}
 		return strings.Join(out, ", ")
 	}
-	equal(t, "shop on win-1", use("shop", "win-1"), "shop asks for it with --runner win-1, yes, yes, shop asks for it with --need lab")
-	equal(t, "chat in wsl", use("chat", "win-1/wsl"), "chat asks for it with --runner win-1, yes, yes, chat is not approved for it") // its time is over
-	equal(t, "demo elsewhere", use("demo", "linux-1"), "it cannot be reached from linux-1, it cannot be reached from linux-1, yes, demo asks for it with --need lab")
+	equal(t, "shop on win-1", use("shop", "win-1"), "with --runner win-1, yes, yes, with --need lab")
+	equal(t, "chat in wsl", use("chat", "win-1/wsl"), "with --runner win-1, yes, yes, chat is not approved for it") // its time is over
+	equal(t, "demo elsewhere", use("demo", "linux-1"), "it cannot be reached from linux-1, it cannot be reached from linux-1, yes, with --need lab")
 	equal(t, "maps", use("maps", ""), "it cannot be reached from there, it cannot be reached from there, yes, maps is not approved for it")
 
 	a := d.build(past{}, wire.Read{What: "machines"})

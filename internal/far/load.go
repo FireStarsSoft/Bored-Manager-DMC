@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
@@ -92,11 +93,11 @@ func (w Way) load(ctx context.Context, system string, o wire.Offer, to io.Writer
 func loading(ctx context.Context, err error) error {
 	switch {
 	case errors.Is(context.Cause(ctx), context.DeadlineExceeded):
-		return fmt.Errorf("the file from the door was not here after %s", loadMost)
+		return fmt.Errorf("the file from the door was not here after %s", view.Lasts(loadMost))
 	case ctx.Err() != nil:
 		return ctx.Err()
 	case late(ctx, err):
-		return fmt.Errorf("nothing has come from the door for %s", loadStill)
+		return fmt.Errorf("nothing has come from the door for %s", view.Lasts(loadStill))
 	}
 	return fmt.Errorf("the file from the door cannot be loaded: %w", bare(err))
 }

@@ -112,6 +112,9 @@ func printTests(w io.Writer, list []*trial, full, raw bool, width int) error {
 				more = sentences(more, s.More)
 			}
 		}
+		if t.speed != "" { // the table has no step controller
+			more = sentences(more, "Line to the controller: "+t.speed)
+		}
 		if short != what {
 			if t.Result == testOK {
 				short = "all its steps"

@@ -19,6 +19,7 @@ import (
 
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/host"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/link"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
 // hands are what dmc agent update does on another computer. Tests put others in their place.
@@ -118,7 +119,7 @@ func goThere(ctx context.Context, within time.Duration, name string, args []stri
 	e := &unwell{-1, reason(withoutEcho(errs.String())), err}
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		e.said = fmt.Sprintf("it has not ended within %v", within)
+		e.said = fmt.Sprintf("it has not ended within %s", view.Lasts(within))
 	case ctx.Err() == nil && cmd.ProcessState != nil:
 		e.code = cmd.ProcessState.ExitCode()
 		if strings.Contains(errs.String(), otherKey) {

@@ -183,7 +183,7 @@ func TestConnectPassWithADoorThatDoesNotAnswer(t *testing.T) {
 		within time.Duration
 		hangs  bool
 	}{
-		"has not answered in 200ms": {300 * time.Millisecond, true},
+		"has not answered in 0.2 s": {300 * time.Millisecond, true},
 		"before it has answered":    {time.Minute, false},
 	} {
 		doorWithin = c.within

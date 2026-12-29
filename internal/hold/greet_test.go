@@ -61,7 +61,7 @@ func TestGreeted(t *testing.T) {
 
 		began := time.Now()
 		conn, closed = greets(t, "drip", false)
-		if _, err := Greeted(t.Context(), conn, 20*time.Second); err == nil || !strings.Contains(err.Error(), "nothing has answered in 20s") || time.Since(began) != 20*time.Second || !closed() {
+		if _, err := Greeted(t.Context(), conn, 20*time.Second); err == nil || !strings.Contains(err.Error(), "nothing has answered in 20 s") || time.Since(began) != 20*time.Second || !closed() {
 			t.Errorf("one that hangs: %v after %s, closed: %v", err, time.Since(began), closed())
 		}
 		conn, closed = greets(t, "", true)
