@@ -24,7 +24,7 @@ import (
 
 // Options are what the door works with.
 type Options struct {
-	Folder  string       // has the key of the door and the keys of the machines; made when it is not there
+	Folder  string       // has the key of the door and the keys of the machines, and in AgentsFolder the two files of dmc-agent; made when it is not there
 	Socket  string       // where the controller listens
 	Owner   net.Listener // where the owner comes in, see SocketName. It is open before New, which keeps out a second door with this socket; one with another may use the same folder. Serve closes it
 	Address string       // where agents find the door, as a join code says it
@@ -54,6 +54,9 @@ type Limits struct {
 	AllCarries int           // likewise, to all of them
 	Rest       time.Duration // after a measurement of the speed, until the next one of any machine
 
+	Files int           // downloads of dmc-agent at a time
+	File  time.Duration // that one may take
+
 	Again time.Duration // between two tries to listen
 	Log   time.Duration // at most one line about connections in this time
 }
@@ -66,6 +69,7 @@ func DefaultLimits() Limits {
 		Stuck: 20 * time.Second,
 		Code:  15 * time.Minute, Ping: 30 * time.Second, Silent: 90 * time.Second,
 		Pair: 10 * time.Second, Carries: 8, AllCarries: 32, Rest: time.Minute,
+		Files: 4, File: 5 * time.Minute,
 		Again: 5 * time.Second, Log: time.Minute,
 	}
 }
@@ -86,6 +90,7 @@ type Door struct {
 	waiting  []*guest // have not signed in; the oldest first
 	machines map[string]*traffic
 	code     *code // or nil
+	files    int   // downloads that go on
 	seen     tally
 	measures string    // the machine whose speed is measured now, or empty
 	measured time.Time // when the last measurement has ended

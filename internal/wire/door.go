@@ -42,6 +42,7 @@ type DoorAnswer struct {
 	OK      bool   `json:"ok"`
 	Machine string `json:"machine,omitempty"` // as the controller calls the one of this key
 	Why     string `json:"why,omitempty"`
+	Used    string `json:"used,omitempty"` // check: the machine for which the code was used
 }
 
 // DoorCheck is the answer to check when the code is good.

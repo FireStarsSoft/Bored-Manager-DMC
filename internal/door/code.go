@@ -28,7 +28,8 @@ func (d *Door) invites() bool {
 }
 
 // opens returns the code that this secret belongs to, or says why it does nothing for this key. What is wrong with a secret is not said: a
-// stranger could learn from it which codes there have been. Only who has the secret of one that was used hears of it. The caller has mu.
+// stranger could learn from it which codes there have been. Only who has the secret of one that was used hears of it, and gets that code
+// too. The caller has mu.
 func (d *Door) opens(secret string, who pin.Fingerprint) (c code, why string) {
 	s, err := pin.ParseSecret(secret)
 	if err != nil {
@@ -41,7 +42,7 @@ func (d *Door) opens(secret string, who pin.Fingerprint) (c code, why string) {
 		return code{}, "this code is not valid. It was used, or its time is over, or there is a newer one. Ask the owner of the controller for a new code"
 	}
 	if c.used {
-		return code{}, "this code was used. If that was not you, somebody else has joined in your place: ask the owner of the controller to remove the machine, and for a new code"
+		return c, "this code was used. If that was not you, somebody else has joined in your place: ask the owner of the controller to remove the machine, and for a new code"
 	}
 	if m := d.pins.machine(who); m != "" && m != c.machine {
 		return code{}, fmt.Sprintf("this computer has the key of %s, and the code is for %s. Remove %s first; or, when the disk was copied from there, remove the key file on this computer", m, c.machine, m)
@@ -56,7 +57,8 @@ func (d *Door) check(ctx context.Context, g *guest, t *tls.Conn, who pin.Fingerp
 	c, why := d.opens(ask.Secret, who)
 	d.mu.Unlock()
 	if why != "" {
-		return g.refuse(t, why)
+		g.finish(t, wire.DoorAnswer{Why: why, Used: c.machine})
+		return refused
 	}
 	soon, stop := context.WithTimeout(ctx, d.o.Limits.Handshake)
 	defer stop()

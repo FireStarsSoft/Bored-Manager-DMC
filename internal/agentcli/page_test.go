@@ -97,7 +97,7 @@ func TestWhatThePageKnows(t *testing.T) {
 	if n := c.now(); n.Machine != "win-2" || n.Address != code.Address {
 		t.Errorf("%+v", n)
 	}
-	if a := c.check(context.Background(), code); a.Machine != "" || a.Error != "This computer has joined with this code already, as win-2. See "+c.typed(c.home)+" status." || !strings.Contains(a.Error, c.Self[0]) {
+	if a := c.check(context.Background(), code); a.Machine != "" || a.Error != "This computer has joined with this code already, as win-2. See "+c.typed()+" status." || !strings.Contains(a.Error, c.Self[0]) {
 		t.Errorf("the same code again: %+v", a)
 	}
 }
@@ -205,7 +205,7 @@ func TestAnotherNameThanAtTheCheck(t *testing.T) {
 func TestAConnectWithoutAnEnd(t *testing.T) {
 	c, code, came := with(t, "win-2")
 	a := c.connect(context.Background(), code, "win-2", func() bool { return true })
-	if want := "This takes longer than it should. The command goes on: see " + c.typed(c.home) + " status"; a.Error != want || a.Done != "" || !strings.Contains(want, c.Self[0]) {
+	if want := "This takes longer than it should. The command goes on: see " + c.typed() + " status"; a.Error != want || a.Done != "" || !strings.Contains(want, c.Self[0]) {
 		t.Errorf("%+v\nwant %s", a, want)
 	}
 	if got, want := came(), "connect --page\n"+code.Code()+"\ny\n"; got != want {

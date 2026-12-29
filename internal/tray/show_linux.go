@@ -148,5 +148,3 @@ func realHands(o Options) hands {
 
 // apart gives a command a session of its own: it goes on when the one of the icon ends.
 func apart(c *exec.Cmd) { c.SysProcAttr = &syscall.SysProcAttr{Setsid: true} }
-
-func shown(string) string { return "dmc-agent" }

@@ -514,8 +514,8 @@ func (c *driveCommand) mayRemove(outs []usedDrive) int {
 	c.say("%s", text)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	fmt.Fprintf(c.out, "Take %s out of the list? A job that works there goes on, and its files stay. [y/N] ", what)
-	if answer := c.answer(ctx, bufio.NewReader(c.in)); answer != "y" && answer != "yes" {
+	question := fmt.Sprintf("Take %s out of the list? A job that works there goes on, and its files stay. [y/N] ", what)
+	if answer := c.ask(ctx, bufio.NewReader(c.in), question); answer != "y" && answer != "yes" {
 		c.say("Nothing was changed.")
 		return codeNo
 	}

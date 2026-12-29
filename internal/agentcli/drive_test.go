@@ -33,6 +33,7 @@ type computer struct {
 	talks   bool
 	typed   string
 	asked   func() // runs while the question is open; nil: nothing happens meanwhile
+	unclear bool   // what was typed before cannot be thrown away
 }
 
 // Read is what is typed at the question.
@@ -129,7 +130,8 @@ func newComputer(t *testing.T, home, program string, builtIn int, mounts ...read
 // types runs the command as one line of words that have no spaces, and gives what is on the screen.
 func (c *computer) types(line ...string) (screen string, code int) {
 	var out strings.Builder
-	d := &driveCommand{program: &program{in: c, out: &out, errs: &out}, driveSystem: c.system, files: c.files, talks: func() bool { return c.talks }}
+	p := &program{Setup: Setup{Forget: func(io.Reader) bool { return !c.unclear }}, in: c, out: &out, errs: &out}
+	d := &driveCommand{program: p, driveSystem: c.system, files: c.files, talks: func() bool { return c.talks }}
 	code = d.run(line)
 	return out.String(), code
 }
@@ -226,6 +228,17 @@ func (c *computer) away(t *testing.T, folder, job, more string) {
 	text := fmt.Sprintf(`{"hold":1,"project":"demo","job":%q,"key":"k","drive":{"name":"x","folder":%q}%s}`, job, folder, more)
 	if err := errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, "where.json"), []byte(text), 0o600)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Who typed ahead had not seen the question.
+func TestAYesThatMayBeOlderThanTheQuestionOfDrive(t *testing.T) {
+	c, a, _ := two(t)
+	c.works = map[string][]hold.Held{filepath.Join(a, conf.JobsFolder): {{Name: hold.Name{Project: "demo", Job: "j1"}, Machine: "win-2"}}}
+	before := c.list(t)
+	c.talks, c.typed, c.unclear = true, "y\n", true
+	if out, code := c.types("remove", "a"); code != codeNo || !strings.Contains(out, "nothing here counts as a yes.\nNothing was changed.\n") || c.list(t) != before {
+		t.Errorf("code %d, %s\nthe list: %s", code, out, c.list(t))
 	}
 }
 

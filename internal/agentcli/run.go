@@ -10,6 +10,7 @@ import (
 	"syscall"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/host"
+	"github.com/FireStarsSoft/DevMachinesController/internal/setup"
 )
 
 // run is dmc-agent run. On Windows it only guards the program that does the work.
@@ -51,5 +52,5 @@ func places() (files host.Files, home string, err error) {
 	if files, err = host.UserFiles(); err == nil {
 		home, err = os.UserHomeDir()
 	}
-	return files, home, err
+	return setup.Files(files, home), home, err
 }

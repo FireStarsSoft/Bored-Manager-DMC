@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -15,6 +13,7 @@ import (
 	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
 	"github.com/FireStarsSoft/DevMachinesController/internal/hold"
 	"github.com/FireStarsSoft/DevMachinesController/internal/read"
+	"github.com/FireStarsSoft/DevMachinesController/internal/setup"
 	"github.com/FireStarsSoft/DevMachinesController/internal/view"
 )
 
@@ -377,32 +376,22 @@ func (s driveSystem) mountedAt(folder string) string {
 
 // ---- commands to type ----
 
-// command writes a command of dmc-agent drive so that it can be typed here. The installer of Windows does not change PATH, so there it has
-// the whole path.
+// command writes a command of dmc-agent drive so that it can be typed here.
 func (s driveSystem) command(what string, words ...string) string {
-	line := []string{"dmc-agent"}
-	if found, err := exec.LookPath("dmc-agent"); s.program != "" && (onWindows || err != nil || !sameFile(found, s.program)) {
-		if line[0] = quoteWord(s.program); onWindows && line[0] != s.program {
-			line[0] = "& " + line[0] // without it, PowerShell takes the path for a text
-		}
-	}
-	line = append(line, "drive")
+	line := []string{setup.Typed(s.program), "drive"}
+	inner := onWindows && strings.HasPrefix(line[0], "powershell ") // it goes on to another PowerShell, which has to get the quotes too
 	if what != "" {
 		line = append(line, what)
 	}
 	for _, w := range words {
-		if w != "<name>" {
-			w = quoteWord(w)
+		if quoted := quoteWord(w); w != "<name>" && quoted != w {
+			if w = quoted; inner {
+				w = `"` + w + `"`
+			}
 		}
 		line = append(line, w)
 	}
 	return strings.Join(line, " ")
-}
-
-func sameFile(a, b string) bool {
-	i, err := os.Stat(a)
-	j, also := os.Stat(b)
-	return err == nil && also == nil && os.SameFile(i, j)
 }
 
 // plainWord finds the words that mean the same in every shell.

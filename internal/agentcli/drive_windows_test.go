@@ -65,9 +65,11 @@ func TestDrivesOnWindows(t *testing.T) {
 		`e E:\dmc-jobs; c C:\people\anna\dmc-jobs; d D:\work; x C:\mnt\d\dmc-jobs ssd; u U:\dmc-jobs`)
 }
 
-func TestCommandsForPowerShell(t *testing.T) {
+// Such a line is for cmd too, and is read by two PowerShells when it is typed in one.
+func TestCommandsForAPathWithASpace(t *testing.T) {
 	s := driveSystem{program: `C:\people\Anna O'Neil\dmc-agent.exe`}
-	if got, want := s.command("add", `D:\my work`, "E:"), `& 'C:\people\Anna O''Neil\dmc-agent.exe' drive add 'D:\my work' E:`; got != want {
+	want := `powershell -NoProfile -Command "& 'C:\people\Anna O''Neil\dmc-agent.exe'" drive add "'D:\my work'" E:`
+	if got := s.command("add", `D:\my work`, "E:"); got != want {
 		t.Errorf("%s, want %s", got, want)
 	}
 }

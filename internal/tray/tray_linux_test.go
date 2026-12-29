@@ -502,6 +502,9 @@ func TestAutostart(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(path)
+	if !Starts(path, self[0]) || Starts(path, "/opt/my") || Starts(path+"x", self[0]) {
+		t.Error("nobody can tell which program it starts")
+	}
 	if want := `Exec="/opt/my \\$5 \\"100%%\\" \\\\ dir/dmc-agent" tray` + "\n"; !strings.Contains(string(b), want) || !strings.HasPrefix(string(b), "[Desktop Entry]\nType=Application\n") {
 		t.Errorf("%s\nwant %s", b, want)
 	}

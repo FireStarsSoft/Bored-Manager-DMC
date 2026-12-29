@@ -57,6 +57,7 @@ type computer struct {
 	*desk
 	dir     string
 	program []string
+	more    []string // of its environment
 }
 
 // computer makes one whose agent is quick.
@@ -67,7 +68,7 @@ func (d *desk) computer(name string) *computer {
 
 func (d *desk) computerWith(name string, program ...string) *computer {
 	d.Helper()
-	c := &computer{d, filepath.Join(d.dir, name), program}
+	c := &computer{desk: d, dir: filepath.Join(d.dir, name), program: program}
 	for _, sub := range []string{"home", "run"} {
 		if err := os.MkdirAll(filepath.Join(c.dir, sub), 0o700); err != nil {
 			d.Fatal(err)
@@ -102,6 +103,7 @@ func (c *computer) command(ctx context.Context, args ...string) *exec.Cmd {
 	if runtime.GOOS != "windows" {
 		cmd.Env = append(cmd.Env, "HOME="+filepath.Join(c.dir, "home"), "XDG_CONFIG_HOME="+filepath.Join(c.dir, "config"), "XDG_RUNTIME_DIR="+filepath.Join(c.dir, "run"))
 	}
+	cmd.Env = append(cmd.Env, c.more...)
 	cmd.WaitDelay = 2 * time.Second
 	return cmd
 }
@@ -112,18 +114,55 @@ func (c *computer) begin(args ...string) *process {
 	return c.watch(&process{d: c.desk, ended: make(chan struct{}), cmd: c.command(context.Background(), args...)})
 }
 
-// types runs a command to its end, with this on its stdin.
+// typist is somebody who types a line as soon as a question is there. What comes before its question is no answer.
+type typist struct {
+	out   bytes.Buffer
+	in    io.WriteCloser
+	lines []string
+	seen  int
+}
+
+func (t *typist) Write(b []byte) (int, error) {
+	t.out.Write(b)
+	for {
+		_, rest, asked := strings.Cut(t.out.String()[t.seen:], "[y/N] ")
+		if !asked {
+			return len(b), nil
+		}
+		t.seen = t.out.Len() - len(rest)
+		t.next()
+	}
+}
+
+func (t *typist) next() {
+	if len(t.lines) > 0 {
+		io.WriteString(t.in, t.lines[0])
+		t.lines = t.lines[1:]
+	}
+	if len(t.lines) == 0 {
+		t.in.Close()
+	}
+}
+
+// types runs a command to its end, and types these lines: the first one of connect at once, and each other one when it is asked for.
 func (c *computer) types(stdin string, args ...string) (stdout, stderr string, code int) {
 	c.Helper()
 	ctx, stop := context.WithTimeout(context.Background(), 80*time.Second) // connect waits for a minute
 	defer stop()
 	cmd := c.command(ctx, args...)
-	var out, errs bytes.Buffer
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(stdin), &out, &errs
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		c.Fatal(err)
+	}
+	var errs bytes.Buffer
+	person := &typist{in: in, lines: slices.DeleteFunc(strings.SplitAfter(stdin, "\n"), func(line string) bool { return line == "" })}
+	if cmd.Stdout, cmd.Stderr = person, &errs; len(person.lines) == 0 || args[0] == "connect" {
+		person.next()
+	}
 	if err := cmd.Run(); err != nil && cmd.ProcessState == nil {
 		c.Fatal(err)
 	}
-	return out.String(), errs.String(), cmd.ProcessState.ExitCode()
+	return person.out.String(), errs.String(), cmd.ProcessState.ExitCode()
 }
 
 // status is dmc-agent status --json. It is empty when no agent runs.

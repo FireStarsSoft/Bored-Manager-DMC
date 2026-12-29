@@ -1402,3 +1402,18 @@ func TestHoldWritesNoSecret(t *testing.T) {
 	c.Stop()
 	c.Wait()
 }
+
+// An uninstall tells by it which jobs would end.
+func TestNameOf(t *testing.T) {
+	for _, n := range []Name{{Project: "shop", Job: "j142"}, {Project: "shop", Job: "j142", Step: "s1"}, {Project: "a-j1-b", Job: "j2"}} {
+		o := Options{Home: t.TempDir()}
+		if got, ok := NameOf(o.record(n)); !ok || got != n {
+			t.Errorf("%s is taken for %+v, %v", o.record(n), got, ok)
+		}
+	}
+	for _, dir := range []string{"", ".", "j142", "shop", "shop-142", "Shop-j142", "shop-j142-1"} {
+		if got, ok := NameOf(dir); ok {
+			t.Errorf("%q is taken for %+v", dir, got)
+		}
+	}
+}

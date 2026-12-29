@@ -3,8 +3,11 @@ package agentcli
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/FireStarsSoft/DevMachinesController/internal/setup"
 )
 
 // The question before Quit speaks of the times that stand in agent.toml, also when they were changed since the icon is there.
@@ -42,5 +45,32 @@ func TestTheIconKnowsTheTimesOfAJob(t *testing.T) {
 	}
 	if _, _, err := o.JobTimes(); err == nil {
 		t.Error("a wrong time is taken")
+	}
+}
+
+// The menu, the page, connect and install say the same words for the program that is installed.
+func TestOneNameForTheInstalledProgram(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"LocalAppData", "HOME", "USERPROFILE", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR"} {
+		t.Setenv(name, dir)
+	}
+	_, home, err := places()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"installed", "of Anna O'Neil"} {
+		p := &program{Setup: Usual()}
+		p.Self = []string{filepath.Join(dir, name, "dmc-agent")}
+		icon, err := p.iconOptions()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := setup.Typed(p.Self[0])
+		if got := p.typed(); got != want || icon.Typed != want || !strings.Contains(want, filepath.Join(dir, name[:4])) {
+			t.Errorf("install says %q, connect %q, the menu %q", want, got, icon.Typed)
+		}
+		if got := thisSystem(home, p.Self[0]).command("add", "x"); got != want+" drive add x" {
+			t.Errorf("install says %q, and of the drives %q", want, got)
+		}
 	}
 }

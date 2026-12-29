@@ -32,6 +32,7 @@ var may = map[string][]string{
 	"internal/far":        {"internal/pin", "internal/link", "internal/wire", "internal/speed"},
 	"internal/agent":      {"internal/read", "internal/wire", "internal/view", "internal/link"},
 	"internal/host":       {"internal/agent", "internal/far", "internal/speed", "internal/pin", "internal/read", "internal/wire", "internal/view", "internal/link", "internal/conf", "golang.org/x/sys"},
+	"internal/setup":      {"internal/hold", "internal/tray", "internal/host", "internal/far", "internal/pin", "internal/conf", "internal/view", "golang.org/x/sys"},
 	"internal/board":      {"internal/sched", "internal/view", "internal/wire", "internal/conf", "internal/store"},
 	"internal/controller": {"internal/board", "internal/sched", "internal/view", "internal/wire", "internal/conf", "internal/store"},
 	"internal/program":    {"golang.org/x/sys"},
@@ -40,7 +41,7 @@ var may = map[string][]string{
 	"internal/tui":        {"internal/view", "golang.org/x/sys"},
 	"internal/tray":       {"internal/host", "internal/conf", "internal/view", "internal/wire", "golang.org/x/sys", bus}, // bus: see TestWhoHasTheBus
 	"internal/page":       {"internal/host", "internal/pin", "internal/view"},
-	"internal/agentcli":   {"internal/hold", "internal/tray", "internal/page", "internal/host", "internal/read", "internal/far", "internal/pin", "internal/conf", "internal/view", "internal/wire", "golang.org/x/sys"},
+	"internal/agentcli":   {"internal/setup", "internal/hold", "internal/tray", "internal/page", "internal/host", "internal/read", "internal/far", "internal/pin", "internal/conf", "internal/view", "internal/wire", "golang.org/x/sys"},
 	"cmd/dmc":             {"internal/cli"},
 	"cmd/dmc-agent":       {"internal/agentcli"},
 }
@@ -128,7 +129,7 @@ func TestWhoHasTheBus(t *testing.T) {
 				if dir != "../internal/tray" || !strings.HasSuffix(path, "_linux.go") && !strings.HasSuffix(path, "_linux_test.go") {
 					t.Errorf("%s imports %s", path, name)
 				}
-			case name == module+"internal/tray" && dir != "../internal/agentcli", name == module+"internal/agentcli" && dir != "../cmd/dmc-agent" && !strings.HasSuffix(path, "_test.go"):
+			case name == module+"internal/tray" && dir != "../internal/agentcli" && dir != "../internal/setup", name == module+"internal/agentcli" && dir != "../cmd/dmc-agent" && !strings.HasSuffix(path, "_test.go"):
 				t.Errorf("%s imports %s, and only dmc-agent has that", path, name)
 			}
 		}

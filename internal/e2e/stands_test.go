@@ -32,6 +32,7 @@ var stands = map[string]func(args []string) int{
 	"stand-terminal": standTerminal,
 	"stand-steps":    standSteps,
 	"-T":             standThere, // the first word that dmc says to ssh
+	"stand-setup":    standSetup,
 }
 
 // self is this test program.
@@ -170,7 +171,7 @@ func standRelay(args []string) int {
 	if err := cmd.Start(); err != nil {
 		return 98
 	}
-	name := filepath.Join(args[0], fmt.Sprintf("gateway-%d", cmd.Process.Pid))
+	name := filepath.Join(args[0], "gateway-"+tag(cmd.Process.Pid))
 	if err := os.WriteFile(name, nil, 0o600); err != nil {
 		cmd.Process.Kill()
 	}
@@ -190,11 +191,7 @@ func (d *desk) cut() (count int) {
 	d.Helper()
 	found, _ := filepath.Glob(filepath.Join(d.dir, "gateway-*"))
 	for _, f := range found {
-		pid, err := strconv.Atoi(strings.TrimPrefix(filepath.Base(f), "gateway-"))
-		if err != nil {
-			d.Fatal(err)
-		}
-		if p, err := os.FindProcess(pid); err == nil && p.Kill() == nil {
+		if endTagged(strings.TrimPrefix(filepath.Base(f), "gateway-")) {
 			count++
 		}
 	}

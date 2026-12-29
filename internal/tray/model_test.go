@@ -39,11 +39,11 @@ func TestALookDoesNotSearch(t *testing.T) {
 func TestThePageCannotBeOpened(t *testing.T) {
 	files, write := place(t)
 	err := errors.New("no browser is here")
-	m := newModel(Options{Files: files, Self: []string{`D:\apps\dmc-agent.exe`}, Say: func(string) {}, Page: func() error { return err }}, still())
+	m := newModel(Options{Files: files, Typed: `D:\apps\dmc-agent.exe`, Say: func(string) {}, Page: func() error { return err }}, still())
 	for _, c := range []struct{ state, line string }{{"new", "line Connect to a Controller\\u2026\n"}, {"up", "line Connection\\u2026\n"}} {
 		write(c.state, "")
 		m.do(Resume) // which looks
-		use := "info Use: " + shown(`D:\apps\dmc-agent.exe`) + " connect\n"
+		use := "info Use: D:\\apps\\dmc-agent.exe connect\n"
 		if text := written(Lines(m.now(), Windows, now)); !strings.Contains(text, c.line) || strings.Contains(text, use) {
 			t.Errorf("%s before:\n%s", c.state, text)
 		}

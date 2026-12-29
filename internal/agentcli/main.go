@@ -17,6 +17,7 @@ import (
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
 	"github.com/FireStarsSoft/DevMachinesController/internal/host"
+	"github.com/FireStarsSoft/DevMachinesController/internal/setup"
 	"github.com/FireStarsSoft/DevMachinesController/internal/view"
 	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
 )
@@ -42,6 +43,10 @@ type Setup struct {
 	Icon bool
 	// Browser shows an address to this user. nil: there is no page that connects this computer, and the menu of the icon says what to type.
 	Browser func(address string) error
+
+	Forget func(in io.Reader) bool // throws away what was typed until now, and tells whether it could
+
+	Installing
 }
 
 // Program is the setup of the real dmc-agent. One that a test has built has another name for its agent, and shows nothing either.
@@ -55,7 +60,7 @@ func Program() Setup {
 
 // Usual is that without what others could see.
 func Usual() Setup {
-	s := Setup{Place: host.Place, Times: host.DefaultTimes(), StartSSH: host.StartSSH, Awake: host.KeepAwake}
+	s := Setup{Place: host.Place, Times: host.DefaultTimes(), StartSSH: host.StartSSH, Awake: host.KeepAwake, Forget: forget, Installing: usualInstalling()}
 	if path, err := os.Executable(); err == nil {
 		s.Self = []string{path}
 	}
@@ -77,6 +82,7 @@ type command struct {
 }
 
 var commands = []command{
+	{"install", "[options]", "put the agent on this computer, or put right what is there", install},
 	{"connect", "", "check an invite code, and connect this computer to the controller of it", connect},
 	{"check", "<address>", "see whether a door answers at an address, and which key it has; needs no code", check},
 	{"status", "[--json]", "say whether the agent is connected, and what runs here", status},
@@ -85,6 +91,7 @@ var commands = []command{
 	{"resume", "", "end the pause of this computer", resume},
 	{"run", "", "be the agent of this computer; a service or a task starts it", run},
 	{"tray", "", trayAbout, icon},
+	{"uninstall", "", "take the agent away again", uninstall},
 }
 
 // work is run without its guard. The guard starts it, and nobody types it.
@@ -127,6 +134,8 @@ func Main(s Setup, args []string, stdin io.Reader, stdout, stderr io.Writer) int
 		return carry(p)
 	case holder:
 		return keep(p, args[1:])
+	case setup.SwapWord:
+		return swap(p, args[1:])
 	}
 	names := []string{"help", "version"}
 	for _, c := range commands {
@@ -140,6 +149,8 @@ func Main(s Setup, args []string, stdin io.Reader, stdout, stderr io.Writer) int
 					text = pauseHelp
 				case "resume":
 					text = resumeHelp
+				case "install":
+					text += installHelp
 				}
 				fmt.Fprint(stdout, text)
 				return codeOK

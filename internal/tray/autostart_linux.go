@@ -14,11 +14,16 @@ func autostartFile() string {
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(dir, "autostart", "dmc-agent-tray.desktop")
+	return AutostartFile(dir)
 }
 
-// Autostart makes that file for the program at self, when there is none. One that is there stays: somebody may have turned it off.
-func Autostart(self string) error { return newAutostart(autostartFile(), self) }
+// AutostartFile is that file below the folder in which a user has his settings.
+func AutostartFile(settings string) string {
+	return filepath.Join(settings, "autostart", "dmc-agent-tray.desktop")
+}
+
+// Autostart makes that file below settings for the program at self, when there is none. One that is there stays: somebody may have turned it off.
+func Autostart(settings, self string) error { return newAutostart(AutostartFile(settings), self) }
 
 func newAutostart(path, self string) error {
 	if path == "" || self == "" {
@@ -43,6 +48,43 @@ func newAutostart(path, self string) error {
 func execWord(path string) string {
 	path = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`", `$`, `\$`).Replace(path)
 	return `"` + strings.NewReplacer(`\`, `\\`, `%`, `%%`).Replace(path) + `"`
+}
+
+// Starts tells whether such a file starts the program at self.
+func Starts(path, self string) bool {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	program := ""
+	entries(string(b), func(_, key, value string) {
+		if key == "Exec" {
+			program = firstWord(value)
+		}
+	})
+	if program == self {
+		return true
+	}
+	i, err := os.Stat(program)
+	j, also := os.Stat(self)
+	return err == nil && also == nil && os.SameFile(i, j)
+}
+
+// firstWord reads what execWord writes, and also a path without quotes.
+func firstWord(text string) string {
+	text = strings.NewReplacer(`\\`, `\`, "%%", "%").Replace(text)
+	if !strings.HasPrefix(text, `"`) {
+		word, _, _ := strings.Cut(text, " ")
+		return word
+	}
+	var word strings.Builder
+	for i := 1; i < len(text) && text[i] != '"'; i++ {
+		if text[i] == '\\' && i+1 < len(text) {
+			i++
+		}
+		word.WriteByte(text[i])
+	}
+	return word.String()
 }
 
 // autostarts tells whether the file is there and turned on.

@@ -2,8 +2,9 @@
 
 A queue and seats for heavy jobs on a few shared development machines.
 
-> **Status: early.** The program works and is tested, but there is no release and no installer, and it has not served a
-> group of machines yet. You can build it and try it on one computer.
+> **Status: early.** The program works and is tested, but there is no release yet, and it has not served a group of
+> machines. You can build it and try it on one computer. `dmc-agent install` puts the agent on a computer, and
+> `dmc-agent uninstall` takes it away again.
 
 ## The problem
 

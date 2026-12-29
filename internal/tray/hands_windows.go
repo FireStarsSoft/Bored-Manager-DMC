@@ -159,5 +159,3 @@ func apart(c *exec.Cmd) {
 func Apart(c *exec.Cmd) {
 	c.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.DETACHED_PROCESS}
 }
-
-func shown(program string) string { return program }

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/door"
@@ -44,7 +45,8 @@ func processes(t *testing.T) map[int]one {
 		}
 		pid, _ := strconv.Atoi(strings.TrimSpace(text[:from]))
 		parent, _ := strconv.Atoi(rest[1])
-		list[pid] = one{parent, text[from+1 : to]}
+		since, _ := strconv.ParseUint(rest[19], 10, 64)
+		list[pid] = one{parent, text[from+1 : to], since}
 	}
 	return list
 }
@@ -95,4 +97,23 @@ func TestConnectFromAnotherMachine(t *testing.T) {
 			t.Errorf("a key of %s: %+v", role, a.Machines)
 		}
 	}
+}
+
+// born is when a process was started; 0: there is none.
+func born(pid int) uint64 {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return 0
+	}
+	rest := strings.Fields(string(b[strings.LastIndex(string(b), ")")+1:]))
+	if rest[0] == "Z" {
+		return 0
+	}
+	since, _ := strconv.ParseUint(rest[19], 10, 64)
+	return since
+}
+
+// endOne ends the process with this number that was started then.
+func endOne(pid int, since uint64) bool {
+	return born(pid) == since && syscall.Kill(pid, syscall.SIGKILL) == nil
 }

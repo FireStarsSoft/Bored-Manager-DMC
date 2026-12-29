@@ -17,11 +17,12 @@ import (
 	"github.com/FireStarsSoft/DevMachinesController/internal/host"
 	"github.com/FireStarsSoft/DevMachinesController/internal/page"
 	"github.com/FireStarsSoft/DevMachinesController/internal/pin"
+	"github.com/FireStarsSoft/DevMachinesController/internal/setup"
 	"github.com/FireStarsSoft/DevMachinesController/internal/view"
 )
 
-// pageFlag stands behind connect when the page has started it. Nobody types it. The steps then come as a line of JSON, and no question is
-// written; the answer is waited for all the same.
+// pageFlag stands behind connect when the page has started it. Nobody types it. The steps then come as a line of JSON, and that line is the
+// question: what comes over stdin before it is no answer.
 const pageFlag = "page"
 
 // looked is that line.
@@ -56,7 +57,7 @@ type connector struct {
 }
 
 func (c *connector) now() page.Now {
-	n := page.Now{Command: c.typed(c.home) + " connect"}
+	n := page.Now{Command: c.typed() + " connect"}
 	if own, err := conf.WatchOwnAgent(c.files.Config); err == nil && own.HasJoined() {
 		n.Machine, n.Address = own.Machine, own.Address
 	}
@@ -64,12 +65,12 @@ func (c *connector) now() page.Now {
 }
 
 // typed is what somebody has to type here for dmc-agent: its whole path, where the name alone does not find it.
-func (p *program) typed(home string) string {
+func (p *program) typed() string {
 	self := ""
 	if len(p.Self) > 0 {
 		self = p.Self[0]
 	}
-	return strings.TrimSuffix(thisSystem(home, self).command(""), " drive")
+	return setup.Typed(self)
 }
 
 // look goes as far as the port: whose door it is, only a code can tell.
@@ -89,7 +90,7 @@ func (c *connector) check(ctx context.Context, code pin.Join) page.Answer {
 		return failed("%v. Nothing was changed", err)
 	}
 	if own.HasJoined() && own.Joined == code.Secret.Hash() {
-		return failed(joinedAlready, own.Machine, c.typed(c.home))
+		return failed(joinedAlready, own.Machine, c.typed())
 	}
 	key, err := pin.NewKey()
 	if err != nil {
@@ -215,7 +216,7 @@ func (c *connector) connect(ctx context.Context, code pin.Join, machine string, 
 	case err := <-ended:
 		return c.came(err, last, errs.String(), code)
 	case <-late.C:
-		return failed("This takes longer than it should. The command goes on: see %s status", c.typed(c.home))
+		return failed("This takes longer than it should. The command goes on: see %s status", c.typed())
 	}
 }
 

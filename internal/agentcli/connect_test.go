@@ -36,8 +36,9 @@ func (s *screen) String() string {
 	return s.b.String()
 }
 
-// asked runs connect with a code of a door that calls this computer machine, up to the question. keys is what is typed after that.
-func asked(t *testing.T, machine string) (out *screen, keys *io.PipeWriter, ended chan int) {
+// asked runs connect with a code of a door that calls this computer machine, up to the question. ahead comes together with the code, and keys
+// is what is typed after the question. That is question, or what stands in it. Nothing may be thrown away once it is there.
+func asked(t *testing.T, machine, ahead, question string, args ...string) (out *screen, keys *os.File, ended chan int) {
 	t.Helper()
 	dir := t.TempDir()
 	for _, name := range []string{"LocalAppData", "HOME", "USERPROFILE", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR"} {
@@ -75,12 +76,22 @@ func asked(t *testing.T, machine string) (out *screen, keys *io.PipeWriter, ende
 	}
 	s := Usual()
 	s.Place = func() (func(), error) { return func() {}, nil }
-	in, keys := io.Pipe()
+	in, keys, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { keys.Close() })
 	out, ended = &screen{}, make(chan int, 1)
-	go func() { ended <- Main(s, []string{"connect"}, in, out, out) }()
-	io.WriteString(keys, j.Code()+"\n")
-	for end := time.Now().Add(30 * time.Second); !strings.Contains(out.String(), "[y/N]"); time.Sleep(10 * time.Millisecond) {
+	s.Forget = func(in io.Reader) bool {
+		done := forget(in)
+		if strings.Contains(out.String(), question) {
+			t.Errorf("an answer can be thrown away: %s", out)
+		}
+		return done
+	}
+	go func() { ended <- Main(s, append([]string{"connect"}, args...), in, out, out) }()
+	io.WriteString(keys, j.Code()+"\n"+ahead)
+	for end := time.Now().Add(30 * time.Second); !strings.Contains(out.String(), question); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatalf("there is no question: %s", out)
 		}
@@ -108,7 +119,7 @@ func unchanged(t *testing.T, out *screen, ended chan int) {
 }
 
 func TestTheNameFromTheDoorIsCleaned(t *testing.T) {
-	out, keys, ended := asked(t, "win-2\x1b]0;x\a\x1b[2K")
+	out, keys, ended := asked(t, "win-2\x1b]0;x\a\x1b[2K", "", "[y/N]")
 	io.WriteString(keys, "n\n")
 	unchanged(t, out, ended)
 	if text := out.String(); strings.ContainsAny(text, "\x1b\a") || !strings.Contains(text, "Connect this computer as win-2") {
@@ -116,8 +127,32 @@ func TestTheNameFromTheDoorIsCleaned(t *testing.T) {
 	}
 }
 
+// A yes that came with the code was none to a question that nobody had seen.
+func TestAYesBeforeTheQuestionOfConnect(t *testing.T) {
+	out, keys, ended := asked(t, "win-2", "y\ny\n", "[y/N]")
+	io.WriteString(keys, "n\n")
+	unchanged(t, out, ended)
+}
+
+// The page has no other question than the line with the steps, and may answer as soon as it has read it.
+func TestTheLineForThePageIsTheQuestion(t *testing.T) {
+	out, keys, ended := asked(t, "win-2", "y\ny\n", "}\n", "--"+pageFlag)
+	io.WriteString(keys, "n\n")
+	unchanged(t, out, ended)
+	n := 0
+	for line := range strings.Lines(out.String()) {
+		var l looked
+		if strings.HasPrefix(line, "{") && json.Unmarshal([]byte(line), &l) == nil && l.Machine == "win-2" && len(l.Steps) > 0 {
+			n++
+		}
+	}
+	if n != 1 || strings.Contains(out.String(), "[y/N]") {
+		t.Errorf("%s", out)
+	}
+}
+
 func TestCtrlCAtTheQuestion(t *testing.T) {
-	out, _, ended := asked(t, "win-2")
+	out, _, ended := asked(t, "win-2", "", "[y/N]")
 	self, err := os.FindProcess(os.Getpid())
 	if err != nil {
 		t.Fatal(err)

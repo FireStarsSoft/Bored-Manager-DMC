@@ -93,17 +93,32 @@ func (n Name) check() error {
 	return nil
 }
 
+var recordName = regexp.MustCompile(`^(.+)-(j[0-9]+)(?:-(s[a-z0-9]+))?$`)
+
+// NameOf reads the name of a command from the folder of its record, which is the word behind hold when a holder is started.
+func NameOf(dir string) (n Name, ok bool) {
+	m := recordName.FindStringSubmatch(filepath.Base(dir))
+	if m == nil {
+		return n, false
+	}
+	n = Name{Project: m[1], Job: m[2], Step: m[3]}
+	return n, n.check() == nil
+}
+
 // unit is the name of the systemd unit and of the job object. The agent finds the work of a job by it.
 func (n Name) unit() string { return "dmc-" + n.String() }
 
-// Where things are, below the folder for jobs of one drive. No project has a dot in its name.
+// Records is the folder with the records in a folder for jobs. No project has a dot in its name.
+const Records = ".dmc"
+
+// Where things are, below the folder for jobs of one drive.
 func (o Options) root() string {
 	if o.base != "" {
 		return o.base
 	}
 	return filepath.Join(o.Home, conf.JobsFolder)
 }
-func (o Options) records() string        { return filepath.Join(o.root(), ".dmc") }
+func (o Options) records() string        { return filepath.Join(o.root(), Records) }
 func (o Options) record(n Name) string   { return filepath.Join(o.records(), n.String()) }
 func (o Options) work(n Name) string     { return filepath.Join(o.root(), n.Project) }
 func (o Options) self(w string) []string { return append(o.Self[:len(o.Self):len(o.Self)], w) }

@@ -17,6 +17,7 @@ import (
 type Options struct {
 	Files host.Files
 	Self  []string // how dmc-agent is started
+	Typed string   // what somebody types here for it; empty: its name
 	// Page opens the page that connects this computer. nil: there is none, and the menu says what to type.
 	Page func() error
 	// JobTimes are those of agent.toml, see [Question].
@@ -56,9 +57,7 @@ type model struct {
 
 func newModel(o Options, h hands) *model {
 	m := &model{o: o, hands: h}
-	if len(o.Self) > 0 {
-		m.seen.Self = shown(o.Self[0])
-	}
+	m.seen.Self = o.Typed
 	m.seen.Page = o.Page != nil
 	return m
 }

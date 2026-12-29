@@ -14,7 +14,7 @@ func (p *program) iconOptions() (tray.Options, error) {
 		t, _, err := conf.LoadJobTimes(files.Config)
 		return t.Suspend, t.End, err
 	}
-	o := tray.Options{Files: files, Self: p.Self, JobTimes: jobTimes, Say: p.logger()}
+	o := tray.Options{Files: files, Self: p.Self, Typed: p.typed(), JobTimes: jobTimes, Say: p.logger()}
 	if err == nil && p.Browser != nil && len(p.Self) > 0 {
 		o.Page = p.page(files, home).Show
 	}

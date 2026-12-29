@@ -21,6 +21,7 @@ type tally struct {
 	ended  [entered]int
 	pushed int // of the strangers: closed to make room
 	failed int // the system did not give it to the door
+	files  int // downloads of dmc-agent. The connections count as those without a sign-in
 }
 
 func (t *tally) add(how outcome, pushed bool) {
@@ -36,6 +37,9 @@ func (t *tally) add(how outcome, pushed bool) {
 func (t tally) String() string {
 	text := fmt.Sprintf("connections: %d let in, %d refused, %d without a controller, %d without a sign-in, %d of them closed to make room",
 		t.letIn, t.ended[refused], t.ended[away], t.ended[stranger], t.pushed)
+	if t.files > 0 {
+		text += fmt.Sprintf("; %d times dmc-agent was downloaded", t.files)
+	}
 	if t.failed > 0 {
 		text += fmt.Sprintf("; %d times the system could not open one", t.failed)
 	}

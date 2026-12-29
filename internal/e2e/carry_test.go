@@ -432,6 +432,7 @@ type server struct {
 	*desk
 	port   int
 	pid    int
+	born   uint64
 	config string // of ssh. The host direct is the server, and linux-1 the same one through the door
 }
 
@@ -516,6 +517,7 @@ Host *
 	p := &process{d: d, ended: make(chan struct{}), cmd: exec.Command(program, "-D", "-e", "-f", slash("sshd_config"))}
 	d.watch(p)
 	s.pid = p.cmd.Process.Pid
+	s.born = born(s.pid)
 	d.until("the sshd listens", func() string {
 		c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", s.port))
 		if err != nil {
@@ -525,10 +527,8 @@ Host *
 		return ""
 	})
 	d.Cleanup(func() { // what a session has left would keep the folder
-		for pid := range below(d.T, s.pid) {
-			if o, err := os.FindProcess(pid); err == nil {
-				o.Kill()
-			}
+		for pid, o := range below(d.T, s.pid, s.born) {
+			endOne(pid, o.born)
 		}
 	})
 	return s
@@ -729,38 +729,36 @@ func TestWhatASessionLeaves(t *testing.T) {
 			}
 			defer in.Close()
 			p := d.watch(&process{d: d, ended: make(chan struct{}), cmd: cmd})
-			var left map[int]string
+			var left map[int]one
 			d.until("the session is there", func() string {
-				left = below(t, s.pid)
+				left = below(t, s.pid, s.born)
 				if f, err := os.Stat(there); what == "scp" && (err != nil || f.Size() == 0) {
 					return fmt.Sprintf("nothing has arrived: %v %s", err, p.text())
 				}
 				for _, one := range left {
-					if strings.HasPrefix(one, program) || strings.HasPrefix(program, one) { // Linux cuts a long name
+					if strings.HasPrefix(one.name, program) || strings.HasPrefix(program, one.name) { // Linux cuts a long name
 						return ""
 					}
 				}
 				return fmt.Sprintf("%v %s", left, p.text())
 			})
 			time.Sleep(time.Second) // all of it
-			left = below(t, s.pid)
+			left = below(t, s.pid, s.born)
 			carries(1)
 			t.Logf("the session: %v", left)
 			still := func() bool {
 				here := processes(t)
-				for pid, program := range left {
-					if here[pid].name != program {
+				for pid, one := range left {
+					if here[pid].born != one.born {
 						delete(left, pid)
 					}
 				}
-				return len(left)+len(below(t, s.pid)) > 0
+				return len(left)+len(below(t, s.pid, s.born)) > 0
 			}
 			defer func() { // they have lost their sshd, so nobody else would find them
 				for still(); len(left) > 0; still() {
-					for pid := range left {
-						if o, err := os.FindProcess(pid); err == nil {
-							o.Kill()
-						}
+					for pid, one := range left {
+						endOne(pid, one.born)
 					}
 					time.Sleep(50 * time.Millisecond)
 				}
@@ -779,31 +777,13 @@ func TestWhatASessionLeaves(t *testing.T) {
 			}
 			t.Logf("nothing is left after %s", time.Since(began).Round(100*time.Millisecond))
 			// A line that only says nothing looks alive to the system, so the agent waits for as long as the end of a result may take.
-			for ended := time.Now(); far != nil && how == "silent" && far.status().Carried > 0 && time.Since(ended) < quick().Times.Door.End; {
+			for ended := time.Now(); far != nil && how == "silent" && time.Since(ended) < quick().Times.Door.End; {
+				if s := far.status(); s.State != "" && s.Carried == 0 { // a busy computer has no fresh word of the agent at times
+					break
+				}
 				time.Sleep(100 * time.Millisecond)
 			}
 			carries(0)
 		})
 	}
-}
-
-// one is a process of this computer.
-type one struct {
-	parent int
-	name   string
-}
-
-// below is all that this process has started, and what that has started.
-func below(t *testing.T, pid int) map[int]string {
-	t.Helper()
-	all, found := processes(t), map[int]string{}
-	for more := true; more; {
-		more = false
-		for p, o := range all {
-			if _, known := found[p]; !known && (o.parent == pid || found[o.parent] != "") {
-				found[p], more = o.name, true
-			}
-		}
-	}
-	return found
 }
