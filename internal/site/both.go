@@ -67,9 +67,19 @@ func seated(m *conf.Machines, a *view.Answer) *view.Job {
 	return nil
 }
 
-// noStart says why the controller must not restart now.
-func noStart(j *view.Job) string {
+// NoStart says why the controller must not restart now: the job has a seat on a machine that the files do not have.
+func NoStart(j *view.Job) string {
 	return fmt.Sprintf("%s has a seat on %s, which the files do not have, and without it the controller does not start. Put %s back into the files, or wait until %s is over (dmc drop %[1]s removes one that is stuck)", j.ID, j.Machine, j.Machine, j.ID)
+}
+
+// thenRestart ends a sentence that tells somebody what to change in the files by hand. a is what the controller says; nil: nobody knows of a job.
+func thenRestart(m *conf.Machines, a *view.Answer) string {
+	if a != nil {
+		if job := seated(m, a); job != nil {
+			return ". Do not restart the controller yet: " + NoStart(job)
+		}
+	}
+	return ", and restart the controller: systemctl --user restart " + unitName
 }
 
 // differs says how the running controller has a machine in another way than its files; empty: it does not. Only that counts from which something
@@ -141,15 +151,18 @@ func (s *Site) agree(ctx context.Context, name string) (*conf.Machines, *view.An
 		shut = fmt.Sprintf(" %s takes no new job until it is tested.", name)
 		if machine(a, name) != nil {
 			err = s.closed(ctx, name)
+			if now, silent := s.Service.Look(ctx); silent == nil { // a is from before the wait
+				job = seated(m, now)
+			}
 		}
 	}
 	switch {
 	case err != nil && job != nil:
-		return nil, nil, &unsure{fmt.Errorf("%s. And %w. Do not restart the controller yet: %s", how, err, noStart(job))}
+		return nil, nil, &unsure{fmt.Errorf("%s. And %w. Do not restart the controller yet: %s", how, err, NoStart(job))}
 	case err != nil:
-		return nil, nil, &unsure{fmt.Errorf("%s. And %w", how, err)}
+		return nil, nil, &unsure{fmt.Errorf("%s. And %w", how, older(err, nil))}
 	case job != nil:
-		return nil, nil, &unsure{fmt.Errorf("%s.%s Do not restart the controller yet: %s. Then type dmc agent add %s again", how, shut, noStart(job), name)}
+		return nil, nil, &unsure{fmt.Errorf("%s.%s Do not restart the controller yet: %s. Then type dmc agent add %s again", how, shut, NoStart(job), name)}
 	}
 	return nil, nil, &unsure{fmt.Errorf("%s.%s Restart the controller on its machine: systemctl --user restart %s. Then type dmc agent add %s again", how, shut, unitName, name)}
 }

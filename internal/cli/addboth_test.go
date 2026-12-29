@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/link"
+	"github.com/FireStarsSoft/DevMachinesController/internal/site"
 	"github.com/FireStarsSoft/DevMachinesController/internal/view"
 )
 
@@ -212,6 +213,126 @@ func TestRemovingAMachineWhoseFileIsGoneFromAnOlderController(t *testing.T) {
 	see(t, errs, "the controller has not closed win-2, so a new job can still go there.", "systemctl --user restart dmc-controller.service. Then type this again")
 	if code != codeAway {
 		t.Errorf("exit code %d", code)
+	}
+}
+
+// The files have lost one more machine, and a job has a seat there. No job is on the one that goes, and still nobody is told to restart the controller.
+func TestRemovingAMachineWhileAnotherFileIsGone(t *testing.T) {
+	y := newYard(t)
+	y.write("machines.d/linux-7.toml", "[node.linux-7]\nkind = \"linux\"\nreserve = { cpu = 1, ram = 1 }\n")
+	y.add("win-2", windowsJobs...)
+	for _, name := range []string{"win-2.toml", "linux-7.toml"} {
+		os.Remove(filepath.Join(y.dir, "machines.d", name))
+	}
+	y.jobs = []view.Job{{ID: "j6", Machine: "pc"}, {ID: "j7", Machine: "linux-7"}}
+	errs, code := y.remove("win-2")
+	see(t, errs, "The file of win-2 is gone already, but the controller still runs with it, closed. Do not restart the controller yet: j7 has a seat on linux-7, which the files do not have, and without it the controller does not start. Put linux-7 back into the files, or wait until j7 is over (dmc drop j7 removes one that is stuck). Then type dmc agent remove win-2 again.\n")
+	unseen(t, errs, "systemctl", "clean up")
+	if code != codeAway || y.happened() != "unpin" || len(y.marks()) != 1 {
+		t.Errorf("exit code %d, %s, marks %q", code, y.happened(), y.marks())
+	}
+	y.shut("win-2")
+
+	y.jobs = y.jobs[:1] // the files have the machine of this one
+	errs, code = y.remove("win-2")
+	see(t, errs, "closed. On its machine: systemctl --user restart dmc-controller.service. Then type dmc agent remove win-2 again. What is left after that, for you to clean up:")
+	if code != codeAway {
+		t.Errorf("exit code %d", code)
+	}
+}
+
+// Two sentences of dmc agent remove name a restart: with an older controller, and when the file of the machine is gone. does is tried with both.
+func bothRestarts(t *testing.T, does func(y *yard, is string)) {
+	for what, c := range map[string]struct {
+		older bool
+		is    string
+	}{
+		"older": {true, "the controller has not closed win-2, so a new job can still go there. "},
+		"gone":  {false, "he file of win-2 is gone already, but the controller still runs with it, closed. "},
+	} {
+		t.Run(what, func(t *testing.T) {
+			y := newYard(t)
+			y.write("machines.d/lab.toml", "[node.lab]\nkind = \"linux\"\nreserve = { cpu = 1, ram = 1 }\n")
+			y.add("win-2", windowsJobs...)
+			if y.older = c.older; !c.older {
+				os.Remove(filepath.Join(y.dir, "machines.d", "win-2.toml"))
+			}
+			does(y, c.is)
+		})
+	}
+}
+
+// Somebody has given the lost machine another name, and made the one from before its ID. The job has its seat on the name.
+func TestAnIDLikeTheNameFromBefore(t *testing.T) {
+	bothRestarts(t, func(y *yard, is string) {
+		y.write("machines.d/lab.toml", "[node.linux-lab]\nid = \"lab\"\nkind = \"linux\"\nreserve = { cpu = 1, ram = 1 }\n")
+		y.jobs = []view.Job{{ID: "j7", Machine: "lab"}}
+		errs, code := y.remove("win-2")
+		see(y.T, errs, is, "o not restart the controller yet: j7 has a seat on lab, which the files do not have")
+		unseen(y.T, errs, "systemctl")
+		if code != codeAway {
+			y.Errorf("exit code %d", code)
+		}
+	})
+}
+
+// Nobody knows whether the controller would start again. How it is with the machine is said all the same.
+func TestTheSeatsAreNotKnown(t *testing.T) {
+	bothRestarts(t, func(y *yard, is string) {
+		y.jobs = []view.Job{{ID: "j7", Machine: "pc"}}
+		looks := 0
+		y.step = func(what string) {
+			if what != "to the other half: "+site.Look {
+				return
+			}
+			if looks++; looks == 2 { // the first one is about win-2
+				y.mu.Lock()
+				y.cut = site.Look
+				y.mu.Unlock()
+			}
+		}
+		errs, code := y.remove("win-2")
+		see(y.T, errs, is+"How to go on is not known now: the connection to the controller was cut. Type dmc agent remove win-2 again\n")
+		unseen(y.T, errs, "systemctl")
+		if code != codeAway || looks < 2 {
+			y.Errorf("exit code %d after %d looks", code, looks)
+		}
+	})
+}
+
+// The files have lost another machine than the one that goes, and a job has a seat there. An older controller is not to be restarted then either.
+func TestAnOlderControllerThatWouldNotStart(t *testing.T) {
+	const closed, no = "the controller has not closed win-2, so a new job can still go there. ", "Its dmc can be older than this one, but do not restart the controller yet: j7 has a seat on "
+	for gone, lose := range map[string]func(y *yard){
+		"win-2/wsl": func(y *yard) {
+			node, _, _ := strings.Cut(onlyInside, "[node.\"win-2/wsl\"]")
+			y.write("machines.d/win-2.toml", node+bigRunner)
+		},
+		"linux-7": func(y *yard) { os.Remove(filepath.Join(y.dir, "machines.d", "linux-7.toml")) },
+	} {
+		t.Run(gone, func(t *testing.T) {
+			y := newYard(t)
+			y.write("machines.d/win-2.toml", onlyInside+bigRunner)
+			y.write("machines.d/linux-7.toml", "[node.linux-7]\nkind = \"linux\"\nreserve = { cpu = 1, ram = 1 }\n")
+			y.Restart(context.Background())
+			y.join("win-2")
+			y.older = true
+			lose(y)
+			y.jobs = []view.Job{{ID: "j6", Machine: "win-2"}, {ID: "j7", Machine: gone}}
+			errs, code := y.remove("win-2")
+			see(t, errs, closed+no+gone+", which the files do not have, and without it the controller does not start. Put "+gone+" back into the files, or wait until j7 is over (dmc drop j7 removes one that is stuck). Then type this again\n")
+			unseen(t, errs, "systemctl")
+			if code != codeAway || y.happened() != "unpin" || y.file("win-2.toml") == "" {
+				t.Errorf("exit code %d, %s", code, y.happened())
+			}
+
+			y.jobs = y.jobs[:1] // the files have the machine of this one
+			errs, code = y.remove("win-2")
+			see(t, errs, closed+"Its dmc can be older than this one; on its machine: systemctl --user restart dmc-controller.service. Then type this again\n")
+			if code != codeAway {
+				t.Errorf("exit code %d", code)
+			}
+		})
 	}
 }
 

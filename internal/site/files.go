@@ -31,7 +31,8 @@ func inFolder(file string) string {
 	return name
 }
 
-// look reads the files. a is what the running controller says when both agree, see agree; nil: it was not asked, so nothing is said that needs it.
+// look reads the files. a is what the running controller says when both agree, see agree; nil: it was not asked, so nothing is said that
+// needs it, beside how ByHand ends.
 func (s *Site) look(ctx context.Context, name string, a *view.Answer) (*Known, error) {
 	m, err := conf.LoadMachines(s.Config)
 	if err != nil {
@@ -49,7 +50,7 @@ func (s *Site) look(ctx context.Context, name string, a *view.Answer) (*Known, e
 			}
 		}
 		if _, err := s.own(m, k.Machine); err != nil {
-			k.ByHand = err.Error()
+			k.ByHand = s.byHand(ctx, m, a, err).Error()
 		}
 	}
 	if k.Door, err = s.who(ctx, k.Machine); err != nil || !canMark(k.Machine) {
@@ -142,12 +143,13 @@ func (s *Site) put(ctx context.Context, name string, p *conf.Plan, fresh bool) (
 		}
 		return fmt.Errorf("%w; nothing was changed", err)
 	}
-	err = s.change(ctx, target, text, back, nil, func(a *view.Answer) error {
+	err = s.change(ctx, target, text, unchanged, back, nil, func(a *view.Answer) error {
 		switch m := machine(a, name); {
 		case m == nil || p.Jobs && !slices.ContainsFunc(a.Runners, func(r view.Runner) bool { return r.Machine == name }):
 			return errOther
 		case p.Jobs && !m.Untested:
-			return errOlder
+			// It was restarted just now, so once more does not help.
+			return fmt.Errorf("%w. Then the dmc that %s starts has to be updated", errOlder, unitName)
 		}
 		return nil
 	}, nil)
@@ -180,7 +182,7 @@ const label = "docker"
 
 // docker gives the runner of a machine the label docker. Before an agent has seen Docker answer, that would close the machine for all jobs.
 func (s *Site) docker(ctx context.Context, name string) error {
-	m, _, err := s.agree(ctx, name)
+	m, v, err := s.agree(ctx, name)
 	if err != nil {
 		return err
 	}
@@ -197,7 +199,7 @@ func (s *Site) docker(ctx context.Context, name string) error {
 		}
 	}
 	byHand := func(why string) error {
-		return fmt.Errorf("%s. Write %q into the labels of [runner.%s] in %s on the controller yourself, and restart the controller: systemctl --user restart %s", why, label, runner, file(m.Files, runner), unitName)
+		return fmt.Errorf("%s. Write %q into the labels of [runner.%s] in %s on the controller yourself%s", why, label, runner, file(m.Files, runner), thenRestart(m, v))
 	}
 	switch {
 	case runner == "":
@@ -214,7 +216,7 @@ func (s *Site) docker(ctx context.Context, name string) error {
 	if err != nil {
 		return byHand(err.Error())
 	}
-	return s.change(ctx, target, text, "the file of "+name+" from before is back", func(next *conf.Machines) error {
+	return s.change(ctx, target, text, unchanged, "the file of "+name+" from before is back", func(next *conf.Machines) error {
 		if !m.OnlyLabel(next, runner, label) {
 			return byHand("the file has a form that dmc cannot change safely")
 		}
@@ -248,7 +250,7 @@ func (s *Site) remove(ctx context.Context, name string) error {
 	}
 	target, err := s.own(m, name)
 	if err != nil {
-		return err
+		return s.byHand(ctx, m, nil, err)
 	}
 	// The pauses are the owner's, and a controller that starts without the machine forgets them.
 	paused := map[string]time.Time{}
@@ -268,7 +270,7 @@ func (s *Site) remove(ctx context.Context, name string) error {
 		inside := slices.Concat(tree, Tree(a, name))
 		if i := slices.IndexFunc(a.Running, func(j view.Job) bool { return slices.Contains(inside, j.Machine) }); i >= 0 {
 			j := a.Running[i]
-			return fmt.Errorf("%s has a seat on %s, and without it the controller does not start. Type this again when %s is over (dmc drop %[1]s removes one that is stuck); nothing was changed", j.ID, j.Machine, j.ID)
+			return fmt.Errorf("%s has a seat on %s, and without it the controller does not start. Type this again when %s is over (dmc drop %[1]s removes one that is stuck); the file of %[4]s was not changed", j.ID, j.Machine, j.ID, name)
 		}
 	}
 	if err := s.keepID(m); err != nil {
@@ -277,7 +279,11 @@ func (s *Site) remove(ctx context.Context, name string) error {
 	if _, err := s.close(ctx, m, a, name); err != nil {
 		return err
 	}
-	err = s.change(ctx, target, nil, "the file of "+name+" is back", nil, func(a *view.Answer) error {
+	nothing := "the file of " + name + " was not changed"
+	if canMark(name) {
+		nothing += ", and its mark stays"
+	}
+	err = s.change(ctx, target, nil, nothing, "the file of "+name+" is back", nil, func(a *view.Answer) error {
 		if machine(a, name) != nil {
 			return errOther
 		}
@@ -302,13 +308,15 @@ func (s *Site) remove(ctx context.Context, name string) error {
 	return nil
 }
 
+// unchanged is what [Site.change] says when it has begun nothing. remove says something else: it has closed the machine before that.
+const unchanged = "nothing was changed"
+
 // change puts a text in place of a file of the folder, or takes the file away when it is nil, and restarts the controller. The whole
 // configuration is read with it before that. When a job has a seat on a machine that it does not have, nothing is begun: with it no controller
-// starts. When the controller does not come back with it, everything is as before again: back says that in words. right looks at the configuration
-// that was read, and good at what the controller says. after comes at the end of the way back; what it could not do is said beside the reason.
-// right and after can be nil.
-func (s *Site) change(ctx context.Context, name string, text []byte, back string, right func(*conf.Machines) error, good func(*view.Answer) error, after func(context.Context) error) error {
-	const nothing = "nothing was changed"
+// starts. nothing says that in words. When the controller does not come back with it, everything is as before again: back says that in words.
+// right looks at the configuration that was read, and good at what the controller says. after comes at the end of the way back; what it could
+// not do is said beside the reason. right and after can be nil.
+func (s *Site) change(ctx context.Context, name string, text []byte, nothing, back string, right func(*conf.Machines) error, good func(*view.Answer) error, after func(context.Context) error) error {
 	next, err := conf.TryMachines(s.Config, name, text)
 	if err == nil && right != nil {
 		err = right(next)
@@ -322,7 +330,7 @@ func (s *Site) change(ctx context.Context, name string, text []byte, back string
 	}
 	if a, err := s.Service.Look(ctx); err == nil { // one that does not answer is no reason to leave it like that
 		if job := seated(next, a); job != nil {
-			return fmt.Errorf("%s; %s", noStart(job), nothing)
+			return fmt.Errorf("%s; %s", NoStart(job), nothing)
 		}
 	}
 	before, err := s.read(name)
@@ -418,8 +426,20 @@ const lookEvery = 200 * time.Millisecond
 // What a controller says that runs, and not as it was meant.
 var (
 	errOther = errors.New("it runs, but not with this file: does its service name another --config")
-	errOlder = errors.New("it runs, but it does not say that the machine is untested, so it would leave it open. Its dmc can be older than this one; this restarts it: systemctl --user restart " + unitName)
+	errOlder = errors.New("it runs, but it does not say that the machine is untested, so it would leave it open. Its dmc can be older than this one")
 )
+
+// older completes errOlder with how the controller is restarted, or with why it must not be now: job is what [seated] has found. Any other error
+// stays as it is.
+func older(err error, job *view.Job) error {
+	switch {
+	case !errors.Is(err, errOlder):
+		return err
+	case job != nil:
+		return fmt.Errorf("%w. Do not restart the controller yet: %s", err, NoStart(job))
+	}
+	return fmt.Errorf("%w; this restarts it: systemctl --user restart %s", err, unitName)
+}
 
 func (s *Site) restart(ctx context.Context, good func(*view.Answer) error) error {
 	if err := s.Service.Restart(ctx); err != nil {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -489,6 +490,35 @@ func TestAnAliasThatDoesNotFit(t *testing.T) {
 	if code == codeOK || out != "" {
 		t.Errorf("exit code %d\n%s", code, out)
 	}
+}
+
+// He gives the machine another name, as he is told, while a job is there under the one from before.
+func TestANameThatDoesNotFit(t *testing.T) {
+	y := newYard(t)
+	const runner = "[runner.big]\nnode = \"NAME\"\nlabels = [\"windows\"]\nssh = \"win-2\"\n"
+	text := func(name string) string {
+		return strings.ReplaceAll("[node.\"NAME\"]\nkind = \"windows\"\nreserve = { cpu = 2, ram = 10, commit = 10 }\n"+runner, "NAME", name)
+	}
+	y.write("machines.d/lab.toml", text("win 2"))
+	y.Restart(context.Background())
+	y.join("win 2")
+	_, errs, code := y.add("win 2", "n", "", "")
+	see(t, errs, `"win 2", the name of a machine in ~/.config/dmc/machines.d/lab.toml, does not fit into a configuration of ssh: only letters, digits, dot, - and _ do. Change it there, then type dmc agent add with the new name: it says when to restart the controller`+"\n")
+	if code == codeOK {
+		t.Errorf("exit code %d", code)
+	}
+
+	y.jobs = []view.Job{{ID: "j7", Name: "build", Project: "shop", Machine: "win 2", Phase: view.PhaseRunning}}
+	y.write("machines.d/lab.toml", text("win-2"))
+	_, errs, code = y.add("win-2")
+	see(t, errs, "Do not restart the controller yet: j7 has a seat on win 2, which the files do not have")
+	unseen(t, errs, "systemctl")
+	if code != codeAway || !slices.Contains(y.marks(), ".win-2.add") {
+		t.Errorf("exit code %d, marks %q", code, y.marks())
+	}
+	y.jobs = nil
+	_, errs, _ = y.add("win-2")
+	see(t, errs, "win-2 takes no new job until it is tested. Restart the controller on its machine: systemctl --user restart dmc-controller.service.")
 }
 
 // ssh shows the fingerprint of a new machine, and a person compares it: also when his configuration says that ssh shall take any.

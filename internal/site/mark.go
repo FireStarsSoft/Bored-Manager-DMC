@@ -148,7 +148,7 @@ func (s *Site) invite(ctx context.Context, name, kind string, a *Answer) (err er
 		return err
 	}
 	if !canMark(name) {
-		return fmt.Errorf("%q cannot be a part of the name of a file, so dmc cannot close it while it has a line. Give it another name in %s, and restart the controller", name, file(m.Homes, name))
+		return fmt.Errorf("%q cannot be a part of the name of a file, so dmc cannot close it while it has a line. Give it another name in %s, then type dmc agent add with that name: it says when to restart the controller", name, file(m.Homes, name))
 	}
 	made, err := s.close(ctx, m, v, name)
 	if err != nil {
@@ -159,6 +159,12 @@ func (s *Site) invite(ctx context.Context, name, kind string, a *Answer) (err er
 	}
 	if err == nil {
 		a.Code, a.LeftS, err = s.code(ctx, name)
+	}
+	if errors.Is(err, errOlder) {
+		if now, silent := s.Service.Look(ctx); silent == nil { // v is from before the wait
+			v = now
+		}
+		err = older(err, seated(m, v))
 	}
 	if err != nil && made {
 		// There is no code that anybody knows, so it is the machine that was well.

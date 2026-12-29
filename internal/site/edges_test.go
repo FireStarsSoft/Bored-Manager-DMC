@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
+	"github.com/FireStarsSoft/DevMachinesController/internal/view"
 )
 
 const (
@@ -187,7 +188,11 @@ func TestAnOlderControllerIsNotAskedForLong(t *testing.T) {
 	p := newPlace(t)
 	p.old, p.Back = true, 10*time.Second
 	begun := time.Now()
-	p.refused(Ask{Want: Put, New: true, Machine: "win-2", Plan: planned("win-2", "windows", true)}, "it does not say that the machine is untested")
+	a := p.ask(Ask{Want: Put, New: true, Machine: "win-2", Plan: planned("win-2", "windows", true)})
+	// It has been restarted twice by then, so one more restart is no advice.
+	if a.OK || p.restarts != 2 || !strings.HasSuffix(a.Why, "it does not say that the machine is untested, so it would leave it open. Its dmc can be older than this one. Then the dmc that dmc-controller.service starts has to be updated") {
+		t.Errorf("%d restarts, %+v", p.restarts, a)
+	}
 	if took := time.Since(begun); took > 5*time.Second || p.running.Tree("win-2") != nil {
 		t.Errorf("it took %v", took)
 	}
@@ -207,12 +212,29 @@ func TestANameThatCannotBeMarked(t *testing.T) {
 	}
 	p.ok(ask(Unpin))
 	p.refused(ask(Remove), byHand)
-	p.refused(ask(Invite), "dmc cannot close it while it has a line")
+	const another = "dmc cannot close it while it has a line. Give it another name in machines.d/lab.toml, then type dmc agent add with that name: it says when to restart the controller"
+	p.refused(ask(Invite), another)
+
+	// He does that while a job is there under the name from before.
+	p.jobs = []view.Job{{ID: "j7", Machine: "lab/7"}}
+	p.put("machines.d/lab.toml", onlyNode+itsRunner)
+	named := Ask{Want: Agree, Machine: "linux-9"}
+	p.refused(named, "linux-9 takes no new job until it is tested. Do not restart the controller yet: j7 has a seat on lab/7, which the files do not have")
+	p.jobs = nil
+	p.refused(named, "linux-9 takes no new job until it is tested. Restart the controller on its machine")
+	if p.Restart(context.Background()); p.machine("linux-9").Open {
+		t.Error("nobody has tested it")
+	}
 
 	p.put("machines.d/lab.toml", odd(onlyNode))
 	p.Restart(context.Background())
-	p.refused(ask(Invite), "dmc cannot close it while it has a line") // a runner can come
+	p.refused(ask(Invite), another) // a runner can come
 	p.ok(ask(Unpin))
+	p.foreign = true
+	if a := p.ask(ask(Remove)); a.OK || !strings.HasSuffix(a.Why, "; the file of lab/7 was not changed") { // it has no mark
+		t.Errorf("%+v", a)
+	}
+	p.foreign = false
 	p.ok(ask(Remove))
 }
 

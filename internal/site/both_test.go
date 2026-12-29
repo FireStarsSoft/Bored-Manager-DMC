@@ -205,7 +205,11 @@ func TestAJobOnAMachineThatTheFilesDoNotHave(t *testing.T) {
 		if q.Want == Remove {
 			delete(after, ".linux-9.add") // it is closed before that, and stays so
 		}
-		if a.OK || !a.Back || a.Why != why+"; nothing was changed" || p.restarts != 0 || !maps.Equal(before, after) {
+		end := "; nothing was changed"
+		if q.Want == Remove {
+			end = "; the file of linux-9 was not changed, and its mark stays"
+		}
+		if a.OK || !a.Back || a.Why != why+end || p.restarts != 0 || !maps.Equal(before, after) {
 			t.Errorf("%s: %+v after %d restarts, %q", q.Want, a, p.restarts, after)
 		}
 		p.jobs = nil
@@ -220,8 +224,104 @@ func TestAJobOnAMachineThatTheFilesDoNotHave(t *testing.T) {
 		p.put("machines.d/linux-9.toml", windowsNode+itsRunner)
 		p.jobs = []view.Job{{ID: "j7", Machine: on}}
 		a := p.ask(Ask{Want: Remove, Machine: "linux-9"})
-		if a.OK || !a.Back || a.Why != "j7 has a seat on "+on+", and without it the controller does not start. Type this again when j7 is over (dmc drop j7 removes one that is stuck); nothing was changed" || p.restarts != 0 || len(p.files()) != 1 {
+		if a.OK || !a.Back || a.Why != "j7 has a seat on "+on+", and without it the controller does not start. Type this again when j7 is over (dmc drop j7 removes one that is stuck); the file of linux-9 was not changed" || p.restarts != 0 || len(p.files()) != 1 {
 			t.Errorf("%+v after %d restarts, %q", a, p.restarts, p.files())
+		}
+	}
+}
+
+// What somebody has to change by hand ends with a restart of the controller. That is not said while it would not start.
+func TestARestartByHandThatWouldEndTheController(t *testing.T) {
+	const (
+		yes = ", and restart the controller: systemctl --user restart dmc-controller.service"
+		no  = ". Do not restart the controller yet: j8 has a seat on linux-7, which the files do not have, and without it the controller does not start. Put linux-7 back into the files, or wait until j8 is over (dmc drop j8 removes one that is stuck)"
+
+		stands = "linux-1 stands in machines.toml, which dmc does not change. When no job has a seat there, take it out yourself"
+		label  = `dmc does not change machines.toml. Write "docker" into the labels of [runner.linux-1] in machines.toml on the controller yourself`
+	)
+	p := newPlace(t)
+	p.door()
+	p.put("machines.d/linux-7.toml", strings.ReplaceAll(onlyNode, "linux-9", "linux-7"))
+	p.Restart(context.Background())
+	os.Remove(p.path("linux-7.toml"))
+	for _, c := range []struct {
+		jobs []view.Job
+		end  string
+	}{
+		{nil, yes},
+		{[]view.Job{{ID: "j6", Machine: "linux-1"}}, yes}, // the files have this one
+		{[]view.Job{{ID: "j8", Machine: "linux-7"}}, no},
+	} {
+		p.jobs = c.jobs
+		if got := p.ok(Ask{Want: Look, Machine: "linux-1"}).Look.ByHand; got != stands+c.end {
+			t.Errorf("look: %q, want %q", got, stands+c.end)
+		}
+		for want, says := range map[string]string{Remove: stands, Docker: label} {
+			if a := p.ask(Ask{Want: want, Machine: "linux-1"}); a.OK || !a.Back || a.Why != says+c.end {
+				t.Errorf("%s: %+v, want %q", want, a, says+c.end)
+			}
+		}
+	}
+	p.dumb = 1 // nobody knows of a job then, and the rest is known all the same
+	if got := p.ok(Ask{Want: Look, Machine: "linux-1"}).Look.ByHand; got != stands+yes {
+		t.Errorf("%q", got)
+	}
+}
+
+// An older controller does not close the machine for its line. How to restart it is not said while it would not start.
+func TestAnOlderControllerIsNotToBeRestartedYet(t *testing.T) {
+	const (
+		older = "the controller did not close linux-9 within 1s: it runs, but it does not say that the machine is untested, so it would leave it open. Its dmc can be older than this one"
+		yes   = "; this restarts it: systemctl --user restart dmc-controller.service"
+		no    = ". Do not restart the controller yet: j8 has a seat on linux-7, which the files do not have, and without it the controller does not start. Put linux-7 back into the files, or wait until j8 is over (dmc drop j8 removes one that is stuck)"
+	)
+	invite, agree := Ask{Want: Invite, Machine: "linux-9", Kind: "linux"}, Ask{Want: Agree, Machine: "linux-9"}
+	for on, end := range map[string]string{"linux-9": yes, "linux-7": no} {
+		p := newPlace(t)
+		p.door()
+		p.put("machines.d/linux-7.toml", strings.ReplaceAll(onlyNode, "linux-9", "linux-7"))
+		p.put("machines.d/linux-9.toml", onlyNode+itsRunner)
+		p.Restart(context.Background())
+		os.Remove(p.path("linux-7.toml"))
+		p.old, p.jobs = true, []view.Job{{ID: "j8", Machine: on}}
+		if a := p.ask(invite); a.OK || !a.Back || a.Why != older+end || len(p.files()) != 1 {
+			t.Errorf("%s: %+v, want %q", on, a, older+end)
+		}
+		// The files have another ssh too, so the machine is closed before anything else.
+		p.put("machines.d/linux-9.toml", onlyNode+itsRunner+"ssh = \"old-box\"\n")
+		if a := p.ask(agree); a.OK || a.Back || !strings.HasSuffix(a.Why, ". And "+older+end) {
+			t.Errorf("%s: %+v, want %q", on, a, older+end)
+		}
+	}
+}
+
+// A job gets a seat on the lost machine, or ends there, while it is waited until the controller has closed the other one. What is said is right at the end.
+func TestAJobDuringTheWait(t *testing.T) {
+	const no, yes = "Do not restart the controller yet: j8 has a seat on linux-7", "systemctl --user restart dmc-controller.service"
+	job := []view.Job{{ID: "j8", Machine: "linux-7"}}
+	for _, c := range []struct {
+		want string
+		old  bool
+	}{{Agree, false}, {Agree, true}, {Invite, true}} {
+		for _, comes := range []bool{true, false} {
+			p := newPlace(t)
+			p.door()
+			p.put("machines.d/linux-7.toml", strings.ReplaceAll(onlyNode, "linux-9", "linux-7"))
+			p.put("machines.d/linux-9.toml", onlyNode+itsRunner)
+			p.Restart(context.Background())
+			os.Remove(p.path("linux-7.toml"))
+			if c.want == Agree {
+				p.put("machines.d/linux-9.toml", onlyNode+itsRunner+"ssh = \"old-box\"\n")
+			}
+			before, after, says, never := job, []view.Job(nil), yes, no
+			if comes {
+				before, after, says, never = nil, job, no, yes
+			}
+			p.old, p.jobs = c.old, before
+			p.later = func() { p.later = func() { p.jobs = after } } // with the first look of the wait
+			if a := p.ask(Ask{Want: c.want, Machine: "linux-9", Kind: "linux"}); a.OK || !strings.Contains(a.Why, says) || strings.Contains(a.Why, never) {
+				t.Errorf("%+v, it comes: %v: %q", c, comes, a.Why)
+			}
 		}
 	}
 }

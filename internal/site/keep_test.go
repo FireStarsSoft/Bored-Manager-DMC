@@ -504,7 +504,7 @@ func TestRemovingWithoutAController(t *testing.T) {
 	p.refuses = nil
 	p.ok(Ask{Want: Put, New: true, Machine: "win-2", Plan: planned("win-2", "windows", true)})
 	p.foreign, p.restarts = true, 0
-	p.refused(Ask{Want: Remove, Machine: "win-2"}, "does not run as the user service", "nothing was changed")
+	p.refused(Ask{Want: Remove, Machine: "win-2"}, "does not run as the user service", "; the file of win-2 was not changed, and its mark stays")
 	if p.restarts != 0 || p.files()["win-2.toml"] == "" {
 		t.Errorf("%d restarts, %q", p.restarts, p.files())
 	}

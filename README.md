@@ -160,6 +160,7 @@ ssh    = "linux-2"
   not start.
 - To take a machine away, delete its file and restart the controller. While a job has a seat there, the controller does not
   start without that machine: it names the job. Put the file back until the job has ended.
+  A job on any other machine that the files no longer have stops it too, so look at `dmc queue` before the restart.
 - When a machine of that name comes back later, a pause is forgotten, and what `dmc allow` gave is not. To take that back, run
   `dmc allow <machine> --project <project> --until 2000-01-01` before you delete the file.
 

@@ -2,6 +2,7 @@ package site
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
+	"github.com/FireStarsSoft/DevMachinesController/internal/view"
 )
 
 // Two files of the folder that belong to no machine. The controller does not read them.
@@ -80,11 +82,18 @@ func (s *Site) restore(name string, before []byte) error {
 	return nil
 }
 
+// byHand completes what own says about a machine that dmc does not take out. a is what the controller says; nil: it is asked now.
+func (s *Site) byHand(ctx context.Context, m *conf.Machines, a *view.Answer, why error) error {
+	if a == nil {
+		a, _ = s.Service.Look(ctx)
+	}
+	return fmt.Errorf("%w%s", why, thenRestart(m, a))
+}
+
 // own returns the file in the folder that has a machine, with all that belongs to it and nothing else. When there is none, the error says
-// what somebody has to do by hand to take the machine out.
+// what somebody has to do by hand to take the machine out, and byHand adds how that ends.
 func (s *Site) own(m *conf.Machines, name string) (string, error) {
 	tree, home := m.Tree(name), m.Homes[name]
-	const restart = ", and restart the controller: systemctl --user restart " + unitName
 	if inFolder(home) == "" {
 		// Its runners can stand elsewhere: dmc agent add gives one that was only measured a file for them.
 		more := ""
@@ -93,10 +102,10 @@ func (s *Site) own(m *conf.Machines, name string) (string, error) {
 				more += ", with [runner." + r.Name + "] in " + f
 			}
 		}
-		return "", fmt.Errorf("%s stands in machines.toml, which dmc does not change. When no job has a seat there, take it out yourself%s%s", name, more, restart)
+		return "", fmt.Errorf("%s stands in machines.toml, which dmc does not change. When no job has a seat there, take it out yourself%s", name, more)
 	}
 	if !canMark(name) && m.Sched.TakesJobs(name) {
-		return "", fmt.Errorf("%q cannot be a part of the name of a file, so dmc cannot close it before it takes it out. When no job has a seat there, take it out of %s yourself%s", name, home, restart)
+		return "", fmt.Errorf("%q cannot be a part of the name of a file, so dmc cannot close it before it takes it out. When no job has a seat there, take it out of %s yourself", name, home)
 	}
 	other := ""
 	for _, c := range m.Sched.Machines {
@@ -110,10 +119,10 @@ func (s *Site) own(m *conf.Machines, name string) (string, error) {
 		}
 	}
 	if other != "" {
-		return "", fmt.Errorf("%s also has %s, so dmc does not remove it. When no job has a seat on %s, take that out there yourself%s", home, other, name, restart)
+		return "", fmt.Errorf("%s also has %s, so dmc does not remove it. When no job has a seat on %s, take that out there yourself", home, other, name)
 	}
 	if _, err := conf.TryMachines(s.Config, inFolder(home), nil); err != nil {
-		return "", fmt.Errorf("without %s the configuration cannot be used: %w. When no job has a seat on %s, take it out yourself, with all that names it%s", home, err, name, restart)
+		return "", fmt.Errorf("without %s the configuration cannot be used: %w. When no job has a seat on %s, take it out yourself, with all that names it", home, err, name)
 	}
 	return inFolder(home), nil
 }

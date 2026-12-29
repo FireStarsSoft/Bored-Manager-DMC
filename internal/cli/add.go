@@ -1353,6 +1353,13 @@ func (a *adding) remove(ctx context.Context) error {
 			return err
 		}
 		if m != nil && !m.Untested && a.takes(v) {
+			job, err := a.homeless(ctx)
+			if err != nil {
+				return &failure{codeAway, fmt.Errorf("the controller has not closed %s, so a new job can still go there. How to go on is not known now: %w. Type dmc agent remove %s again", a.name, err, a.name)}
+			}
+			if job != nil {
+				return &failure{codeAway, fmt.Errorf("the controller has not closed %s, so a new job can still go there. Its dmc can be older than this one, but do not restart the controller yet: %s. Then type this again", a.name, site.NoStart(job))}
+			}
 			return &failure{codeAway, fmt.Errorf("the controller has not closed %s, so a new job can still go there. Its dmc can be older than this one; on its machine: systemctl --user restart dmc-controller.service. Then type this again", a.name)}
 		}
 	}
@@ -1382,6 +1389,14 @@ func (a *adding) remove(ctx context.Context) error {
 		return errShut
 	}
 	if !k.There {
+		job, err := a.homeless(ctx)
+		if err != nil {
+			return &failure{codeAway, fmt.Errorf("the file of %s is gone already, but the controller still runs with it, closed. How to go on is not known now: %w. Type dmc agent remove %s again", a.name, err, a.name)}
+		}
+		if job != nil {
+			a.tell("The file of %s is gone already, but the controller still runs with it, closed. Do not restart the controller yet: %s. Then type dmc agent remove %s again.", a.name, site.NoStart(job), a.name)
+			return errShut
+		}
 		a.tell("The file of %s is gone already, but the controller still runs with it, closed. On its machine: systemctl --user restart dmc-controller.service. Then type dmc agent remove %s again. What is left after that, for you to clean up:", a.name, a.name)
 		a.leftovers()
 		return errShut
@@ -1412,6 +1427,28 @@ func (a *adding) seats() (left bool, err error) {
 		a.tell("When they are over, type dmc agent remove %s again. dmc drop <id> removes one that is stuck.", a.name)
 	}
 	return left, nil
+}
+
+// homeless returns the first job with a seat on a machine that the files do not have, whichever that is; nil: there is none. With one the controller
+// would not start again.
+func (a *adding) homeless(ctx context.Context) (*view.Job, error) {
+	q, err := a.d.look(site.Seats)
+	if err != nil {
+		return nil, err
+	}
+	for i, j := range q.Running {
+		r, err := a.far.ask(ctx, site.Ask{Want: site.Look, Machine: j.Machine})
+		if err != nil {
+			return nil, err
+		}
+		if r.Look == nil {
+			return nil, a.far.stranger()
+		}
+		if !r.Look.There || r.Look.Machine != j.Machine { // it also takes an ID, and that can be the name of a machine from before
+			return &q.Running[i], nil
+		}
+	}
+	return nil, nil
 }
 
 // takeOut takes the file of the machine away.

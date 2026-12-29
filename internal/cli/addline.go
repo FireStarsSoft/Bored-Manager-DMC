@@ -155,7 +155,7 @@ func (e entry) text() (string, error) {
 		return "", fmt.Errorf("%q, the value of %s, does not fit into a configuration of ssh: only letters, digits, dot, - and _ do. Change it there, then type dmc agent add %s again", e.alias, e.aliasIn, e.machine)
 	}
 	if !plainName.MatchString(e.machine) {
-		return "", fmt.Errorf("%q, the name of a machine in %s, does not fit into a configuration of ssh: only letters, digits, dot, - and _ do. Change it there, and restart the controller", e.machine, e.machineIn)
+		return "", fmt.Errorf("%q, the name of a machine in %s, does not fit into a configuration of ssh: only letters, digits, dot, - and _ do. Change it there, then type dmc agent add with the new name: it says when to restart the controller", e.machine, e.machineIn)
 	}
 	program := filepath.ToSlash(e.program)
 	if strings.ContainsAny(program, "\"\r\n") {
