@@ -46,7 +46,7 @@ func processes(t *testing.T) map[int]one {
 
 // born is when a process was started; 0: there is none, or it is none of this user.
 func born(pid int) uint64 {
-	h, err := win.OpenProcess(win.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	h, err := win.OpenProcess(win.PROCESS_QUERY_LIMITED_INFORMATION|win.SYNCHRONIZE, false, uint32(pid)) // the second is for the wait in bornOf
 	if err != nil {
 		return 0
 	}
