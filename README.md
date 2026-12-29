@@ -2,10 +2,8 @@
 
 A queue and seats for heavy jobs on a few shared development machines.
 
-> **Status: early.** Earlier versions have run on three machines. What is new in 0.3.0 (the door, `dmc-agent`,
-> `dmc run --there`) has not been tried between two real machines outside its tests.
->
-> This version is not integrated with Bored Manager yet.
+> **Status: early.** It runs on four machines. The door, `dmc-agent` and `dmc run --there` have been used with one Windows
+> laptop so far, for short jobs; with Linux behind the door only in tests. It is not integrated with Bored Manager yet.
 
 ## The problem
 
