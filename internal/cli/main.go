@@ -14,6 +14,7 @@ import (
 
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/host"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/program"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
@@ -111,6 +112,7 @@ var commands = []command{
 
 // Main runs one command and returns the exit code of the program.
 func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	program.Disinherit()
 	s := streams{stdin, stdout, stderr}
 	if len(args) == 0 {
 		fmt.Fprint(stderr, brief)

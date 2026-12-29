@@ -1,5 +1,7 @@
 // Package program finds the program of a command and writes its command line, so that every argument arrives as it was given. No shell
 // stands between. dmc run does it for a command here, and the holder on another machine for one that was sent there.
+//
+// It also takes from the environment what must not reach a program that is started, see [Disinherit].
 package program
 
 import (
