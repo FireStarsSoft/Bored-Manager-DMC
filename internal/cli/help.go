@@ -30,7 +30,7 @@ from the controller, 75 it still waits: dmc run --ticket j142 -- ./ci/e2e.sh
 After a restart, or in a new session: dmc mine --project shop
 
 Commands:
-  jobs      run, lease, wait, release, cancel
+  jobs      run, lease, wait, attach, stop, release, cancel
   look      queue, machines, job, mine, history, screen, probe
   owner     pause, resume, allow, drop, speedtest
   services  controller, door, agent, gateway
@@ -57,9 +57,9 @@ right now, 5 another dmc run works in its seat, 76 its machine restarted.
 
 --there runs the command on the machine of the seat, without a shell: --there --
 bash -s < job.sh. It starts in $DMC_DIR, the folder of the project on a drive
-there ($DMC_DRIVE), and $TMPDIR goes when it ends. When the line breaks or this
-dmc run is gone, it goes on. After 30 minutes alone it is suspended, and ended
-after 24 hours of that: exit code 76, as when it is lost. Ctrl-C ends it.
+there ($DMC_DRIVE), and $TMPDIR goes when it ends. Ctrl-C or dmc stop <id> ends
+it. Cut off, it goes on: dmc attach <id> comes back to it. After 30 minutes it
+is suspended, and ended 24 hours later (code 76), if dmc job says nothing else.
 
 Ctrl-C or SIGTERM while it waits: the job keeps its place. Go on with
 dmc run --ticket <id> -- <command>. A dmc run inside another one works in the
@@ -89,6 +89,36 @@ is parked after 2 minutes: it lets others pass, and keeps its place for
 
 const moreJob = `The line warning=overheated means: the machine is far too hot, stop the work.
 Exit code 76: the machine of the job restarted, look at what was left behind.
+`
+
+const moreAttach = `Type it on the computer that sent the job, when its dmc run is gone. It prints
+all that the job has printed, follows it to its end, gives the seat back, and
+ends with the exit code of the command and a line DMC_RESULT, as dmc run does.
+What it has fetched is then deleted over there; without it that is kept for
+7 days. Ctrl-C ends the job.
+
+Exit code 125: there is no end to tell, and code= has the reason: 3 nothing was
+sent with --there, or not from here; 4 somebody has fetched it before; 5 its
+dmc run is still there, or only a part of its stdin had arrived: then end it
+with dmc stop <id>; 69 no answer from that computer.
+Exit code 76: look at what is left before you run it again. The job was ended
+because nobody came back to it for too long, or it is lost, or it was a script
+of several steps here: then each step is shown with its code, and what would
+have come after them was not done.
+`
+
+const moreStop = `The command gets a Ctrl-C (Windows: Ctrl-Break) and has 10 seconds to clean up.
+Then it is ended with everything that it has started; a second dmc stop does
+that at once. A suspended job wakes up for it. Containers go on: a script that
+starts some has to stop them when it is told to end. Who is connected to the job
+stays that and gets its output and its exit code.
+
+Exit code 0: nothing of it runs any more; 3: it was not sent with --there, has
+not started there yet, or you may not give its seat back; 4: no such job;
+5: what ran has ended, but a dmc run still has its seat: a script that sends
+steps goes on, and has to be ended where it was typed; 69: no answer from that
+computer; 75: it has not ended yet. The one who sits at that computer types
+dmc-agent stop <id>.
 `
 
 const moreMachine = `<machine> is its ID or its name, as in dmc machines.

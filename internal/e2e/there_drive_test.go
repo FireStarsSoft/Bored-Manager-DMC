@@ -108,3 +108,65 @@ func TestStepsOnOneDrive(t *testing.T) {
 		t.Errorf("%q", found)
 	}
 }
+
+// The job has ended alone, and then its drive goes. Nobody says that the job is unknown or lost, nothing is started, and its seat stays. When
+// the drive is back, somebody else can fetch the output and the exit code from it, also when it has left the list.
+func TestAttachWhileTheDriveIsAway(t *testing.T) {
+	t.Parallel()
+	d := newDesk(t)
+	c := d.withDrives()
+	p := c.goes(append([]string{"--there", "--drive", "two"}, d.work("first")...)...)
+	id := p.id()
+	d.begins("first")
+	p.kill()
+	d.end("first", 7)
+	move := func(from, to string) {
+		t.Helper()
+		d.until("the drive is moved", func() string { // on Windows when the holder has gone
+			if err := os.Rename(from, to); err != nil {
+				return err.Error()
+			}
+			return ""
+		})
+	}
+	d.until("the end over there", func() string {
+		b, err := os.ReadFile(filepath.Join(c.drive("two"), ".dmc", c.project+"-"+id, "job.json"))
+		if err != nil || !strings.Contains(string(b), `"state":"ended"`) {
+			return fmt.Sprintf("%s, %v", b, err)
+		}
+		return ""
+	})
+	move(c.drive("two"), c.drive("pulled"))
+
+	away := id + " has its place on the drive two, and that is not there"
+	b := c.dmc("attach", id)
+	b.ends(125, "started=yes state=running exit=none code=69")
+	b.says(away)
+	s := c.dmc("stop", id)
+	if s.code() != 69 {
+		t.Errorf("dmc stop: code %d", s.code())
+	}
+	s.says(away)
+	if text, code := c.agentStop(id); code != 69 || !strings.Contains(text, away) {
+		t.Errorf("dmc-agent stop: code %d, %s", code, text)
+	}
+	if out, errs, code := c.types("", "drive", "remove", "two"); code != 1 || !strings.Contains(out+errs, "nobody can tell whether these jobs have ended on it: "+id+" of "+c.project) {
+		t.Errorf("drive remove two: code %d, %s%s", code, out, errs)
+	}
+	if j := d.find(id); j.Phase != view.PhaseRunning {
+		t.Errorf("its seat has gone: %s %s", j.Phase, j.Result)
+	}
+	file := c.file("agent.toml")
+	text, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, text[:strings.LastIndex(string(text), "[[drive]]")], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	move(c.drive("pulled"), c.drive("two"))
+	b = c.dmc("attach", id)
+	b.ends(7, "id="+id+" started=yes state=released exit=7 code=0")
+	b.says("the work is done")
+	d.ended(id, view.ResultFailed)
+}

@@ -21,10 +21,28 @@ type record struct {
 	Machine string    `json:"machine"`         // of the seat
 	Drive   string    `json:"drive,omitempty"` // the name of the one with this file
 	Key     string    `json:"key"`
-	Made    time.Time `json:"made"`
+	Made    time.Time `json:"made"`  // not rounded: the steps of a job are shown in this order
 	State   string    `json:"state"` // see below
 	Since   time.Time `json:"since"` // of that
 	End     *State    `json:"end,omitempty"`
+	alone
+}
+
+// alone is what becomes of a command without a caller, for those who look. The holder goes by its own clock and not by this.
+// The times are UTC and whole seconds, and one that does not count is absent.
+type alone struct {
+	Cut      time.Time `json:"cut,omitzero"`      // the last word of the caller was heard then
+	Suspends time.Time `json:"suspends,omitzero"` // also absent when it will not be, as far as is known now
+	Ends     time.Time `json:"ends,omitzero"`     // only of one that is suspended
+	// Stays is also said while somebody is connected: without a caller it would run on to its end, whatever agent.toml says, because its work
+	// goes on in WSL or in a container, or because this computer cannot suspend.
+	Stays bool `json:"stays,omitempty"`
+}
+
+// near tells whether two say the same: a time that is worked out again can come out a second beside the first one.
+func (a alone) near(b alone) bool {
+	same := func(x, y time.Time) bool { return x.IsZero() == y.IsZero() && x.Sub(y).Abs() <= time.Second }
+	return same(a.Cut, b.Cut) && same(a.Suspends, b.Suspends) && same(a.Ends, b.Ends) && a.Stays == b.Stays
 }
 
 // The states of a record, besides the words of State.What. All of them have the key, and they only follow each other downwards. Who
@@ -37,8 +55,8 @@ type record struct {
 //	ended                its output waits, or is being sent    likewise, and dmc-agent job sends it
 //	taken                is about to go                        nothing is left but this file
 //
-// A command is started in one place only: by a holder with the lock that has read claimed, and has written running before. So a request
-// that comes late or twice finds one of the lower lines, and starts nothing. To say for certain that a command never ran and never will,
+// A command is started in one place only: by a holder with the lock that has read claimed, has the leave of [Options.begins], and has written
+// running before. So a request that comes late or twice finds one of the lower lines, and starts nothing. To say for certain that a command never ran and never will,
 // taken is written first; then a holder or a request that is still on its way finds that. The program can die behind each step: what
 // stands there then is a line with a free lock.
 //
@@ -61,8 +79,11 @@ const (
 	folderTemp = "tmp" // the temporary files of the command, see clearTemp
 )
 
+// These three are only replaced by tests, for a drive that hangs. writes is called before a file is written.
+var readFile, openFile, writes = os.ReadFile, os.Open, func(path string) {}
+
 func readRecord(dir string) (r record, err error) {
-	b, err := os.ReadFile(filepath.Join(dir, fileJob))
+	b, err := readFile(filepath.Join(dir, fileJob))
 	if err == nil {
 		err = json.Unmarshal(b, &r)
 	}
@@ -84,6 +105,7 @@ func save(dir, name string, v any) error {
 	}
 	path := filepath.Join(dir, name)
 	half := path + ".tmp"
+	writes(half)
 	f, err := os.OpenFile(half, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
@@ -122,7 +144,7 @@ func (o Options) claim(q Request) error {
 		return err
 	}
 	now := time.Now().UTC().Round(time.Second)
-	r := record{Hold: Language, Name: q.Name, Machine: q.Machine, Drive: o.drive, Key: q.Key, Made: now, State: claimed, Since: now}
+	r := record{Hold: Language, Name: q.Name, Machine: q.Machine, Drive: o.drive, Key: q.Key, Made: time.Now().UTC(), State: claimed, Since: now}
 	err := r.write(half)
 	if err == nil {
 		there := false
@@ -178,7 +200,12 @@ func again(do func() error) error {
 // last is what the end of a command that was taken says to its own key.
 func (r record) last() State {
 	if r.End == nil || r.End.What == Ended {
-		return State{What: Lost, Why: "it has ended, and what it has printed was fetched before"}
+		var s State
+		if r.End != nil {
+			s = *r.End
+		}
+		s.What, s.Past, s.Why = Lost, true, "it has ended, and what it has printed was fetched before"
+		return s
 	}
 	return *r.End
 }
@@ -228,6 +255,11 @@ func (o Options) sweep() {
 			}
 			continue
 		}
+		if n, ok := NameOf(dir); ok { // its lock is on the drive, and is free when that was away for a moment
+			if works, _ := o.alive(n); works {
+				continue
+			}
+		}
 		r, err := readRecord(dir)
 		if err == nil { // also of one that is claimed: its holder can have died right before the start
 			clearLeft(dir, r.Key)
@@ -240,7 +272,7 @@ func (o Options) sweep() {
 		case r.State == claimed:
 			most = min(most, halfDone)
 		}
-		if !overdue(dir, at, most) || hasTemp(dir) { // what could not be cleared must not go with the rest: see clearTemp
+		if !overdue(dir, at, most, oldFor) || hasTemp(dir) { // what could not be cleared must not go with the rest: see clearTemp
 			continue
 		}
 		if free, err := lock(dir); err == nil { // else its holder lives
@@ -256,8 +288,8 @@ func (o Options) sweep() {
 	}
 }
 
-// overdue tells whether what stands in a folder, and is from this time, was seen as too old for long enough.
-func overdue(dir string, at time.Time, most time.Duration) bool {
+// overdue tells whether what stands in a folder, and is from this time, was seen as too old for so long.
+func overdue(dir string, at time.Time, most, long time.Duration) bool {
 	mark := filepath.Join(dir, fileOld)
 	if time.Since(at) <= most {
 		os.Remove(mark)
@@ -269,7 +301,7 @@ func overdue(dir string, at time.Time, most time.Duration) bool {
 		os.WriteFile(mark, nil, 0o600)
 		return false
 	}
-	return time.Since(i.ModTime()) >= oldFor
+	return time.Since(i.ModTime()) >= long
 }
 
 // newest is when something in a folder has changed last, except the mark of Sweep.
@@ -289,12 +321,21 @@ func newest(dir string) (at time.Time) {
 // errBusy is what lock says while a holder lives.
 var errBusy = errors.New("its holder is at work")
 
-// lockSoon is lock for one who knows that nobody has it for long.
-func lockSoon(dir string) (free func(), err error) { return lockWithin(dir, 2*time.Second) }
+// lock takes the folder of a record or of a seat. The system gives it back when this process ends, however it ends.
+func lock(dir string) (free func(), err error) { return lockFile(filepath.Join(dir, fileLock)) }
+
+// soon is how long somebody waits for a lock that nobody has for long.
+const soon = 2 * time.Second
+
+func lockSoon(dir string) (free func(), err error) { return lockWithin(dir, soon) }
 
 func lockWithin(dir string, most time.Duration) (free func(), err error) {
-	free, err = lock(dir)
-	for end := time.Now().Add(most); errors.Is(err, errBusy) && time.Now().Before(end); free, err = lock(dir) {
+	return lockFileWithin(filepath.Join(dir, fileLock), most)
+}
+
+func lockFileWithin(path string, most time.Duration) (free func(), err error) {
+	free, err = lockFile(path)
+	for end := time.Now().Add(most); errors.Is(err, errBusy) && time.Now().Before(end); free, err = lockFile(path) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	return free, err

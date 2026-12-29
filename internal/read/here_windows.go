@@ -22,7 +22,7 @@ func Here(o Options) (Reader, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &win{disk: disk{path: o.Disk, free: free}, drives: newDrives(o, lookAt, kindOf), boot: boot}, nil
+	return &win{disk: disk{path: o.Disk, free: free}, drives: newDrives(o, lookAt, kindOf), boot: boot, jobs: o.Jobs}, nil
 }
 
 // WSL returns the reader of the virtual machine that all distributions share. It does not have to run now. Disk is a path inside
@@ -49,6 +49,7 @@ type win struct {
 	disk   disk
 	drives *drives // nil: there is only disk
 	boot   string
+	jobs   func() []string // see Options.Jobs
 	meter  meter
 }
 
@@ -60,6 +61,9 @@ func (w *win) Read(ctx context.Context, _ bool) (Round, error) {
 	if err == nil {
 		k.boot = w.boot
 		err = k.room(ctx, &w.disk, w.drives)
+	}
+	if err == nil && w.jobs != nil {
+		k.units = jobs(w.jobs())
 	}
 	if err != nil {
 		w.meter = meter{}

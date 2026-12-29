@@ -242,6 +242,13 @@ type Job struct {
 	Sign     time.Time `json:"sign,omitzero"`       // the last one of that command
 	Position int       `json:"position,omitempty"`  // in the queue, from 1
 
+	// These four are of a job of dmc run --there to which nobody is connected. Absent: somebody is, or the time does not come.
+	Cut       time.Time `json:"cut,omitzero"`       // when its caller was heard last
+	Suspends  time.Time `json:"suspends,omitzero"`  // when it will be suspended if nobody comes back
+	Suspended time.Time `json:"suspended,omitzero"` // since when it is
+	Ends      time.Time `json:"ends,omitzero"`      // when it will be ended then
+	Held      *Held     `json:"held,omitempty"`     // only of a job of dmc run --there whose command works, also while somebody is connected
+
 	Choices    []Choice `json:"choices"`              // while it waits; in a list only of the first 100, so null does not mean that there is none
 	HoldsUp    []HeldUp `json:"holds_up"`             // likewise, and among these 100; only in what a read command prints
 	Notices    []string `json:"notices"`              // what the job should know, such as a request far above the use of earlier runs
@@ -265,11 +272,21 @@ type HeldUp struct {
 	Runner string `json:"runner"`
 }
 
+// Held says what becomes of a job of dmc run --there when nobody is connected to it, in seconds.
+type Held struct {
+	Suspend *int64 `json:"suspend_s,omitempty"` // it goes on for so long, and is then suspended; absent: it goes on to its end
+	End     *int64 `json:"end_s,omitempty"`     // after so long suspended it is ended; absent: never
+	Stays   bool   `json:"stays,omitempty"`     // without Suspend: that is because of its work, and not because of the settings of its computer
+}
+
+// PartHeld is the Kind of a command of dmc run --there that is known to work, and whose use nobody has measured, as in WSL.
+const PartHeld = "held"
+
 // Part is a container or a unit of a job.
 type Part struct {
-	Kind    string  `json:"kind"` // container, unit
+	Kind    string  `json:"kind"` // container, unit, or see PartHeld
 	Name    string  `json:"name"`
-	Use     Amount  `json:"use"`
+	Use     Amount  `json:"use"`                 // 0 for PartHeld: not known
 	Limit   *Amount `json:"limit,omitempty"`     // 0: none for that resource; absent: not known
 	LimitBy string  `json:"limit_by,omitempty"`  // job, dmc; the controller fills it in, because an agent forgets it with a restart
 	OOM     int64   `json:"oom_kills,omitempty"` // how often something in it was killed for memory

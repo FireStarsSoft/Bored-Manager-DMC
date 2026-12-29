@@ -36,6 +36,7 @@ func TestStatus(t *testing.T) {
 	now := time.Now()
 	up := host.Status{Format: host.StatusFormat, At: now, Machine: "win-2", Address: "192.0.2.10:7443", State: host.Up, Since: now, Ping: 2300, Jobs: []host.Job{}}
 	with := func(change func(*host.Status)) host.Status { s := up; change(&s); return s }
+	clock := view.Clock(now, now, time.Local)
 	for name, c := range map[string]struct {
 		status host.Status
 		want   string
@@ -44,6 +45,10 @@ func TestStatus(t *testing.T) {
 		"quick": {with(func(s *host.Status) { s.Ping = 300 }), "win-2 is connected to 192.0.2.10:7443, less than 1 ms. No job runs here. It is only measured.\n"},
 		"jobs": {with(func(s *host.Status) { s.Jobs = []host.Job{{ID: "j1", Project: "demo"}, {ID: "j2", Project: "shop"}} }),
 			"win-2 is connected to 192.0.2.10:7443, 2 ms. Jobs here: j1 of demo, j2 of shop. It is only measured.\n"},
+		"jobs without their caller": {with(func(s *host.Status) {
+			s.Jobs = []host.Job{{ID: "j1", Project: "demo", Cut: now, Suspends: now}, {ID: "j2", Project: "shop", Cut: now, Suspended: now, Ends: now}, {ID: "j3", Project: "maps", Suspended: now}}
+		}), "win-2 is connected to 192.0.2.10:7443, 2 ms. Jobs here: j1 of demo (cut off at " + clock + ", suspends " + clock + "), j2 of shop (suspended since " + clock + ", ends " + clock +
+			", nobody is connected to it), j3 of maps (suspended since " + clock + ", nobody is connected to it). It is only measured.\n"},
 		"connections": {with(func(s *host.Status) { s.Carried = 2 }),
 			"win-2 is connected to 192.0.2.10:7443, 2 ms. No job runs here. It is only measured.\nSSH connections through this agent: 2. They end when it does.\n"},
 		"a report that was not used": {with(func(s *host.Status) { s.Why = "too old" }),
@@ -61,6 +66,11 @@ func TestStatus(t *testing.T) {
 			"  f                kind not known   not there: /f/jobs\n"},
 		"lost": {with(func(s *host.Status) { s.State, s.Since, s.Why = host.Lost, now.Add(-3*time.Minute), "nobody answers." }),
 			"win-2 is not connected to 192.0.2.10:7443, for 3 min now: nobody answers. The agent goes on trying.\n"},
+		"lost, with jobs": {with(func(s *host.Status) {
+			s.State, s.Since, s.Why = host.Lost, now.Add(-3*time.Minute), "nobody answers."
+			s.Jobs = []host.Job{{ID: "j1", Project: "demo"}, {ID: "j2", Project: "shop", Cut: now, Suspended: now, Ends: now}}
+		}), "win-2 is not connected to 192.0.2.10:7443, for 3 min now: nobody answers. The agent goes on trying. Jobs here: j1 of demo, j2 of shop (suspended since " + clock + ", ends " + clock +
+			", nobody is connected to it).\n"},
 		"new": {host.Status{Format: host.StatusFormat, At: now, State: host.New}, "This computer is not connected to a controller, and sends nothing. To connect it: dmc-agent connect\n"},
 		"a file that was wrong from the start": {host.Status{Format: host.StatusFormat, At: now, State: host.New, Wrong: files.Config + ": line 3"},
 			"This computer cannot connect, because its file is wrong. Correct it: " + files.Config + ": line 3\n"},

@@ -10,8 +10,8 @@ import (
 	"github.com/FireStarsSoft/DevMachinesController/internal/wire"
 )
 
-// work runs the command in the seat and says how it ended.
-func (r *runner) work() result {
+// work runs the command in the seat and says how it ended. gone is the state, when the seat is gone before the work has ended.
+func (r *runner) work(gone string) result {
 	r.quiet = true
 	r.ended = nil
 	there, far := r.o.Child.(*There)
@@ -26,8 +26,9 @@ func (r *runner) work() result {
 	r.exit = make(chan int64, 1)
 	go func() { r.exit <- r.o.Child.Wait() }()
 
-	r.say(wire.KindHold, r.held(), r.beat())
-	gone := "" // the state, when the seat is gone before the work has ended
+	if gone == "" {
+		r.say(wire.KindHold, r.held(), r.beat())
+	}
 	for {
 		switch e := r.next(); e.what {
 		case answered:
@@ -54,6 +55,9 @@ func (r *runner) work() result {
 		case exited:
 			if far {
 				return r.afar(there, gone)
+			}
+			if back, ok := r.o.Child.(*Back); ok {
+				return r.returned(back, gone)
 			}
 			state := gone
 			if state == "" {

@@ -17,7 +17,7 @@ import (
 )
 
 func TestTheReaderHasToFitTheSystem(t *testing.T) {
-	open := opener(func() conf.Agent { return conf.Agent{Distro: "docker-desktop"} }, nil, nil)
+	open := opener(func() conf.Agent { return conf.Agent{Distro: "docker-desktop"} }, nil, nil, nil)
 	r, err := open(wire.Watched{Name: "here", Kind: runtime.GOOS})
 	if err != nil {
 		t.Fatal(err)

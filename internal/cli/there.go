@@ -70,26 +70,37 @@ func wayTo(a *view.Answer, runner string) (link.Dialer, *view.Machine, error) {
 		return nil, nil, &failure{codeNever, fmt.Errorf("--there: nothing is known of the runner %s", runner)}
 	}
 	r := a.Runners[i]
+	m := outermost(a, r.Machine)
+	switch {
+	case m == nil:
+		return nil, nil, &failure{codeNever, fmt.Errorf("--there: nothing is known of the machine of %s", runner)}
+	case withoutAgent(m):
+		return nil, nil, &failure{codeNever, fmt.Errorf("--there needs dmc-agent on %s, and there is none. Leave --there out: then the command runs here, and has to go to $DMC_MACHINE by itself", m.Name)}
+	case r.SSH == "" || r.SSH == "local":
+		return nil, nil, &failure{codeNever, fmt.Errorf("--there: the runner %s has no ssh in the configuration of the controller, so there is no way to it", runner)}
+	}
+	return link.There(r.SSH, m.Kind == view.KindWindows), m, nil
+}
+
+// outermost is the computer around a machine.
+func outermost(a *view.Answer, name string) *view.Machine {
 	at := func(name string) *view.Machine {
 		if k := slices.IndexFunc(a.Machines, func(m view.Machine) bool { return m.Name == name }); k >= 0 {
 			return &a.Machines[k]
 		}
 		return nil
 	}
-	m := at(r.Machine)
+	m := at(name)
 	for range a.Machines {
 		if m == nil || m.Parent == "" {
 			break
 		}
 		m = at(m.Parent)
 	}
-	switch {
-	case m == nil:
-		return nil, nil, &failure{codeNever, fmt.Errorf("--there: nothing is known of the machine of %s", runner)}
-	case len(m.Drives) == 0 && isCurrent(m): // only dmc-agent lists drives
-		return nil, nil, &failure{codeNever, fmt.Errorf("--there needs dmc-agent on %s, and there is none. Leave --there out: then the command runs here, and has to go to $DMC_MACHINE by itself", m.Name)}
-	case r.SSH == "" || r.SSH == "local":
-		return nil, nil, &failure{codeNever, fmt.Errorf("--there: the runner %s has no ssh in the configuration of the controller, so there is no way to it", runner)}
-	}
-	return link.There(r.SSH, m.Kind == view.KindWindows), m, nil
+	return m
+}
+
+// withoutAgent: only dmc-agent lists drives. Of a machine that is away or in trouble nobody knows, and then the seat waits for it.
+func withoutAgent(m *view.Machine) bool {
+	return len(m.Drives) == 0 && isCurrent(m)
 }

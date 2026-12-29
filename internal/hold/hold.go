@@ -30,7 +30,8 @@ type Options struct {
 	Agent   int      // Windows: the process of the agent of this computer; 0: none runs
 	Version string
 	Times   Times
-	Look    func([]conf.Drive) []Seen // measures drives now, see [Seen]; nil: each is there, with all the room that there can be
+	Look    func([]conf.Drive) []Seen             // measures drives now, see [Seen]; nil: each is there, with all the room that there can be
+	Lives   func(unit string) (works, known bool) // asks the system whether something of a command runs; nil: it is really asked
 
 	base  string // the folder for jobs on one drive, see on; empty: that in Home
 	drive string // the name of that drive
@@ -49,6 +50,7 @@ type Times struct {
 	Inside  time.Duration   // between two looks at what could not be suspended
 	Sure    time.Duration   // so long a new time for the end has to stand in agent.toml before it can end a job
 	Room    time.Duration   // between two tries to write when the disk is full
+	Drive   time.Duration   // so long a drive may keep somebody waiting who comes back to a command, or asks for it
 	Keep    time.Duration   // the output after the end, when nobody comes for it
 }
 
@@ -57,7 +59,7 @@ func DefaultTimes() Times {
 	return Times{
 		Beat: 15 * time.Second, Silence: time.Minute, First: time.Minute,
 		Again: []time.Duration{time.Second, 2 * time.Second, 5 * time.Second, 10 * time.Second, 20 * time.Second, 30 * time.Second},
-		Grace: 10 * time.Second, Look: 2 * time.Second, Inside: 10 * time.Second, Sure: 30 * time.Second, Room: time.Second, Keep: 7 * 24 * time.Hour,
+		Grace: 10 * time.Second, Look: 2 * time.Second, Inside: 10 * time.Second, Sure: 30 * time.Second, Room: time.Second, Drive: 20 * time.Second, Keep: 7 * 24 * time.Hour,
 	}
 }
 
@@ -142,7 +144,9 @@ type tree interface {
 	ask() error               // to end by itself: Ctrl-Break, or SIGINT
 	kill()                    // all of it, also when it is suspended. It returns when nothing is left, or after some seconds
 	freeze(on bool) error     // errFirm: this computer cannot do it
+	probe() error             // the same answer, and nothing happens
 	names() ([]string, error) // of the programs in it
+	strays() []int            // processes of the command that have left it: freeze does not reach them
 	close()                   // when it has ended
 }
 

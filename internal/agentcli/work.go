@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
 	"github.com/FireStarsSoft/DevMachinesController/internal/hold"
 	"github.com/FireStarsSoft/DevMachinesController/internal/read"
+	"github.com/FireStarsSoft/DevMachinesController/internal/view"
 )
 
 // lookNow measures drives for a command that is about to start on one of them.
@@ -26,14 +28,11 @@ func lookNow(list []conf.Drive) (all []hold.Seen) {
 // that is away nobody can look: then it says which ones were sent there.
 func (c *driveCommand) jobsOn(u usedDrive) string {
 	var names []string
-	add := func(n hold.Name) {
-		if name := n.Job + " of " + n.Project; !slices.Contains(names, name) {
-			names = append(names, name)
-		}
-	}
 	if u.Gone != "" {
 		for _, n := range hold.Placed(hold.Options{Config: c.files.Config}, u.Folder) {
-			add(n)
+			if name := n.Job + " of " + n.Project; !slices.Contains(names, name) {
+				names = append(names, name)
+			}
 		}
 		if len(names) == 0 {
 			return ""
@@ -45,10 +44,43 @@ func (c *driveCommand) jobsOn(u usedDrive) string {
 		return fmt.Sprintf("Nobody can tell whether a job works on %s: %v.", u.Name, err)
 	}
 	for _, h := range list {
-		add(h.Name)
+		of := slices.DeleteFunc(slices.Clone(list), func(o hold.Held) bool { return o.Project != h.Project || o.Job != h.Job })
+		if name := named(h.Job, h.Project, together(of)); !slices.Contains(names, name) {
+			names = append(names, name)
+		}
 	}
 	if len(names) == 0 {
 		return ""
 	}
 	return fmt.Sprintf("At work on %s: %s.", u.Name, strings.Join(names, ", "))
+}
+
+// together is how the commands of one job stand. Nobody is connected to it when that is so for all of them, and what comes for it is what comes
+// for the last one.
+func together(list []hold.Held) (j view.Job) {
+	later := func(all ...time.Time) time.Time { return slices.MaxFunc(all, time.Time.Compare) }
+	still, stays, never := true, false, false
+	for _, h := range list {
+		switch {
+		case !h.Suspended.IsZero():
+			j.Suspended, j.Ends = later(j.Suspended, h.Suspended), later(j.Ends, h.Ends)
+			never = never || h.Ends.IsZero()
+		case h.Cut.IsZero():
+			return view.Job{}
+		default:
+			still, stays = false, stays || h.Suspends.IsZero()
+			j.Suspends = later(j.Suspends, h.Suspends)
+		}
+		j.Cut = later(j.Cut, h.Cut)
+	}
+	switch {
+	case !still:
+		j.Suspended, j.Ends = time.Time{}, time.Time{}
+		if stays {
+			j.Suspends = time.Time{}
+		}
+	case never:
+		j.Ends = time.Time{}
+	}
+	return j
 }

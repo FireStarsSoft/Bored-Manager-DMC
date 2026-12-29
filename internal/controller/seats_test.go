@@ -2,8 +2,10 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -25,14 +27,37 @@ func (u *unit) Runs(context.Context) error                         { return nil 
 func (u *unit) Restart(context.Context) error                      { u.restarts++; return nil }
 func (u *unit) Pause(context.Context, string, time.Duration) error { return nil }
 func (u *unit) Look(context.Context) (*view.Answer, error) {
-	o := u.d.owner()
-	defer o.Close()
-	a := o.queue()
+	a := u.d.allSeats()
 	return &a, nil
 }
 
+// allSeats asks as dmc agent add and remove do.
+func (d *desk) allSeats() (a view.Answer) {
+	d.Helper()
+	o := d.owner()
+	defer o.Close()
+	if err := json.Unmarshal(o.good(wire.KindRead, site.Seats).View, &a); err != nil {
+		d.Fatal(err)
+	}
+	return a
+}
+
+// alone is the work of a command of dmc run --there whose dmc run is gone: its agent says how it stands, and has nothing to measure for it.
+func alone(id string, change func(*wire.Work)) wire.Work {
+	w := wire.Work{ID: id, Parts: []view.Part{{Kind: view.PartHeld, Name: "dmc-shop-" + id}}, Heard: time.Now().Add(-time.Hour).UTC().Truncate(time.Second)}
+	if change != nil {
+		change(&w)
+	}
+	return w
+}
+
+func isSuspended(w *wire.Work) {
+	w.Suspended, w.Ends = w.Heard.Add(30*time.Minute), w.Heard.Add(24*time.Hour)
+}
+
 // Whatever makes this controller refuse to start without a machine is in its answer about the queue, and dmc agent add beside it sees it there: a
-// seat where nothing has begun, one at work, one whose command is gone, and one whose work comes to its end. A job that only waits is no reason.
+// seat where nothing has begun, one at work, one whose command is gone, one whose command goes on without its dmc run or is suspended or lost, and
+// one whose work comes to its end. A job that only waits is no reason.
 func TestEverySeatThatForbidsAStart(t *testing.T) {
 	const rest = `
 [node.win-1]
@@ -82,7 +107,24 @@ ssh = "linux-1"
 		"running":             {func(w *crew) { holds(w) }, "running", true},
 		"the command is gone": {func(w *crew) { holds(w).Close(); w.pass(10 * time.Minute) }, "running", true},
 		"the agent is silent": {func(w *crew) { holds(w).Close(); w.silent["linux-1"] = true; w.pass(time.Hour) }, "running", true},
-		"closing":             {func(w *crew) { holds(w).good(wire.KindDone, wire.Done{ID: "j1", Exit: exit(0)}) }, "closing", true},
+		"held": {func(w *crew) {
+			holds(w).Close()
+			w.works["linux-1"] = []wire.Work{alone("j1", nil)}
+			w.pass(time.Hour)
+		}, "running", true},
+		"suspended": {func(w *crew) {
+			holds(w).Close()
+			w.works["linux-1"] = []wire.Work{alone("j1", isSuspended)}
+			w.pass(time.Hour)
+		}, "running", true},
+		"lost": {func(w *crew) { // nothing works any more, and nobody has said an end
+			holds(w).Close()
+			w.works["linux-1"] = []wire.Work{alone("j1", nil)}
+			w.pass(time.Hour)
+			w.works["linux-1"] = nil
+			w.pass(10 * time.Minute)
+		}, "running", true},
+		"closing": {func(w *crew) { holds(w).good(wire.KindDone, wire.Done{ID: "j1", Exit: exit(0)}) }, "closing", true},
 		"over": {func(w *crew) {
 			holds(w).good(wire.KindDone, wire.Done{ID: "j1", Exit: exit(0)})
 			w.pass(time.Minute)
@@ -149,4 +191,31 @@ ssh = "linux-1"
 			})
 		})
 	}
+}
+
+// The limit in that question is not one for the seats: all of them are in the answer, also those whose dmc run is gone.
+func TestAllSeatsInOneAnswer(t *testing.T) {
+	work(t, nil, func(d *desk) {
+		w := d.staff()
+		for _, id := range []string{"j1", "j2", "j3", "j4"} {
+			c := w.command("c"+id, "win-1")
+			c.good(wire.KindSubmit, request(id, 1))
+			c.good(wire.KindHold, wire.Hold{ID: id})
+			c.Close()
+		}
+		w.works["linux-1"] = []wire.Work{alone("j1", nil), alone("j2", isSuspended), alone("j3", nil)}
+		w.pass(10 * time.Minute)
+		w.works["linux-1"] = w.works["linux-1"][:2] // j3 is lost, and nothing was ever seen of j4
+		w.pass(4 * time.Minute)
+		var all []string
+		for _, j := range d.allSeats().Running {
+			if j.Machine == "linux-1" && j.Phase == "running" && j.Cut.IsZero() == (j.ID > "j2") && j.Suspended.IsZero() == (j.ID != "j2") {
+				all = append(all, j.ID)
+			}
+		}
+		slices.Sort(all)
+		if got := strings.Join(all, " "); got != "j1 j2 j3 j4" {
+			t.Errorf("%s: %+v", got, d.allSeats().Running)
+		}
+	})
 }

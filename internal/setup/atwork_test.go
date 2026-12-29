@@ -143,7 +143,10 @@ func TestUninstallTakesWhatTheAgentHasWritten(t *testing.T) {
 	must(t, own.Save(b.files.Config))
 	jobs := filepath.Join(filepath.Dir(b.files.Config), "jobs")
 	record := filepath.Join(used, hold.Records, "shop-j142", "record.json")
-	mine := []string{filepath.Join(filepath.Dir(b.files.Key), "speed.json"), b.files.Pause, filepath.Join(jobs, "shop-j142", "where.json")}
+	mine := []string{filepath.Join(filepath.Dir(b.files.Key), "speed.json"), b.files.Pause}
+	for _, name := range []string{"where.json", "where-s1.json", "works", "works-s1", "lock"} { // the locks of what has ended stay with the rest
+		mine = append(mine, filepath.Join(jobs, "shop-j142", name))
+	}
 	for _, path := range append([]string{record}, mine...) {
 		must(t, os.MkdirAll(filepath.Dir(path), 0o700))
 		must(t, os.WriteFile(path, []byte("{}"), 0o600))
@@ -416,6 +419,7 @@ func TestTheFoldersOfOtherDrivesAreNamed(t *testing.T) {
 		path := filepath.Join(filepath.Dir(b.files.Config), "jobs", name, "where.json")
 		must(t, os.MkdirAll(filepath.Dir(path), 0o700))
 		must(t, os.WriteFile(path, w, 0o600))
+		must(t, os.WriteFile(filepath.Join(filepath.Dir(path), "works"), nil, 0o600)) // its lock, which names no drive
 	}
 	most, look, hangs := folderMost, lstat, make(chan struct{})
 	folderMost = 5 * time.Second // the others need only a moment, also on a busy computer
@@ -439,7 +443,7 @@ func TestTheFoldersOfOtherDrivesAreNamed(t *testing.T) {
 	b.has("the folder for jobs "+full+", which is not empty", "the folder for jobs "+away+", which cannot be looked at: its drive is not there",
 		"the folder for jobs "+slow+", which cannot be looked at: its drive does not answer",
 		"the folder for jobs "+locked+", which cannot be looked at: the device is not ready\n")
-	b.hasNot(empty)
+	b.hasNot(empty, "nobody can tell")
 	if !there(record) || !there(away) || !there(locked) || there(empty) {
 		t.Errorf("the output is there: %v, the folder of the drive that is away: %v, and the empty one: %v", there(record), there(away), there(empty))
 	}

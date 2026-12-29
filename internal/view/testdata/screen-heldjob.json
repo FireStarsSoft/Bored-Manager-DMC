@@ -1,0 +1,227 @@
+{
+ "format": 1,
+ "made": "2026-12-27T03:02:15Z",
+ "controller": {
+  "version": "0.1.0",
+  "started": "2026-12-20T01:14:03Z",
+  "machine": "lab-1",
+  "utc_offset_s": 25200,
+  "refresh_ms": 1000,
+  "times_s": {
+   "answer": 20,
+   "beat": 30,
+   "closed_door": 1800,
+   "door_window": 1800,
+   "grace": 120,
+   "head_start": 3600,
+   "holder_lost": 90,
+   "idle": 900,
+   "keep_finished": 604800,
+   "keep_parked": 86400,
+   "late": 35,
+   "load_window": 300,
+   "long_run": 14400,
+   "long_wait": 259200,
+   "stale": 15,
+   "tick": 5,
+   "warm_agent": 60,
+   "warm_boot": 300,
+   "warm_drop": 300
+  }
+ },
+ "machines": [
+  {
+   "name": "linux-1",
+   "id": "m3",
+   "host": "linux-1",
+   "address": "192.0.2.13",
+   "addresses": [
+    "192.0.2.13"
+   ],
+   "ping_ms": 0.4,
+   "kind": "linux",
+   "open": true,
+   "read": "2026-12-27T03:02:13Z",
+   "total": {
+    "cpu_milli": 64000,
+    "mem_bytes": 68719476736
+   },
+   "reserve": {
+    "cpu_milli": 2000,
+    "mem_bytes": 2147483648
+   },
+   "outside": {
+    "cpu_milli": 11000,
+    "mem_bytes": 35970351104
+   },
+   "held": {
+    "cpu_milli": 26000,
+    "mem_bytes": 27917287424
+   },
+   "free": {
+    "cpu_milli": 25000,
+    "mem_bytes": 2684354560
+   },
+   "disk_free_bytes": 225485783040,
+   "min_disk_bytes": 16106127360,
+   "restarts": 0,
+   "agent": "0.1.0"
+  }
+ ],
+ "runners": [
+  {
+   "name": "linux-1",
+   "machine": "linux-1",
+   "labels": [
+    "linux",
+    "x64",
+    "docker",
+    "kvm"
+   ],
+   "ssh": "linux-1"
+  }
+ ],
+ "strays": [],
+ "running": [
+  {
+   "id": "j151",
+   "project": "game",
+   "name": "soak",
+   "description": "Lobby server with forty players until morning",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "linux"
+   ],
+   "phase": "running",
+   "why": "linux-1 fits",
+   "asked": {
+    "cpu_milli": 4000,
+    "mem_bytes": 8589934592
+   },
+   "given": {
+    "cpu_milli": 4000,
+    "mem_bytes": 8589934592
+   },
+   "used": {
+    "cpu_milli": 0,
+    "mem_bytes": 5476083302
+   },
+   "peak": {
+    "cpu_milli": 3520,
+    "mem_bytes": 6023691633
+   },
+   "runner": "linux-1",
+   "machine": "linux-1",
+   "parts": [
+    {
+     "kind": "unit",
+     "name": "dmc-game-j151.service",
+     "use": {
+      "cpu_milli": 0,
+      "mem_bytes": 5476083302
+     },
+     "limit": {
+      "cpu_milli": 0,
+      "mem_bytes": 0
+     }
+    }
+   ],
+   "command": false,
+   "sign": "2026-12-27T02:01:07Z",
+   "cut": "2026-12-27T02:01:07Z",
+   "suspended": "2026-12-27T02:31:08Z",
+   "ends": "2026-12-28T02:31:08Z",
+   "choices": null,
+   "holds_up": null,
+   "notices": [],
+   "arrived": "2026-12-27T01:50:09Z",
+   "granted": "2026-12-27T01:50:09Z",
+   "started": "2026-12-27T01:50:11Z",
+   "waited_s": 0,
+   "ran_s": 4324,
+   "moments": null
+  }
+ ],
+ "waiting": [],
+ "ended": null,
+ "ended_count": 0,
+ "job": {
+  "id": "j151",
+  "project": "game",
+  "name": "soak",
+  "description": "Lobby server with forty players until morning",
+  "from": "win-1",
+  "important": false,
+  "need": [
+   "linux"
+  ],
+  "phase": "running",
+  "why": "linux-1 fits",
+  "asked": {
+   "cpu_milli": 4000,
+   "mem_bytes": 8589934592
+  },
+  "given": {
+   "cpu_milli": 4000,
+   "mem_bytes": 8589934592
+  },
+  "used": {
+   "cpu_milli": 0,
+   "mem_bytes": 5476083302
+  },
+  "peak": {
+   "cpu_milli": 3520,
+   "mem_bytes": 6023691633
+  },
+  "runner": "linux-1",
+  "machine": "linux-1",
+  "parts": [
+   {
+    "kind": "unit",
+    "name": "dmc-game-j151.service",
+    "use": {
+     "cpu_milli": 0,
+     "mem_bytes": 5476083302
+    },
+    "limit": {
+     "cpu_milli": 0,
+     "mem_bytes": 0
+    }
+   }
+  ],
+  "command": false,
+  "sign": "2026-12-27T02:01:07Z",
+  "cut": "2026-12-27T02:01:07Z",
+  "suspended": "2026-12-27T02:31:08Z",
+  "ends": "2026-12-28T02:31:08Z",
+  "choices": null,
+  "holds_up": null,
+  "notices": [],
+  "arrived": "2026-12-27T01:50:09Z",
+  "granted": "2026-12-27T01:50:09Z",
+  "started": "2026-12-27T01:50:11Z",
+  "waited_s": 0,
+  "ran_s": 4324,
+  "moments": [
+   {
+    "time": "2026-12-27T01:50:09Z",
+    "what": "queued"
+   },
+   {
+    "time": "2026-12-27T01:50:09Z",
+    "what": "granted"
+   },
+   {
+    "time": "2026-12-27T01:50:11Z",
+    "what": "running"
+   },
+   {
+    "time": "2026-12-27T02:02:37Z",
+    "what": "command-gone"
+   }
+  ]
+ },
+ "works": null,
+ "load": null
+}

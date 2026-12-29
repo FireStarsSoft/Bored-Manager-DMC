@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strconv"
 	"strings"
 	"syscall"
 
@@ -60,7 +59,7 @@ func (t *There) Start(env []string) error {
 			env[i] = "DMC_MACHINE=local" // it is there already
 		}
 	}
-	t.say(fmt.Sprintf("the command of %s runs on %s and goes on there when this program is gone. To end it: dmc stop %s", name.Job, cmp.Or(t.seat.SSH, t.seat.Machine), name.Job))
+	t.say(fmt.Sprintf("the command of %s runs on %s and does not end with this program: dmc job %s says how it goes on then. To come back to it: dmc attach %s. To end it: dmc stop %s", name.Job, cmp.Or(t.seat.SSH, t.seat.Machine), name.Job, name.Job, name.Job))
 	t.call = hold.Start(hold.Asked{
 		Request: hold.Request{Name: name, Key: rand.Text(), Machine: t.seat.Machine, Args: t.Args, Env: env, CPU: t.seat.Given.CPU, Mem: t.seat.Given.Mem,
 			Drive: t.Drive, Disk: t.Disk, Spare: t.Spare},
@@ -117,12 +116,12 @@ func (r *runner) afar(t *There, gone string) result {
 			r.note(e.Why)
 			return result{state: told(nil), code: 2, exit: int64(e.Unable)}
 		}
-		out := result{started: true, exit: e.Exit, asked: e.Stops > 0 || e.Limit > 0}
+		out := result{started: true, exit: e.Exit, asked: e.Stops+e.Asked > 0 || e.Limit > 0}
 		if e.Short {
 			r.note("the end of the output of " + id + " is missing: there was no space for it")
 		}
 		if out.state = told(&e.Exit); e.Limit > 0 {
-			r.note(fmt.Sprintf("%s was ended after %s suspended, because nobody came back to it", id, lasted(e.Limit)))
+			r.note(fmt.Sprintf("%s was ended after %s suspended, because nobody came back to it", id, hold.Lasted(e.Limit)))
 			out.code, out.leave = 76, 76
 		}
 		return out
@@ -132,6 +131,9 @@ func (r *runner) afar(t *There, gone string) result {
 		return result{started: true, state: lost, none: true, code: 76, leave: 76}
 	case hold.Refused:
 		r.note(e.Why)
+		if e.Else {
+			return result{started: true, state: cmp.Or(gone, working), none: true, code: e.Code, leave: e.Code}
+		}
 		if e.Never || t.step != "" { // a step has a name of its own, so what was there before is not in its way
 			return never(e.Code)
 		}
@@ -156,20 +158,9 @@ func (r *runner) afar(t *There, gone string) result {
 		text += " and keeps its seat"
 	}
 	text += ". To end it: dmc stop " + id
-	if t.code == 128+int(syscall.SIGINT) {
-		text = "the line is down: " + text
+	if t.code == 128+int(syscall.SIGINT) { // it could not be told to end
+		text = cmp.Or(e.Why, "the line is down") + ": " + text
 	}
 	r.note(text)
 	return result{started: true, state: cmp.Or(gone, working), none: true, code: 69, leave: t.code}
-}
-
-// lasted writes seconds for a person.
-func lasted(s int64) string {
-	switch {
-	case s%3600 == 0:
-		return strconv.FormatInt(s/3600, 10) + " h"
-	case s%60 == 0:
-		return strconv.FormatInt(s/60, 10) + " min"
-	}
-	return strconv.FormatInt(s, 10) + " s"
 }

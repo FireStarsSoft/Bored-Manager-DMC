@@ -27,22 +27,28 @@ type holder struct {
 	dir  string // of its record
 	tree tree
 
-	// These two are only replaced by tests.
+	// These three are only replaced by tests.
 	write func(*os.File, []byte) (int, error) // a part of the output to the disk
+	sync  func(*os.File) error                // all of it to the disk itself
 	grow  func(name string) (tree, error)
 
 	begin   sync.Mutex // held while the command is started
 	force   sync.Once
 	all     sync.Once
+	over    func()        // gives back the lock that says that the command works, see Options.begins
 	giveUp  chan struct{} // closed when nobody waits for room any more
 	taken   chan struct{} // closed when somebody has everything
 	written chan struct{} // closed when the end is on the disk
 	cleared chan struct{} // closed when the temporary files have gone, or cannot go
 	kick    chan struct{} // wakes the watch: somebody has left
+	dirty   chan struct{} // wakes keeps: rec has changed
+
+	disk    sync.Mutex // held while the record is written, which can take for ever: nobody waits for it who has mu
+	retired bool       // under disk: only Hold writes the record from now on
 
 	mu     sync.Mutex
 	news   chan struct{} // closed and made anew with every change below
-	told   int           // counts the changes that a caller is told
+	count  int           // of the changes that a caller is told
 	rec    record
 	st     State
 	begun  bool // the command was started, or it is known that it cannot
@@ -50,7 +56,9 @@ type holder struct {
 	done   bool // st is the last one, and all of the output is there
 	out    [2]stream
 	in     stdin
-	line   *line // of who is connected
+	line   *line    // of who is connected
+	caller string   // the key of the dmc attach that goes on in place of the dmc run; empty: nobody has
+	heeded []string // the keys of the wantStop that were heard: one that comes again counts once
 
 	// For the suspension. Times are those of clock.
 	heard  time.Duration // the last word of a caller
@@ -59,6 +67,14 @@ type holder struct {
 	next   time.Duration // not before this: something was in the way
 	times  conf.JobTimes
 	endAt  time.Duration // since then times.End is what it is
+
+	// For those who look: see show.
+	elsewhere bool          // goesOn, when it was looked at last
+	firm      bool          // this computer cannot suspend, see try
+	tried     bool          // firm is known
+	asks      time.Duration // it is looked at again then
+	stale     bool          // rec could not be written
+	again     time.Duration // not before this that is tried again
 }
 
 // stream is stdout or stderr.
@@ -80,9 +96,9 @@ type stdin struct {
 func (o Options) holder(dir string, r record) *holder {
 	return &holder{
 		o: o, dir: dir, rec: r, st: State{What: running}, times: conf.DefaultJobTimes(),
-		write: (*os.File).Write, grow: newTree,
+		write: (*os.File).Write, sync: (*os.File).Sync, grow: newTree,
 		giveUp: make(chan struct{}), taken: make(chan struct{}), written: make(chan struct{}), cleared: make(chan struct{}),
-		kick: make(chan struct{}, 1), news: make(chan struct{}),
+		kick: make(chan struct{}, 1), dirty: make(chan struct{}, 1), news: make(chan struct{}), over: func() {},
 	}
 }
 
@@ -94,7 +110,7 @@ func (h *holder) changed() {
 
 // tell is changed for something that the caller hears in words.
 func (h *holder) tell() {
-	h.told++
+	h.count++
 	h.changed()
 }
 
@@ -169,11 +185,25 @@ func Hold(o Options, dir string) error {
 	}
 	door.Close()
 	h.hangUp()
-	<-h.written // nobody else writes the record from now on. With taken this does not wait for room any more
+	<-h.written // with taken this does not wait for room any more
+	h.disk.Lock()
+	h.retired = true // what is written late would stand there in place of taken
+	h.disk.Unlock()
 	h.mu.Lock()
 	r = h.rec
 	h.mu.Unlock()
-	return o.retire(dir, r)
+	for {
+		// Somebody was told that nothing was started, and until that is on the disk the next holder would start it. So the lock stays, unless
+		// somebody has removed the folder: then there is no record that would let one start.
+		err := o.retire(dir, r)
+		if err == nil || r.End == nil || r.End.What != Refused && r.End.Unable == 0 {
+			return err
+		}
+		if _, there := os.Lstat(dir); isGone(there) {
+			return err
+		}
+		time.Sleep(o.Times.Room)
+	}
 }
 
 func (h *holder) hangUp() {
@@ -227,37 +257,77 @@ func (h *holder) meet(c net.Conn) {
 		return
 	}
 	switch {
-	case q.Key != h.rec.Key:
-		l.tell(toldKind, refuseKey(record{Name: h.rec.Name}))
-		return
-	case q.Want != wantRun && q.Want != wantBack: // of a dmc-agent job that is newer: it must not take the place of the caller
+	case q.Want == wantStop:
+	case q.Want != wantRun && q.Want != wantBack && q.Want != wantAttach: // of a dmc-agent job that is newer: it must not take the place of the caller
 		l.tell(toldKind, State{What: Refused, Code: 69, Why: fmt.Sprintf("the program that holds %s is from dmc-agent %s and too old for %q", h.rec.Job, h.o.Version, q.Want)})
 		return
+	case q.Want != wantAttach && q.Key != h.rec.Key:
+		l.tell(toldKind, refuseKey(record{Name: h.rec.Name}))
+		return
 	}
-	h.begin.Lock()
+	if !h.turn(q) {
+		l.tell(toldKind, h.o.silent(h.rec.Name))
+		return
+	}
+	if q.Want == wantStop {
+		h.begin.Unlock()
+		h.heed(l, q)
+		return
+	}
 	if !h.begun {
 		if q.Want != wantRun || q.strange != "" {
 			h.begin.Unlock()
 			return
 		}
-		h.start(l, q, e)
+		if !h.start(l, q, e) {
+			h.begin.Unlock()
+			return
+		}
 	}
 	h.begin.Unlock()
 	h.serve(l, q)
 }
 
-// start runs the command, or finds out that it cannot.
-func (h *holder) start(l *line, q Request, e environ) {
-	err := h.launch(q, e)
+// turn takes begin. A drive can hang in the middle of a start, and who comes back to the command or only asks for it waits no longer for that
+// than for the drive itself. false: it was longer, and begin is not taken. A first request waits as in [Options.answer].
+func (h *holder) turn(q Request) bool {
+	if q.Want == wantRun && !q.Again {
+		h.begin.Lock()
+		return true
+	}
+	for end := time.Now().Add(h.o.Times.Drive); !h.begin.TryLock(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			return false
+		}
+	}
+	return true
+}
+
+// start runs the command, or finds out that it cannot or must not. false: nobody can tell whether it may start. Then nothing is said, and the
+// same request comes again.
+func (h *holder) start(l *line, q Request, e environ) bool {
+	over, end, err := h.o.begins(h.rec.Name, h.rec.Key)
+	if err != nil {
+		return false
+	}
+	if end == nil {
+		h.over = over
+		err = h.launch(q, e)
+	}
 	h.mu.Lock()
-	h.begun = true
-	h.line = l // already now: when it cannot be started the end comes at once, and Hold does not stay when nobody is connected
+	h.begun = end == nil && err == nil // else finish says it, together with the end
+	h.line = l                         // already now: when it cannot be started the end comes at once, and Hold does not stay when nobody is connected
 	h.heard = clock()
 	h.changed()
 	h.mu.Unlock()
-	if err == nil {
+	switch {
+	case end != nil:
+		h.finish(*end)
+		return true
+	case err == nil:
+		go h.keeps()
 		go h.watch()
-		return
+		return true
 	}
 	s := State{What: Refused, Never: true, Code: 2, Why: err.Error()}
 	var unable *program.Unable
@@ -271,7 +341,9 @@ func (h *holder) start(l *line, q Request, e environ) {
 	if h.tree != nil {
 		h.tree.close()
 	}
+	h.over()
 	h.finish(s)
+	return true
 }
 
 // setupError is a trouble of this computer, not of the command. Nothing was started.
@@ -339,7 +411,10 @@ func (h *holder) launch(q Request, e environ) (err error) {
 		}
 	}
 	// This has to be on the disk first: whoever finds it without a holder knows that the command may have run.
-	if err := h.note(running); err != nil {
+	h.mu.Lock()
+	h.note(running)
+	h.mu.Unlock()
+	if err := h.save(); err != nil {
 		return ours(fmt.Errorf("cannot write down that the command starts: %w", err))
 	}
 	// Behind that: of two that start at the same time at least one finds the other.
@@ -359,10 +434,53 @@ func (h *holder) launch(q Request, e environ) (err error) {
 	return nil
 }
 
-// note writes down how the command stands. It is called by the one goroutine that starts it, or with mu held.
-func (h *holder) note(state string) error {
+// note changes how the command stands. The record follows, see keeps. After the end nothing changes. It is called with mu held.
+func (h *holder) note(state string) {
+	if h.rec.State == Ended {
+		return
+	}
+	h.rec.alone = h.left()
 	h.rec.State, h.rec.Since = state, time.Now().UTC().Round(time.Second)
-	return h.rec.write(h.dir)
+	h.changes()
+}
+
+func (h *holder) changes() {
+	select {
+	case h.dirty <- struct{}{}:
+	default:
+	}
+}
+
+// keeps writes down what changes while the command works. Nobody waits for that: a drive can hang in it.
+func (h *holder) keeps() {
+	for {
+		select {
+		case <-h.dirty:
+			h.save()
+		case <-h.written:
+			return
+		}
+	}
+}
+
+// save is the only one that writes the record until it is retired. It writes what the record is now, so the newest state comes last. It is
+// called without mu.
+func (h *holder) save() error {
+	h.disk.Lock()
+	defer h.disk.Unlock()
+	if h.retired {
+		return nil
+	}
+	h.mu.Lock()
+	r := h.rec
+	h.mu.Unlock()
+	err := r.write(h.dir)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.stale = err != nil; h.stale {
+		h.again = clock() + h.o.Times.Inside
+	}
+	return err
 }
 
 // wait sees the command end, and ends what it has left behind.
@@ -374,6 +492,7 @@ func (h *holder) wait(cmd *exec.Cmd, copies *sync.WaitGroup) {
 	h.changed()
 	h.mu.Unlock()
 	h.tree.kill()
+	h.over() // already now: what it has printed can wait for room, and its record for the drive
 
 	all := make(chan struct{})
 	go func() { copies.Wait(); close(all) }()
@@ -388,7 +507,8 @@ func (h *holder) wait(cmd *exec.Cmd, copies *sync.WaitGroup) {
 }
 
 // last waits for the end of the output. A process outside of the tree can keep a pipe open for ever, so there is an end to this when
-// nothing comes any more. A disk that is slow or full has all the time, until somebody wants the end by force.
+// nothing comes any more. A disk that is slow or full has all the time, and so has one who goes on to print, until somebody wants the end by
+// force.
 func (h *holder) last(all <-chan struct{}) {
 	busy, had := false, int64(-1)
 	for quiet := time.Duration(0); quiet < h.o.Times.Grace; {
@@ -407,7 +527,7 @@ func (h *holder) last(all <-chan struct{}) {
 		h.mu.Lock()
 		a, b := &h.out[0], &h.out[1]
 		busy = a.busy || b.busy
-		if quiet += step; a.full || b.full || busy && !force || a.size+b.size != had {
+		if quiet += step; !force && (a.full || b.full || busy || a.size+b.size != had) {
 			quiet = 0
 		}
 		had = a.size + b.size
@@ -422,33 +542,32 @@ func (h *holder) last(all <-chan struct{}) {
 
 // finish makes s the last word. It tries to write it down for as long as there is no room. The temporary files go behind that: there can be
 // many, and when this program is ended in the meantime, the end of the command has to be known.
+//
+// It is said when it is on the disk, or cannot be written now. A drive that hangs keeps it back for no longer than Times.Drive.
 func (h *holder) finish(s State) {
-	h.mu.Lock()
-	h.st, h.done = s, true
 	end := s
 	if s.What == Refused && s.Code == 2 { // it can quote an argument, and there can be a secret in that
 		end.Why = "the command could not be started. Only who was connected at that time was told why"
 	}
-	h.rec.End = &end
-	h.tell()
+	h.mu.Lock()
+	h.rec.End, h.rec.alone = &end, alone{}
+	h.rec.State, h.rec.Since = Ended, time.Now().UTC().Round(time.Second)
 	h.mu.Unlock()
+	first := make(chan error, 1)
 	go func() {
 		defer close(h.written)
-		note := func() bool {
-			h.mu.Lock()
-			defer h.mu.Unlock()
-			return h.note(Ended) == nil
-		}
 		clear := func() {
 			clearTemp(h.dir, h.rec.Key) // what cannot go now goes with Sweep
 			close(h.cleared)
 		}
-		if note() {
+		h.settles()
+		err := h.save()
+		if first <- err; err == nil {
 			go clear()
 			return
 		}
 		clear() // it can make the room that is missing
-		for !note() {
+		for h.save() != nil {
 			select {
 			case <-time.After(h.o.Times.Room):
 			case <-h.taken:
@@ -456,6 +575,34 @@ func (h *holder) finish(s State) {
 			}
 		}
 	}()
+	err := error(nil)
+	select {
+	case err = <-first:
+	case <-time.After(h.o.Times.Drive):
+		err = errors.New("the drive does not answer")
+	}
+	if err != nil && (s.What == Refused || s.Unable != 0) { // its record would still let it start when this holder is killed
+		h.o.over(h.rec.Name, h.rec.Key, end)
+	}
+	h.mu.Lock()
+	s.Stops, s.Asked, s.Bare = h.st.Stops, h.st.Asked, h.st.Bare // what has come meanwhile
+	h.st, h.done = s, true
+	if !h.exited { // then this is during the start, and begin is held too
+		h.begun = true
+	}
+	h.tell()
+	h.mu.Unlock()
+}
+
+// settles waits until the output is on the disk itself. The end goes there behind it: after a power cut nobody must find an end whose output is
+// cut off and not know it. What cannot be brought there now is no reason to keep the end back.
+func (h *holder) settles() {
+	for _, name := range []string{fileOut, fileErr} {
+		if f, err := os.OpenFile(filepath.Join(h.dir, name), os.O_WRONLY, 0); err == nil { // there is none of a command that was not started
+			h.sync(f)
+			f.Close()
+		}
+	}
 }
 
 // keep copies one stream of the command to the disk. While there is no room it does not read on, so the command waits with its next print.
@@ -480,7 +627,7 @@ func (h *holder) keep(r *os.File, i int) {
 				if h.st.Full = ""; h.out[0].full || h.out[1].full {
 					h.st.Full = h.noRoom(cmp.Or(bad, errNoRoom))
 				}
-				h.told++
+				h.count++
 			}
 			h.changed()
 			h.mu.Unlock()
@@ -551,6 +698,11 @@ func (h *holder) drop() {
 // serve talks with a caller until the connection is over.
 func (h *holder) serve(l *line, q Request) {
 	h.mu.Lock()
+	if no := h.refuse(q); no != nil {
+		h.mu.Unlock()
+		l.tell(toldKind, *no)
+		return
+	}
 	if h.line != nil && h.line != l {
 		h.line.close() // of the same caller, who has given it up
 	}
@@ -558,12 +710,13 @@ func (h *holder) serve(l *line, q Request) {
 	h.heard = clock()
 	s := h.state()
 	s.Slept = int64(h.wake() / time.Second)
-	told := h.told
+	h.show()
+	told := h.count
 	h.mu.Unlock()
 	defer func() {
 		h.mu.Lock()
 		if h.line == l {
-			h.line = nil
+			h.line, h.asks = nil, 0
 			h.changed()
 		}
 		h.mu.Unlock()
@@ -610,7 +763,7 @@ func (h *holder) serve(l *line, q Request) {
 			h.in.end = true
 			h.changed()
 		case stop:
-			then = h.asked()
+			then = h.asked(&h.st.Stops)
 		case taken:
 			if h.done {
 				h.all.Do(func() { close(h.taken) })
@@ -647,7 +800,7 @@ func (h *holder) send(l *line, at [2]int64, told int) {
 	b := make([]byte, oneFrame)
 	for {
 		h.mu.Lock()
-		s, count, taken, done, news := h.state(), h.told, h.in.used, h.done, h.news
+		s, count, taken, done, news := h.state(), h.count, h.in.used, h.done, h.news
 		size := [2]int64{h.out[0].size, h.out[1].size}
 		h.mu.Unlock()
 		if count != told && !done {
@@ -666,14 +819,16 @@ func (h *holder) send(l *line, at [2]int64, told int) {
 			if n <= 0 {
 				continue
 			}
-			if files[i] == nil {
-				f, err := os.Open(filepath.Join(h.dir, name))
-				if err != nil {
-					return
+			came := make(chan time.Time)
+			slow := time.AfterFunc(h.o.Times.Drive, func() {
+				// As long as the command works, its caller waits with it. The end comes past this read.
+				if h.until(func() bool { return h.done }, came) {
+					h.hangs(l)
 				}
-				files[i] = f
-			}
-			m, err := files[i].ReadAt(b[:n], at[i])
+			})
+			m, err := h.part(&files[i], name, b[:n], at[i])
+			slow.Stop()
+			close(came)
 			if err != nil && !errors.Is(err, io.EOF) || m == 0 {
 				return
 			}
@@ -704,6 +859,32 @@ func (h *holder) send(l *line, at [2]int64, told int) {
 	}
 }
 
+// part reads of what the command has printed, and opens the file for that the first time.
+func (h *holder) part(f **os.File, name string, b []byte, at int64) (n int, err error) {
+	if *f == nil {
+		if *f, err = openFile(filepath.Join(h.dir, name)); err != nil {
+			return 0, err
+		}
+	}
+	return (*f).ReadAt(b, at)
+}
+
+// hangs ends a connection to a command that has ended, when the drive does not give its output. From here on nothing counts that comes over
+// it: the other side answers every end in the same way, and here that would remove the output.
+func (h *holder) hangs(l *line) {
+	h.mu.Lock()
+	mine := h.line == l && !h.isTaken()
+	if mine {
+		h.line, h.asks = nil, 0
+		h.changed()
+	}
+	h.mu.Unlock()
+	if mine {
+		l.tell(toldKind, h.o.silent(h.rec.Name))
+		l.close()
+	}
+}
+
 // beat says something now and then: the other side takes a long silence for a cut.
 func (l *line) beat(every time.Duration) {
 	t := time.NewTicker(every)
@@ -724,15 +905,16 @@ func (l *line) beat(every time.Duration) {
 // stop asks the command to end. The second time, or after Times.Grace, it is ended.
 func (h *holder) stop() {
 	h.mu.Lock()
-	then := h.asked()
+	then := h.asked(&h.st.Asked)
 	h.mu.Unlock()
 	then()
 }
 
-// asked is stop with mu held: whoever connects next is told of it. What it returns is to be called without mu.
-func (h *holder) asked() (then func()) {
-	h.st.Stops++
-	first := h.st.Stops == 1
+// asked is stop with mu held: whoever connects next is told of it, in the count of who has asked. What it returns is to be called
+// without mu.
+func (h *holder) asked(count *int) (then func()) {
+	first := !h.told()
+	*count++
 	h.wake()
 	if first && h.begun && !h.exited && !h.done { // done without exited: it could not be started
 		h.tree.ask() // it fails when the command has just ended

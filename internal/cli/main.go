@@ -25,6 +25,7 @@ const (
 	codeWrong = 2  // the command line, the configuration, or the wrong place
 	codeNever = 3  // no runner for it, or no machine that it could connect to
 	codeGone  = 4  // the job is over
+	codeHeld  = 5  // another command works in the seat
 	codeAway  = 69 // no controller, or it cannot do its work
 	codeFull  = 75 // not now: every place is taken
 	codeLost  = 76 // the machine of the job restarted
@@ -81,6 +82,8 @@ var commands = []command{
 	{"run", "-- <command>", "wait for a seat, run a command in it, and give the seat back", moreRun, runJob},
 	{"lease", "", "only ask for a seat, for a script that cannot be put into one command", moreLease, lease},
 	{"wait", "<id>", "go on waiting for a job; its place in the queue is kept", moreWait, wait},
+	{"attach", "<id>", "come back to a job of dmc run --there, for its output and its end", moreAttach, attach},
+	{"stop", "<id>", "end a job of dmc run --there, and give its seat back", moreStop, stopJob},
 	{"release", "<id>", "give a seat back", "", release},
 	{"cancel", "<id>", "take a job that waits out of the queue", "", cancel},
 

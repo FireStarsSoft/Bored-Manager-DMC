@@ -207,6 +207,7 @@ func TestMenusOtherwise(t *testing.T) {
 		{"lost and paused here", up(paused("null"), why("disk"), func(s *Status) { s.State, s.Since = host.Lost, now.Add(-8*time.Second) }), Windows, Lost,
 			"head m5 win-2 | Lost for 8 s\ninfo Tries Again | by itself\n-\ninfo Jobs Here | None\ninfo Paused Until | I Resume\n-\nline Resume New Jobs\n", []string{"info CPU", "info Reason", "info Takes"}},
 		{"suspended for good", up(func(s *Status) { j := job(); j.Suspended = now; s.Jobs = []Job{j} }), Windows, Busy, "info j171 win-build, chat | suspended\n-\n", []string{"info Ends"}},
+		{"cut off", up(func(s *Status) { j := job(); j.Cut, j.Suspends = now, now.Add(time.Hour); s.Jobs = []Job{j} }), Windows, Busy, "info j171 win-build, chat | cut off\n-\n", []string{"info Ends"}},
 		{"no agent", Seen{Joined: true}, Windows, Lost, "head The agent does not run\n-\ninfo dmc-agent 9.9.9\nline Quit\n", []string{"more", "line Resume"}},
 		{"no agent, and never connected", Seen{Self: `D:\apps\dmc-agent.exe`}, Windows, Lost, "head This computer | Not connected\n-\ninfo Use: D:\\apps\\dmc-agent.exe connect\n-\ninfo dmc-agent 9.9.9\nline Quit\n", nil},
 		{"another format", Seen{Newer: true, Page: true, Log: true}, Linux, Lost, "info Sign out and in again to update this icon\n", []string{"line", "-"}},

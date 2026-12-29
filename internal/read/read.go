@@ -23,6 +23,9 @@ type Options struct {
 	Saw func([]Seen)
 	// Mounts is for all readers of this computer, one after the other or at once. nil: this one remembers for itself.
 	Mounts *Mounts
+	// Jobs gives the names of the job objects of dmc, and is asked in each round. They become the Units of Windows: nothing there lists them.
+	// nil: there are none. Only for Windows itself; Linux finds its units without it.
+	Jobs func() []string
 }
 
 // Round is what was read at one time. CPU is the mean of the last 5 seconds, or since the round before when that is longer ago.
@@ -55,9 +58,9 @@ type Container struct {
 	OOM      int64       // how often something in it was killed for memory
 }
 
-// Unit is one unit of systemd in which something runs.
+// Unit is one unit of systemd in which something runs, or one job object of Windows.
 type Unit struct {
-	Name string // dmc-chat-j149.service
+	Name string // dmc-chat-j149.service, or dmc-chat-j149
 	Use  view.Amount
 }
 

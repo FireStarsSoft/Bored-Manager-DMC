@@ -51,9 +51,11 @@ type result struct {
 // Refuse is for dmc run when it ends before Run: a wrong flag, or an error of NewChild. It prints the reason and the last line, and
 // returns the exit code. An error with a method ExitCode, such as for a controller that does not answer, sets the code in the last
 // line; any other one is a wrong request.
-func Refuse(out, errs io.Writer, err error) int {
+func Refuse(out, errs io.Writer, err error) int { return refuse(out, errs, "none", err) }
+
+func refuse(out, errs io.Writer, id string, err error) int {
 	note(errs, err.Error())
-	fmt.Fprintf(out, "DMC_RESULT id=none started=no state=refused exit=none code=%d\n", codeOf(err))
+	fmt.Fprintf(out, "DMC_RESULT id=%s started=no state=refused exit=none code=%d\n", word(id), codeOf(err))
 	if code := cannotStart(err); code != 0 {
 		return int(code)
 	}

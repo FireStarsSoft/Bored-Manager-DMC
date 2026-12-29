@@ -25,7 +25,6 @@ func (h *holder) watch() {
 		}
 		if h.look() {
 			h.stop() // as somebody would who does not want it any more
-			return
 		}
 	}
 }
@@ -34,11 +33,19 @@ func (h *holder) watch() {
 func (h *holder) look() (end bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.line != nil || h.exited || h.st.Stops > 0 {
+	defer h.show()
+	if h.exited || h.told() {
+		return false
+	}
+	now := clock()
+	if !h.frozen && now >= h.asks { // also while somebody is connected: people want to know before the line is cut
+		h.asks, h.elsewhere = now+h.o.Times.Inside, h.goesOn()
+		h.try()
+	}
+	if h.line != nil {
 		return false
 	}
 	h.read()
-	now := clock()
 	due := h.times.Suspend != conf.Never && now-h.heard >= h.times.Suspend
 	switch {
 	case h.frozen && !due: // agent.toml has another time now
@@ -73,16 +80,23 @@ func (h *holder) read() {
 	}
 }
 
-// goesOn tells whether something in the tree has its real work elsewhere. When the system does not say, there may be.
+// try finds out once whether this computer can suspend, without touching the command.
+func (h *holder) try() {
+	if !h.tried {
+		h.tried, h.firm = true, errors.Is(h.tree.probe(), errFirm)
+	}
+}
+
+// goesOn tells whether the command, or something in the tree, has its real work elsewhere. When the system does not say, there may be.
 func (h *holder) goesOn() bool {
 	names, err := h.tree.names()
-	return err != nil || slices.ContainsFunc(names, isOutside)
+	return err != nil || slices.ContainsFunc(names, isOutside) || len(h.tree.strays()) > 0
 }
 
 // suspend stops every process. The names are looked at once more when nothing can start a program any more.
 func (h *holder) suspend(now time.Duration) {
 	h.next = now + h.o.Times.Inside
-	if h.goesOn() {
+	if h.elsewhere = h.goesOn(); h.elsewhere {
 		return
 	}
 	if err := h.tree.freeze(true); err != nil {
@@ -92,7 +106,7 @@ func (h *holder) suspend(now time.Duration) {
 		}
 		return
 	}
-	if h.goesOn() {
+	if h.elsewhere = h.goesOn(); h.elsewhere {
 		h.tree.freeze(false)
 		return
 	}
@@ -111,4 +125,48 @@ func (h *holder) wake() time.Duration {
 		h.note(running)
 	}
 	return clock() - h.since
+}
+
+// told tells whether somebody wants the command to end. Then it is not suspended any more. It is called with mu held.
+func (h *holder) told() bool { return h.st.Stops+h.st.Asked > 0 }
+
+// left works out what becomes of the command without a caller. It is called with mu held.
+func (h *holder) left() (a alone) {
+	if !h.begun || h.rec.State == Ended {
+		return a
+	}
+	if a.Stays = h.elsewhere || h.firm || h.st.Firm != ""; h.line != nil {
+		return a
+	}
+	at := func(t time.Duration) time.Time {
+		if t < 0 { // so late that it is no time any more
+			return time.Time{}
+		}
+		return time.Now().Add(t - clock()).UTC().Round(time.Second)
+	}
+	a.Cut = at(h.heard)
+	switch {
+	case h.frozen && h.rec.State == suspended && clock()-h.endAt < h.o.Times.Sure:
+		a.Ends = h.rec.Ends // the time in the file does not count yet
+	case h.frozen && h.times.End != conf.Never:
+		a.Ends = at(max(h.since+h.times.End, h.endAt+h.o.Times.Sure))
+	case !h.frozen && h.times.Suspend != conf.Never && !a.Stays && !h.told():
+		a.Suspends = at(h.heard + h.times.Suspend)
+	}
+	return a
+}
+
+// show writes down for those who look what left says, when that is something new. What could not be written is tried again, but not all
+// the time: Windows can take a second for it. It is called with mu held.
+func (h *holder) show() {
+	if h.rec.State == Ended {
+		return
+	}
+	a := h.left()
+	if !h.stale && a.near(h.rec.alone) || h.stale && clock() < h.again {
+		return
+	}
+	h.rec.alone = a
+	h.again = clock() + h.o.Times.Inside
+	h.changes()
 }

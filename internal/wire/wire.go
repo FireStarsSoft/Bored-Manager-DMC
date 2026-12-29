@@ -349,6 +349,19 @@ type (
 		ID    string      `json:"id"`
 		Use   view.Amount `json:"use"`
 		Parts []view.Part `json:"parts"`
+
+		// Held is of a job of dmc run --there whose command works on that computer. It is about the job as it is now: one that cannot be
+		// suspended has no times. An older controller skips it.
+		Held *view.Held `json:"held,omitempty"`
+		// The rest is only of a job of dmc run --there to which nobody is connected, by the clock of its computer. A time is absent when it
+		// does not come.
+		Heard     time.Time `json:"heard,omitzero"`     // when its caller was heard last
+		Suspends  time.Time `json:"suspends,omitzero"`  // when it will be suspended if nobody comes back
+		Suspended time.Time `json:"suspended,omitzero"` // since when it is
+		Ends      time.Time `json:"ends,omitzero"`      // when it will be ended then
+		// Over: it was ended because nobody came back, and nothing else works in its seat. Then there are no Parts, and the seat can go. It is
+		// said until the seat is gone. An older controller takes it for a job of which nothing is seen.
+		Over bool `json:"over,omitempty"`
 	}
 
 	// Seen answers Look, with an empty list when there is none.

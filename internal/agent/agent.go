@@ -21,6 +21,8 @@ type Options struct {
 	Trouble func() []string
 	// Show, when it is there, hears what the agent knows, whenever something in it is new. The agent waits until it returns.
 	Show func(Shown)
+	// Held gives the commands of dmc run --there on this computer, once in each round. nil: there can be none.
+	Held func() []Held
 	// Computer looks up what the computer is called and its addresses. nil: from the system.
 	Computer func() wire.Computer
 	// Clock counts from any time on, finely enough for a ping. nil: that of the system.

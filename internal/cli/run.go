@@ -230,6 +230,11 @@ func hereUntil(stop <-chan os.Signal, d *desk) (name string, err error) {
 
 // untilStopped lets f ask the controller. false: a signal has come before the answer.
 func untilStopped(stop <-chan os.Signal, d *desk, f func()) bool {
+	return untilSignal(stop, d, f) == nil
+}
+
+// untilSignal is untilStopped for one who wants to know which signal it was.
+func untilSignal(stop <-chan os.Signal, d *desk, f func()) os.Signal {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	d.stopped = ctx
@@ -237,11 +242,11 @@ func untilStopped(stop <-chan os.Signal, d *desk, f func()) bool {
 	go func() { f(); close(done) }()
 	select {
 	case <-done:
-		return true
-	case <-stop:
+		return nil
+	case sig := <-stop:
 		cancel()
 		<-done
-		return false
+		return sig
 	}
 }
 

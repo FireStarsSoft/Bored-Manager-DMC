@@ -159,6 +159,7 @@ type desk struct {
 	logs    []string
 	shown   []Shown
 	why     string // no new job here
+	held    []Held
 	host    wire.Computer
 	lookups int // of host
 	clock   func() time.Duration
@@ -182,7 +183,7 @@ func inBubble(t *testing.T, f func(t *testing.T, d *desk)) {
 		go func() {
 			d.end <- Run(ctx, Options{Link: d.link, Open: open, Log: func(s string) { d.logs = append(d.logs, s) },
 				Computer: func() wire.Computer { d.lookups++; return d.host }, Clock: d.clock, Show: func(s Shown) { d.shown = append(d.shown, s) },
-				Trouble: func() []string { return []string{d.why} }})
+				Trouble: func() []string { return []string{d.why} }, Held: func() []Held { return d.held }})
 		}()
 		f(t, d)
 		stop()

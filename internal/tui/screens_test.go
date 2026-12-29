@@ -51,6 +51,8 @@ var drawings = []drawing{
 		m.Away, m.Now, m.Next = errors.New("the connection was cut"), here.Add(35*time.Second), here.Add(40*time.Second)
 	}},
 	{"help", 120, 30, "j143", Help, nil},
+	{"held", 120, 30, "j151", Overview, nil},
+	{"heldjob", 120, 30, "j151", Detail, nil},
 }
 
 func (d drawing) model(t testing.TB) Model {

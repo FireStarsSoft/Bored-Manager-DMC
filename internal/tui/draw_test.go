@@ -66,6 +66,10 @@ func hostile(t testing.TB) *view.Answer {
 		j.Ran, j.Waited, j.Position, j.OOM = 1<<32, -4, 1000, 1
 		j.Parts = []view.Part{{Kind: long, Name: long, Limit: &j.Asked, LimitBy: long}, {Name: "x", Limit: &view.Amount{}}}
 		j.Moments = []view.Moment{{What: long, Text: long}, {What: "queued"}, {What: "granted"}}
+		j.Cut, j.Suspends = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC), time.Date(1, 1, 1, 0, 0, 1, 0, time.UTC)
+		if j.ID == "j142" {
+			j.Suspended, j.Ends = j.Suspends, j.Cut
+		}
 		j.HoldsUp = []view.HeldUp{{ID: long, Name: long, Runner: long}}
 		for i := range j.Choices {
 			j.Choices[i].Runner = long
@@ -142,7 +146,7 @@ func TestSmallWindow(t *testing.T) {
 
 // The mark is on the job, and the job is in sight, wherever it stands in its list and however small the window is.
 func TestTheSelectedJobIsInSight(t *testing.T) {
-	for _, d := range []string{"screen-main", "screen-busy"} {
+	for _, d := range []string{"screen-main", "screen-busy", "screen-held"} {
 		a := answer(t, d)
 		for l, list := range [][]view.Job{a.Running, a.Waiting} {
 			for _, j := range list {

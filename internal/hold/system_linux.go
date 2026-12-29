@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -70,9 +71,8 @@ const killedFor = ", as it can happen when the memory is used up"
 // noStdin is what a read says when this program was started without one.
 const noStdin = unix.EBADF
 
-// lock takes the folder of a record. The system gives it back when this process ends, however it ends.
-func lock(dir string) (free func(), err error) {
-	f, err := os.OpenFile(filepath.Join(dir, fileLock), os.O_RDWR|os.O_CREATE, 0o600)
+func lockFile(path string) (free func(), err error) {
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +83,14 @@ func lock(dir string) (free func(), err error) {
 		}
 		return nil, fmt.Errorf("%s: %w", f.Name(), err)
 	}
-	return func() { f.Close() }, nil
+	return func() { unlock(f) }, nil
+}
+
+// unlock gives a lock back. To close the file is not enough: a program that is started at this moment has a copy of it until it runs, and the
+// lock stays with that.
+func unlock(f *os.File) {
+	unix.Flock(int(f.Fd()), unix.LOCK_UN)
+	f.Close()
 }
 
 func isFull(err error) bool { return errors.Is(err, unix.ENOSPC) || errors.Is(err, unix.EDQUOT) }
@@ -101,6 +108,9 @@ func (o Options) spawn(ctx context.Context, q Request, dir string) error {
 	if q.CPU > 0 {
 		args = append(args, "-p", fmt.Sprintf("CPUQuota=%d%%", max(1, q.CPU/10)))
 	}
+	// The holder has the environment of systemd, and has to read the same agent.toml as this program. So it hears also that this is not set: an
+	// empty one counts as that.
+	args = append(args, "--setenv=XDG_CONFIG_HOME="+os.Getenv("XDG_CONFIG_HOME"))
 	c := exec.CommandContext(ctx, "systemd-run", append(append(append(args, "--"), o.self("hold")...), dir)...)
 	c.Env = os.Environ()
 	if os.Getenv("XDG_RUNTIME_DIR") == "" { // a command that ssh starts does not always have it
@@ -120,10 +130,11 @@ func (o Options) spawn(ctx context.Context, q Request, dir string) error {
 type group struct {
 	own string // the folder of the unit
 	pid int
+	its *os.Process // the command itself
 }
 
 func newTree(string) (tree, error) {
-	own, err := unitGroup()
+	own, err := groupOf("self")
 	if err != nil {
 		return nil, err
 	}
@@ -136,10 +147,10 @@ func newTree(string) (tree, error) {
 	return g, g.enter("hold")
 }
 
-// unitGroup is the folder of the control group in which systemd has put this process. It has one version of the control groups, or
-// the older one, or both.
-func unitGroup() (string, error) {
-	b, err := os.ReadFile("/proc/self/cgroup")
+// groupOf is the folder of the control group of a process: of this one, the unit in which systemd has put it. There is one version of the
+// control groups, or the older one, or both.
+func groupOf(pid string) (string, error) {
+	b, err := os.ReadFile(filepath.Join("/proc", pid, "cgroup"))
 	if err != nil {
 		return "", err
 	}
@@ -163,7 +174,7 @@ func unitGroup() (string, error) {
 			return dir, nil
 		}
 	}
-	return "", errors.New("systemd has given this program no control group of its own")
+	return "", errors.New("systemd has given no control group to process " + pid)
 }
 
 // enter moves the holder. What it starts begins where it is itself.
@@ -201,7 +212,7 @@ func (g *group) start(c *exec.Cmd) error {
 		return back
 	}
 	if err == nil {
-		g.pid = c.Process.Pid
+		g.pid, g.its = c.Process.Pid, c.Process
 	}
 	return err
 }
@@ -226,19 +237,47 @@ func (g *group) ask() error {
 	return syscall.Kill(-g.pid, syscall.SIGINT)
 }
 
-// kill also ends what has left its process group and its session. A kernel before 5.14 has no word for all at once.
+// kill also ends what has left its process group and its session, and the strays. A kernel before 5.14 has no word for all at once.
 func (g *group) kill() {
+	left := g.strays() // first: without their parents nobody finds them
 	write(filepath.Join(g.own, "job", "cgroup.kill"), "1")
 	for end := time.Now().Add(killTime); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
-		n := 0
-		g.each(func(pid int) {
-			n++
-			syscall.Kill(pid, syscall.SIGKILL)
-		})
-		if n == 0 {
+		g.each(func(pid int) { left = append(left, pid) })
+		if len(left) == 0 {
 			return
 		}
+		for _, pid := range left {
+			syscall.Kill(pid, syscall.SIGKILL)
+		}
+		left = g.strays()
 	}
+}
+
+// strays are found from parent to child, beginning with the command itself: such as one that was started with systemd-run --scope. Of one whose
+// parent has ended nobody knows. So what such a command leaves behind outside of its unit when it ends goes on, and no seat counts it.
+func (g *group) strays() (left []int) {
+	var all []int
+	g.each(func(pid int) { all = append(all, pid) })
+	if g.its != nil && g.its.Signal(syscall.Signal(0)) == nil { // else its number can be that of another process
+		all = append(all, g.pid)
+	}
+	job := filepath.Join(g.own, "job")
+	for i := 0; i < len(all); i++ {
+		pid := strconv.Itoa(all[i])
+		if at, err := groupOf(pid); err == nil && at != job && !strings.HasPrefix(at, job+"/") {
+			left = append(left, all[i])
+		}
+		threads, _ := filepath.Glob("/proc/" + pid + "/task/*/children")
+		for _, path := range threads {
+			b, _ := os.ReadFile(path)
+			for _, word := range strings.Fields(string(b)) {
+				if child, err := strconv.Atoi(word); err == nil && !slices.Contains(all, child) {
+					all = append(all, child)
+				}
+			}
+		}
+	}
+	return left
 }
 
 // each calls f for every process in the group, and in those that the command has made below it.
@@ -274,6 +313,14 @@ func (g *group) freeze(on bool) error {
 	}
 	write(file, "0")
 	return errors.New("a process of the job does not stop")
+}
+
+// probe lets go on what is not suspended: nothing happens, but the file has to be there.
+func (g *group) probe() error {
+	if err := write(filepath.Join(g.own, "job", "cgroup.freeze"), "0"); err != nil {
+		return fmt.Errorf("%w: %w", errFirm, err)
+	}
+	return nil
 }
 
 // freezeTime is short: a process that waits for a disk cannot be stopped before that has answered, and the next look tries again.

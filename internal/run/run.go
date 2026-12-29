@@ -75,5 +75,5 @@ func Run(ctx context.Context, o Options) int {
 	if r.stopping() { // it came together with the answer to the hold
 		return r.finish(*r.giveBack())
 	}
-	return r.finish(r.work())
+	return r.finish(r.work(""))
 }

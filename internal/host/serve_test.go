@@ -33,7 +33,7 @@ func TestStatusFile(t *testing.T) {
 	}
 	disk, docker, began := int64(5<<30), false, time.Date(2026, 12, 28, 3, 2, 15, 0, time.UTC)
 	s := Status{Format: StatusFormat, At: time.Now().Round(0), Version: "9.9.9", Machine: "win-2", Address: "192.0.2.10:7443", State: Up, Since: time.Now().Round(0), Ping: 2000,
-		Total: &view.Level{CPU: 8000, Mem: 32 << 30}, Used: &view.Level{}, Disk: &disk, Drives: []Drive{{Drive: view.Drive{Name: "d", Kind: "ssd", Size: 9 << 30, Free: &disk}, Folder: "/d/jobs"}, {Drive: view.Drive{Name: "e", Gone: true}, Folder: "/e/jobs", Why: "no /e/jobs"}}, Docker: &docker, Jobs: []Job{{ID: "j1", Project: "demo", Machine: "win-2/wsl", Name: "build", Started: began}, {ID: "j2"}}, Here: []wire.Here{{Machine: "win-2", ID: "m5", Closed: "paused", Until: began}, {Machine: "win-2/wsl", ID: "m6"}}, Carried: 2, Skipped: []string{"drive"}, Wrong: "x"}
+		Total: &view.Level{CPU: 8000, Mem: 32 << 30}, Used: &view.Level{}, Disk: &disk, Drives: []Drive{{Drive: view.Drive{Name: "d", Kind: "ssd", Size: 9 << 30, Free: &disk}, Folder: "/d/jobs"}, {Drive: view.Drive{Name: "e", Gone: true}, Folder: "/e/jobs", Why: "no /e/jobs"}}, Docker: &docker, Jobs: []Job{{ID: "j1", Project: "demo", Machine: "win-2/wsl", Name: "build", Started: began}, {ID: "j2"}, {ID: "j3", Project: "maps", Machine: "win-2", Cut: began, Suspended: began, Ends: began}, {ID: "j4", Cut: began, Suspends: began}}, Here: []wire.Here{{Machine: "win-2", ID: "m5", Closed: "paused", Until: began}, {Machine: "win-2/wsl", ID: "m6"}}, Carried: 2, Skipped: []string{"drive"}, Wrong: "x"}
 	if err := s.write(path); err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,8 @@ func TestStatusFile(t *testing.T) {
 		t.Errorf("%+v, want %+v", *got, s)
 	}
 	for _, key := range []string{`"ping_us":2000`, `"disk_free_bytes":5368709120`, `"docker":false`,
-		`"drives":[{"name":"d","kind":"ssd","size_bytes":9663676416,"free_bytes":5368709120,"folder":"/d/jobs"},{"name":"e","gone":true,"folder":"/e/jobs","why":"no /e/jobs"}]`, `"wrong_file":"x"`, `"carried":2`, `"jobs":[{"id":"j1","project":"demo","machine":"win-2/wsl","name":"build","started":"2026-12-28T03:02:15Z"},{"id":"j2","project":"","machine":""}]`,
+		`"drives":[{"name":"d","kind":"ssd","size_bytes":9663676416,"free_bytes":5368709120,"folder":"/d/jobs"},{"name":"e","gone":true,"folder":"/e/jobs","why":"no /e/jobs"}]`, `"wrong_file":"x"`, `"carried":2`, `"jobs":[{"id":"j1","project":"demo","machine":"win-2/wsl","name":"build","started":"2026-12-28T03:02:15Z"},{"id":"j2","project":"","machine":""},`,
+		`{"id":"j3","project":"maps","machine":"win-2","cut":"2026-12-28T03:02:15Z","suspended":"2026-12-28T03:02:15Z","ends":"2026-12-28T03:02:15Z"},{"id":"j4","project":"","machine":"","cut":"2026-12-28T03:02:15Z","suspends":"2026-12-28T03:02:15Z"}]`,
 		`"here":[{"machine":"win-2","id":"m5","closed":"paused","until":"2026-12-28T03:02:15Z"},{"machine":"win-2/wsl","id":"m6"}]`} {
 		if !strings.Contains(string(b), key) {
 			t.Errorf("no %s in %s", key, b)

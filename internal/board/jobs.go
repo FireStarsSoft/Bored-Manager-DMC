@@ -139,7 +139,7 @@ func (n *Now) job(j sched.Job) view.Job {
 	}
 	v.Waited = seconds(end.Sub(j.Arrived))
 	// Without visible work there is nothing to measure, and 0 would look like a job that does nothing.
-	if len(j.Work) > 0 {
+	if seen := n.Live.Parts[j.ID]; len(j.Work) > 0 && (len(seen) == 0 || slices.ContainsFunc(seen, func(p view.Part) bool { return p.Kind != view.PartHeld })) {
 		used := view.Amount(j.Used)
 		v.Used = &used
 	}
@@ -158,6 +158,9 @@ func (n *Now) job(j sched.Job) view.Job {
 		v.Command, v.Notices = !j.Sign.IsZero(), list(j.Notices)
 	default:
 		v.Parts, v.Notices = parts(n.Live.Parts[j.ID], extra.Limits), list(j.Notices)
+		h := n.Live.Held[j.ID]
+		v.Cut, v.Suspends, v.Suspended, v.Ends = h.Cut, h.Suspends, h.Suspended, h.Ends
+		v.Held = h.Then
 	}
 	return v
 }

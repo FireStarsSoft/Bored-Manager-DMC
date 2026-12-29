@@ -22,7 +22,7 @@ import (
 // standThere is ssh to a computer that is a folder, $DMC_TEST_THERE. It becomes dmc-agent job itself, so its death is that of both.
 func standThere(args []string) int {
 	base := os.Getenv("DMC_TEST_THERE")
-	if n := len(args); base == "" || n < 2 || args[n-2] != "linux-1" || args[n-1] != "~/.local/bin/dmc-agent job" {
+	if n := len(args); base == "" || n < 2 || args[n-2] != "linux-1" || args[n-1] != "~/.local/bin/dmc-agent job" && args[n-1] != `"%LocalAppData%\dmc-agent\dmc-agent.exe" job` {
 		fmt.Fprintf(os.Stderr, "ssh was called with %q\n", args)
 		return 254
 	}
@@ -78,8 +78,8 @@ func (d *desk) there() *place {
 	return d.thereWith(view.Drive{Name: "home", Size: 200 << 30, Free: &free})
 }
 
-// thereWith has the drives of which the controller hears. What is really there says agent.toml.
-func (d *desk) thereWith(drives ...view.Drive) *place {
+// sshThere puts the program of this test in the place of ssh, and goes when nothing can hold a command here.
+func (d *desk) sshThere() {
 	d.Helper()
 	if runtime.GOOS == "windows" && os.Getenv("DMC_TEST_PROGRAM") != "" {
 		d.Skip("that dmc has the ssh of Windows in it")
@@ -95,6 +95,12 @@ func (d *desk) thereWith(drives ...view.Drive) *place {
 			d.Fatal(err)
 		}
 	}
+}
+
+// thereWith has the drives of which the controller hears. What is really there says agent.toml.
+func (d *desk) thereWith(drives ...view.Drive) *place {
+	d.Helper()
+	d.sshThere()
 	d.controller()
 	f := d.fleet()
 	f.say("linux-1", func() wire.Report {
@@ -132,8 +138,20 @@ func (c *place) goes(more ...string) *process {
 // sends is a dmc run that finds the way there.
 func (c *place) sends(args ...string) *process {
 	c.Helper()
+	return c.dmc(append([]string{"run"}, args...)...)
+}
+
+// dmc is any command of dmc that finds the way there.
+func (c *place) dmc(args ...string) *process {
+	c.Helper()
+	return c.dmcAs("client.toml", args...)
+}
+
+// dmcAs is dmc for somebody with another configuration.
+func (c *place) dmcAs(config string, args ...string) *process {
+	c.Helper()
 	p := &process{d: c.desk, ended: make(chan struct{})}
-	p.cmd = c.desk.command(context.Background(), "client.toml", append([]string{"run"}, args...)...)
+	p.cmd = c.desk.command(context.Background(), config, args...)
 	p.cmd.Env = append(p.cmd.Env, "DMC_TEST_THERE="+c.dir, "PATH="+filepath.Join(c.desk.dir, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
 	p.cmd.Stdin = strings.NewReader("a script from here")
 	ownGroup(p.cmd)

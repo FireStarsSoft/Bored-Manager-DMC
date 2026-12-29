@@ -147,6 +147,7 @@ func (c *Controller) report(k *conn, l wire.Line) wire.Answer {
 		for _, in := range r.Readings {
 			c.used[in.Machine] = in.Used
 		}
+		c.giveBack(k, r.Works)
 	}
 	return wire.Answer{Code: int(res.Code), Reason: res.Reason}
 }
@@ -240,9 +241,13 @@ func seen(n *board.Now, r wire.Report) {
 		return !known || j.Phase == sched.PhaseEnded || slices.Contains(read, j.Machine)
 	}
 	maps.DeleteFunc(n.Live.Parts, func(id string, _ []view.Part) bool { return here(id) })
+	maps.DeleteFunc(n.Live.Held, func(id string, _ board.Held) bool { return here(id) })
 	for _, w := range r.Works {
 		if j, _ := n.State.Job(w.ID); j.Phase != sched.PhaseEnded && slices.Contains(read, j.Machine) {
 			n.Live.Parts[w.ID] = w.Parts
+			if h := held(w); h != (board.Held{}) {
+				n.Live.Held[w.ID] = h
+			}
 		}
 	}
 	n.Live.Strays = slices.DeleteFunc(n.Live.Strays, func(s view.Stray) bool { return slices.Contains(read, s.Machine) })
@@ -292,5 +297,5 @@ func knownDrives(said []view.Drive) (list []view.Drive) {
 
 // copied returns a Live whose lists can be changed.
 func copied(l *board.Live) *board.Live {
-	return &board.Live{Agents: maps.Clone(l.Agents), Parts: maps.Clone(l.Parts), Strays: slices.Clone(l.Strays), Drives: maps.Clone(l.Drives)}
+	return &board.Live{Agents: maps.Clone(l.Agents), Parts: maps.Clone(l.Parts), Strays: slices.Clone(l.Strays), Drives: maps.Clone(l.Drives), Held: maps.Clone(l.Held)}
 }

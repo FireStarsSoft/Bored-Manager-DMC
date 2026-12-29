@@ -305,6 +305,10 @@ func (a *agent) round(ctx context.Context) {
 	}
 	var later []task
 	var early []wire.Trouble // of machines without numbers yet
+	var held []Held
+	if a.o.Held != nil {
+		held = a.o.Held()
+	}
 	for _, x := range results {
 		m, r := x.m, x.r
 		if !slices.Contains(a.machines, m) {
@@ -358,6 +362,7 @@ func (a *agent) round(ctx context.Context) {
 				s.busy = slices.ContainsFunc(f.Works, func(w wire.Work) bool { return w.ID == s.ID })
 			}
 		}
+		f.join(m.Name, a.watches(), held)
 		rep.Readings = append(rep.Readings, m.reading(r))
 		rep.Works = append(rep.Works, f.Works...)
 		rep.Strays = append(rep.Strays, f.Strays...)

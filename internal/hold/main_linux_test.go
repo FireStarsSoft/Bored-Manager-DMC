@@ -1,6 +1,7 @@
 package hold
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -43,6 +44,59 @@ func (p *place) systemd(script string) (mend func()) {
 	os.Chmod(p.path("bin/systemd-run"), 0o700)
 	p.shell = []string{"sh", "-c", `PATH="` + p.path("bin") + `:$PATH"; exec "$0" "$@"`}
 	return func() { os.Remove(p.path("bin/systemd-run")) }
+}
+
+// What the control groups say of the unit of a holder: only what is in its group for the command counts, and nothing is known without them.
+func TestLivesByTheControlGroups(t *testing.T) {
+	p := &place{t: t, base: t.TempDir()}
+	const unit = "dmc-test-j1.service"
+	top, slice := p.path("user@1000.service"), p.path("user@1000.service/app.slice/app-x.slice/")
+	put := func(dir, text string) {
+		t.Helper()
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "cgroup.events"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(what string, works, known bool) {
+		t.Helper()
+		if w, k := livesIn(top, unit); w != works || k != known {
+			t.Errorf("%s: %v, %v", what, w, k)
+		}
+	}
+	check("no control groups", false, false)
+	put(top, "populated 1\n")
+	put(filepath.Join(slice, "dmc-test-j2.service", "job"), "populated 1\n")
+	put(filepath.Join(top, "app.slice", "other.service", unit, "job"), "populated 1\n") // inside another unit it is not one of systemd
+	check("no such unit", false, true)
+	put(filepath.Join(slice, unit), "populated 1\n")
+	put(filepath.Join(slice, unit, "hold"), "populated 1\n")
+	check("before the command", false, true)
+	put(filepath.Join(slice, unit, "job"), "populated 1\nfrozen 1\n")
+	check("at work", true, true)
+	put(filepath.Join(slice, unit, "job"), "populated 0\nfrozen 0\n")
+	check("only the holder is left", false, true)
+	os.Remove(filepath.Join(slice, unit, "job", "cgroup.events"))
+	os.Mkdir(filepath.Join(slice, unit, "job", "cgroup.events"), 0o700)
+	check("it cannot be read", false, false)
+}
+
+// The holder reads the agent.toml of the one who starts it, also when systemd has another folder for that than the session.
+func TestHoldConfigFolder(t *testing.T) {
+	p := newPlace(t, nil)
+	p.systemd(`printf '%s\n' "$@" >'` + p.path("said") + "'")
+	t.Setenv("PATH", p.path("bin")+":"+os.Getenv("PATH"))
+	for _, folder := range []string{"/srv/some where", ""} {
+		t.Setenv("XDG_CONFIG_HOME", folder)
+		if err := options(p.base, p.s).spawn(t.Context(), newRequest(nil), p.base); err != nil {
+			t.Fatal(err)
+		}
+		if said := p.read("said"); !strings.Contains(said, "\n--setenv=XDG_CONFIG_HOME="+folder+"\n") {
+			t.Errorf("%q:\n%s", folder, said)
+		}
+	}
 }
 
 // systemd does not answer. The caller hears signs of life in the meantime, and then that nothing was started.
@@ -109,17 +163,18 @@ func TestHoldAmounts(t *testing.T) {
 	c.Wait()
 }
 
-// block makes a file unreadable, for root too.
+// block makes a file unreadable, for root too, and its holder cannot write it anew.
 func block(t *testing.T, path string) (release func()) {
 	t.Helper()
-	b, err := os.ReadFile(path)
+	until(t, "a moment without a write", func() bool { return !errors.Is(os.Mkdir(path+".tmp", 0o700), os.ErrExist) })
+	b, err := os.ReadFile(path) // now nobody writes it
 	if err == nil {
 		err = os.WriteFile(path, []byte("no JSON"), 0o600)
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	return func() { os.WriteFile(path, b, 0o600) }
+	return func() { os.WriteFile(path, b, 0o600); os.Remove(path + ".tmp") }
 }
 
 func closed(t *testing.T, path string, _ bool) {

@@ -99,7 +99,7 @@ func (c *computer) file(name string) string {
 
 func (c *computer) command(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, c.program[0], append(c.program[1:len(c.program):len(c.program)], args...)...)
-	cmd.Env = append(os.Environ(), "LocalAppData="+c.dir)
+	cmd.Env = append(os.Environ(), "LocalAppData="+c.dir, "USERPROFILE="+filepath.Join(c.dir, "home")) // never the home of who runs this test
 	if runtime.GOOS != "windows" {
 		cmd.Env = append(cmd.Env, "HOME="+filepath.Join(c.dir, "home"), "XDG_CONFIG_HOME="+filepath.Join(c.dir, "config"), "XDG_RUNTIME_DIR="+filepath.Join(c.dir, "run"))
 	}

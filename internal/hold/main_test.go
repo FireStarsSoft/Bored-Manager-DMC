@@ -39,7 +39,12 @@ type setup struct {
 	Blind string // while this file is there, the system does not say what is in the tree
 	Bare  bool   // the system gives no tree at all
 	Slow  time.Duration
+	Stuck bool // from the start of the command on its record cannot be written, until somebody removes stuck
+	Tough bool // the system ends nothing of the command, by asking or by force, while the file tough is there
 }
+
+// stuck is a folder in the way of the next record.
+const stuck = fileJob + ".tmp"
 
 func actAs(base, word string, args []string) int {
 	var s setup
@@ -60,6 +65,19 @@ func actAs(base, word string, args []string) int {
 			time.Sleep(5 * time.Millisecond)
 		}
 	}
+	hangs := func(path string) { // while the file is there, no file answers that has its text in its path
+		for {
+			b, err := os.ReadFile(filepath.Join(base, "hangs"))
+			if err != nil || !strings.Contains(filepath.ToSlash(path), string(b)) {
+				return
+			}
+			os.WriteFile(filepath.Join(base, "waits"), nil, 0o600)
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	writes = hangs
+	readFile = func(path string) ([]byte, error) { hangs(path); return os.ReadFile(path) }
+	openFile = func(path string) (*os.File, error) { hangs(path); return os.Open(path) }
 	switch word {
 	case "job":
 		err = Job(o, os.Stdin, os.Stdout)
@@ -95,8 +113,20 @@ func replace(h *holder, base string, s setup) {
 		time.Sleep(s.Slow)
 		return write(f, b)
 	}
+	sync := h.sync
+	h.sync = func(f *os.File) error { // while a file with its name is there, this one does not get to the disk
+		for name := "no-" + filepath.Base(f.Name()); ; time.Sleep(5 * time.Millisecond) {
+			if _, err := os.Stat(filepath.Join(base, name)); err != nil {
+				return sync(f)
+			}
+			os.WriteFile(filepath.Join(base, name+"-waits"), nil, 0o600)
+		}
+	}
 	grow := h.grow
 	h.grow = func(name string) (tree, error) {
+		if s.Stuck {
+			os.Mkdir(filepath.Join(h.dir, stuck), 0o700)
+		}
 		if s.Bare {
 			return nil, errors.New("there is no tree")
 		}
@@ -104,13 +134,33 @@ func replace(h *holder, base string, s setup) {
 		if t == nil {
 			return nil, err
 		}
-		return &altered{t, s}, err
+		return &altered{t, s, filepath.Join(base, "tough")}, err
 	}
 }
 
 type altered struct {
 	tree
-	s setup
+	s     setup
+	tough string
+}
+
+func (a *altered) lasts() bool {
+	_, err := os.Stat(a.tough)
+	return a.s.Tough && err == nil
+}
+
+func (a *altered) ask() error {
+	if a.lasts() {
+		return nil
+	}
+	return a.tree.ask()
+}
+
+func (a *altered) kill() {
+	for a.lasts() {
+		time.Sleep(5 * time.Millisecond)
+	}
+	a.tree.kill()
 }
 
 func (a *altered) freeze(on bool) error {
@@ -121,6 +171,13 @@ func (a *altered) freeze(on bool) error {
 		os.Rename(late, a.s.Names) // a program that starts while nobody looks
 	}
 	return a.tree.freeze(on)
+}
+
+func (a *altered) probe() error {
+	if a.s.Firm {
+		return fmt.Errorf("%w: it was refused", errFirm)
+	}
+	return a.tree.probe()
 }
 
 func (a *altered) names() ([]string, error) {
@@ -160,6 +217,10 @@ func command(word string, args []string) int {
 		}()
 		io.Copy(os.Stdout, os.Stdin)
 		<-done
+		if len(args) > 1 {
+			long, _ := time.ParseDuration(args[1])
+			time.Sleep(long)
+		}
 		n, _ := strconv.Atoi(args[0])
 		return n
 	case "args":
@@ -178,6 +239,7 @@ func command(word string, args []string) int {
 			return 95
 		}
 		fmt.Print("all of it")
+		add(args[0]+".pid", strconv.Itoa(os.Getpid()))
 		add(args[0], "ran\n")
 		for {
 			if _, err := os.Stat(args[1]); err == nil {
@@ -233,10 +295,15 @@ func command(word string, args []string) int {
 		}
 	case "grow":
 		return growing()
-	case "lines":
+	case "lines": // how many, and how long each is if not short
 		n, _ := strconv.Atoi(args[0])
+		long := ""
+		if len(args) > 1 {
+			most, _ := strconv.Atoi(args[1])
+			long = " " + strings.Repeat("x", most)
+		}
 		for i := range n {
-			fmt.Println("line", i)
+			fmt.Printf("line %d%s\n", i, long)
 			time.Sleep(time.Millisecond)
 		}
 		return 7
@@ -506,12 +573,16 @@ func newRequest(args []string) Request {
 }
 
 func (p *place) call(q Request, in io.Reader) *caller {
-	c := &caller{t: p.t}
 	if in == nil {
 		in = strings.NewReader("")
 	}
-	c.Call = Start(Asked{Request: q, Dial: p.dial, Times: p.s.Times, In: in, Out: &c.out, Err: &c.err,
-		Note: func(s string) { fmt.Fprintln(&c.notes, s) }})
+	return p.begin(Start, Asked{Request: q, Dial: p.dial, In: in})
+}
+
+func (p *place) begin(start func(Asked) *Call, a Asked) *caller {
+	c := &caller{t: p.t}
+	a.Times, a.Out, a.Err, a.Note = p.s.Times, &c.out, &c.err, func(s string) { fmt.Fprintln(&c.notes, s) }
+	c.Call = start(a)
 	p.t.Cleanup(c.Leave)
 	return c
 }
@@ -564,8 +635,10 @@ type still struct{}
 
 func (still) start(*exec.Cmd) error    { return nil }
 func (still) ask() error               { return nil }
+func (still) strays() []int            { return nil }
 func (still) kill()                    {}
 func (still) freeze(bool) error        { return nil }
+func (still) probe() error             { return nil }
 func (still) names() ([]string, error) { return nil, nil }
 func (still) close()                   {}
 

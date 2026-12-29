@@ -108,7 +108,8 @@ func (l *linux) groups(key func(path string) string, lists ...[]string) map[stri
 	return m
 }
 
-// units finds the units of dmc in which something runs. Only slices have other units in them.
+// units finds the units of dmc in which something runs. Only slices have other units in them. The holder of a command of dmc run --there has
+// that in a group beside its own, and can be there for longer: then nothing of the job runs any more.
 func (l *linux) units(top string) []string {
 	var found []string
 	filepath.WalkDir(l.root+top, func(p string, d fs.DirEntry, err error) error {
@@ -121,7 +122,7 @@ func (l *linux) units(top string) []string {
 		}
 		name := d.Name()
 		if strings.HasPrefix(name, "dmc-") && (strings.HasSuffix(name, ".service") || strings.HasSuffix(name, ".scope")) &&
-			fields(l.text(p + "/cgroup.events"))["populated"] == 1 {
+			fields(l.text(p + "/cgroup.events"))["populated"] == 1 && !l.over(p) {
 			found = append(found, p)
 		}
 		if !strings.HasSuffix(name, ".slice") {
@@ -130,6 +131,12 @@ func (l *linux) units(top string) []string {
 		return nil
 	})
 	return found
+}
+
+// over tells whether only the holder is left in a unit. Its command can still work outside of that: package agent adds what its holder says.
+func (l *linux) over(unit string) bool {
+	job := l.text(unit + "/job/cgroup.events")
+	return job != "" && l.text(unit+"/hold/cgroup.events") != "" && fields(job)["populated"] == 0
 }
 
 // temp returns the highest temperature of the processor, or 0 when nothing says it.

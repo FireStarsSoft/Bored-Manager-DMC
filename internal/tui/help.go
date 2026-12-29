@@ -33,6 +33,8 @@ func (m Model) help(width int) [][]Span {
 	}
 	about("!", fmt.Sprintf("Important: queued as if it had asked %d min earlier. One may wait per project", ahead))
 	about("Parked", "No command waits for the job. It keeps its place for at most "+parked+" and lets others pass")
+	about("Cut Off", "Nobody is connected to a job started with --there. It runs on for 30 min, or as its machine is set")
+	about("Suspended", "Cut off for longer. It stands still, keeps its seat and goes on after dmc attach. After 24 h it ends")
 	rows = append(rows, nil)
 
 	head("How a Job Can End")

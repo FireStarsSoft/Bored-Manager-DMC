@@ -19,7 +19,7 @@ type plan struct {
 	empty    [2][][]Span
 	rows     [2]int // of each List
 	top      [2]int
-	details  [][]Span // of the selected job that waits
+	details  [][]Span // of the selected job, when there is more to say than its line has
 	strays   [][]Span
 	airy     bool // blank rows around the notes
 	blanks   bool // blank rows between the sections
@@ -70,7 +70,11 @@ func (m Model) plan(width, height int) plan {
 		func() { p.strays = nil },
 		func() { p.blanks = false },
 		func() { p.reasons = nil },
-		func() { p.details = p.details[:min(1, len(p.details))] },
+		func() {
+			if p.details = p.details[:min(1, len(p.details))]; m.marked() != nil { // what becomes of it says more than what it is
+				p.details = m.brief(m.marked(), width)
+			}
+		},
 		func() { p.details = nil },
 	} {
 		if height-fixed-p.extra() >= some(3) {
@@ -128,11 +132,16 @@ func (m Model) overview(width, height int) [][]Span {
 		add(title(width, "Running", say(Dim, m.about(Running, &p))))
 		add(p.empty[Running]...)
 		add(m.running(width, &p)...)
+		if m.Focus == Running {
+			add(p.details...)
+		}
 		gap(p.blanks)
 		add(title(width, "Waiting", say(Dim, m.about(Waiting, &p))))
 		add(p.empty[Waiting]...)
 		add(m.waiting(width, &p)...)
-		add(p.details...)
+		if m.Focus == Waiting {
+			add(p.details...)
+		}
 		if p.strays != nil {
 			gap(p.blanks)
 			add(title(width, "Without a Seat", say(Dim, m.countStrays())))
@@ -510,6 +519,8 @@ func (m Model) running(width int, p *plan) [][]Span {
 		switch {
 		case j.Overheated:
 			about = strong(Bad, "Its machine is hot: stop its work")
+		case isApart(&j):
+			about = m.apart(&j, width-87)
 		case !j.Command && j.Phase == view.PhaseRunning: // usual for a seat of dmc lease, so no warning
 			about = say(Dim, "No command is with it: "+j.Description)
 		}
@@ -518,6 +529,14 @@ func (m Model) running(width int, p *plan) [][]Span {
 		switch {
 		case narrow && j.Overheated: // there is no room for the sentence
 			since = strong(Bad, "Too hot")
+		case narrow && isApart(&j) && j.Phase == view.PhaseClosing:
+			since = m.closing(&j, width-69)
+		case narrow && isApart(&j) && view.Cells(m.apart(&j, width-69).Text) <= width-69:
+			since = m.apart(&j, width-69)
+		case narrow && !j.Suspended.IsZero():
+			since = say(Warn, "Suspended")
+		case narrow && isApart(&j):
+			since = say(Text, "Cut off")
 		case j.Phase == view.PhaseGranted:
 			since.Text = "Not started"
 		case j.Phase == view.PhaseClosing:
@@ -585,8 +604,11 @@ func (m Model) waiting(width int, p *plan) [][]Span {
 	return table(cols, lines)
 }
 
-// selected says the rest about the selected job that waits: each job has only one line in the list.
+// selected says the rest about the selected job that waits, or to which nobody is connected: each job has only one line in the list.
 func (m Model) selected(width int) [][]Span {
+	if j := m.marked(); j != nil {
+		return indent(2, append([][]Span{cut(row(say(Dim, j.Description)), width-4)}, m.alone(m.Data, j, width-4)...))
+	}
 	at := find(m.list(Waiting), m.Selected)
 	if m.Focus != Waiting || at < 0 {
 		return nil
@@ -599,6 +621,14 @@ func (m Model) selected(width int) [][]Span {
 		}
 	}
 	return indent(2, rows)
+}
+
+// marked is the selected job when nobody is connected to it.
+func (m Model) marked() *view.Job {
+	if at := find(m.list(Running), m.Selected); m.Focus == Running && at >= 0 && isApart(&m.list(Running)[at]) {
+		return &m.list(Running)[at]
+	}
+	return nil
 }
 
 // ---- work without a seat ----

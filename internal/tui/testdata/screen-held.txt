@@ -1,0 +1,30 @@
+Dev Machines  Overview                                        3 of 3 agents connected  Every 1000 ms  27/12 10:02:15 +07
+Machines ────────────────────────────────────────────────────── /// Reserved  ▒▒▒ Other Load  ███ Held by Jobs  ··· Free
+Machine          IP Address         Ping Resource         Free  Total              Other Load  Held Status
+m1 win-1         192.0.2.11       0.6 ms CPU (Threads)     2.8   24.0 /▒▒▒███████·        5.2  14.0 Open
+                                         RAM (GiB)        15.0   96.0 /▒▒▒▒▒▒███··       51.0  20.0
+                                         Commit (GiB)      0.0  112.0 /▒▒▒▒▒▒▒▒▒██       82.0  20.0
+  m2 win-1/wsl   in m1                   CPU (Threads)    13.9   24.0 /▒███·······        2.1   6.0 Open
+                                         RAM (GiB)        26.5   48.0 /▒▒▒██······       11.5   8.0
+m3 linux-1       192.0.2.13       0.4 ms CPU (Threads)    25.0   64.0 /▒▒████·····       11.0  26.0 Open
+                                         RAM (GiB)         2.5   64.0 /▒▒▒▒▒█████·       33.5  26.0 210 GiB of disk free
+m4 lab-1         192.0.2.14         Here CPU (Threads)     5.3    8.0 ///▒········        0.7   0.0 Open
+                                         RAM (GiB)        11.7   16.0 //▒▒········        2.3   0.0 58 °C, limit 75
+
+Running ─────────────────────────────────────────────────────────────────────────────────────────── 4 jobs, used of held
+  ID    Job         Description                        Project  Machine       CPU (Threads)  RAM (GiB)     Running
+  j150  e2e-smoke   Checkout smoke test on the branc…  shop     linux-1       12.4 of 16     8.8 of 12     1 h 20
+> j151  soak        Suspended, ends 09:31 tomorrow     game     linux-1       0.0 of 4       5.1 of 8      1 h 12
+  j152  api-test    Cut off at 09:50, suspends 10:20   maps     linux-1       2.7 of 4       1.9 of 4      1 h 05
+  j155  lint        Cut off at 09:55, runs on          chat     win-1/wsl     2 held         2 held        50 min
+  Lobby server with forty players until morning
+  Suspended since 09:31: nobody has been connected to it since 09:01. It keeps its seat, its RAM and its work.
+  dmc attach j151 connects again and it goes on. dmc stop j151 ends it now. Otherwise it ends at 09:31 tomorrow.
+
+Waiting ───────────────────────────────────────────────────────────────────────────────────────────────────────── No job
+No job waits.
+
+Without a Seat ──────────────────────────────────────────────────────────────────── 18 containers, counted as other load
+linux-1: shop-stack 14, maps-db 3, quiet_turing 1
+
+↑ ↓ Select   Enter Details   Tab Next List   + − Refresh Rate   ? Help   q Quit

@@ -132,7 +132,11 @@ func status(p *program, args []string) int {
 		if s.Why != "" {
 			text += ": " + strings.TrimSuffix(s.Why, ".")
 		}
-		p.say("%s. The agent goes on trying.", text)
+		text += ". The agent goes on trying."
+		if len(s.Jobs) > 0 { // these go on, and end by themselves, without the controller too
+			text += " " + jobs(s.Jobs) + "."
+		}
+		p.say("%s", text)
 	}
 	p.paused(s, now)
 	p.untested(s)
@@ -186,7 +190,16 @@ func jobs(list []host.Job) string {
 	}
 	var names []string
 	for _, j := range list {
-		names = append(names, j.ID+" of "+j.Project)
+		names = append(names, named(j.ID, j.Project, view.Job{Cut: j.Cut, Suspends: j.Suspends, Suspended: j.Suspended, Ends: j.Ends}))
 	}
 	return "Jobs here: " + strings.Join(names, ", ")
+}
+
+// named is a job with how it stands, when nobody is connected to it.
+func named(id, project string, stands view.Job) string {
+	name := id + " of " + project
+	if apart := stands.Apart(time.Now(), time.Local); apart != "" {
+		name += " (" + apart + ")"
+	}
+	return name
 }

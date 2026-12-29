@@ -43,13 +43,13 @@ func Run(ctx context.Context, machine string, c conf.Agent, d link.Dialer, say f
 	// The link outlives ctx, so that the agent ends first and nothing speaks into a closed connection.
 	l := link.Start(context.Background(), d, wire.Hello{Proto: wire.Proto, Version: Version, Machine: machine})
 	defer l.Close()
-	return agent.Run(ctx, agent.Options{Link: l, Open: opener(func() conf.Agent { return c }, nil, nil), Log: say})
+	return agent.Run(ctx, agent.Options{Link: l, Open: opener(func() conf.Agent { return c }, nil, nil, nil), Log: say})
 }
 
 // opener starts the reader of a machine. Which distribution and which disk stands in the configuration of this computer. now gives that; the
 // distribution and the drives may change while a reader works. saw hears what is found of the drives,
-// and mounts outlives the reader.
-func opener(now func() conf.Agent, saw func([]read.Seen), mounts *read.Mounts) func(wire.Watched) (read.Reader, error) {
+// and mounts outlives the reader. held may be nil, see [Serving].
+func opener(now func() conf.Agent, saw func([]read.Seen), mounts *read.Mounts, held func() []Held) func(wire.Watched) (read.Reader, error) {
 	return func(w wire.Watched) (read.Reader, error) {
 		switch {
 		case w.Kind == view.KindWSL && runtime.GOOS == "windows":
@@ -59,7 +59,7 @@ func opener(now func() conf.Agent, saw func([]read.Seen), mounts *read.Mounts) f
 			})
 		case w.Kind == runtime.GOOS: // the words are those of Go
 			o := options(now, saw, mounts)
-			o.Temp = w.Temp
+			o.Temp, o.Jobs = w.Temp, objects(w.Name, held)
 			return read.Here(o)
 		}
 		return nil, fmt.Errorf("%s is configured as %s, but its agent runs on %s", w.Name, w.Kind, runtime.GOOS)

@@ -654,9 +654,10 @@ func TestDriveAway(t *testing.T) {
 	until(t, "the line", func() bool { return strings.Contains(c.notes.String(), "the line is up again") })
 	n := p.dots("ticks")
 	until(t, "more", func() bool { return p.dots("ticks") > n })
-	if all, err := At(p.root("d")); err != nil || len(all) != 1 || all[0] != (Held{q.Name, "win-2"}) {
-		t.Errorf("%+v, %v", all, err)
-	}
+	until(t, "the record of it", func() bool {
+		all, err := At(p.root("d"))
+		return err == nil && len(all) == 1 && all[0] == Held{Name: q.Name, Machine: "win-2"}
+	})
 	if all, err := At(p.root("e")); err != nil || len(all) != 0 {
 		t.Errorf("%+v, %v", all, err)
 	}
@@ -672,6 +673,213 @@ func TestDriveAway(t *testing.T) {
 	}
 	if strings.Count(p.read("ticks"), "pid") != 1 {
 		t.Error("it was started again")
+	}
+}
+
+// attach, stop and the list find a command on the drive that it has, also when that has left the list. While it is away they say that, and
+// not that the command is unknown or over; and they never put anything anywhere.
+func TestAttachOnADrive(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t, nil)
+	d, e := disk{Name: "d", Kind: "ssd", Size: 100, Free: 50}, disk{Name: "e", Kind: "ssd", Size: 100, Free: 50}
+	list := func(job string) []Found {
+		t.Helper()
+		return p.begin(List, Asked{Request: Request{Name: Name{Job: job}}, Dial: p.dial}).ends(Listed, 0).Found
+	}
+	p.drives(d, e)
+	q := newRequest(p.do("gate", p.path("ran"), p.path("go")))
+	c := p.call(q, nil)
+	until(t, "the command", func() bool { return p.ran() > 0 })
+	c.Leave()
+	<-c.end
+	d.Out, d.Free = true, 0
+	p.drives(d, e)
+	if all := list(q.Job); len(all) != 1 || all[0].Name != q.Name || all[0].State != running || all[0].Wrong != "" {
+		t.Errorf("%+v", all)
+	}
+	until(t, "the times of the one at work there", func() bool {
+		at, _ := At(p.root("d"))
+		return len(at) == 1 && !at[0].Cut.IsZero() && at[0].Suspends.After(at[0].Cut) && at[0].Suspended.IsZero() && at[0].Ends.IsZero()
+	})
+	b := p.back(q)
+	p.file("go", "")
+	if b.ends(Ended, 7); b.out.String() != "all of it" {
+		t.Errorf("%q", b.out.String())
+	}
+	until(t, "the end to be written down", func() bool { return len(Placed(options(p.base, p.s), p.root("d"))) == 0 })
+
+	// One that has ended alone, and then its drive goes.
+	d.Out, d.Free = false, 60
+	p.drives(d, e)
+	os.Remove(p.path("go"))
+	os.Remove(p.path("ran"))
+	q = newRequest(p.do("gate", p.path("ran"), p.path("go")))
+	p.endsAlone("d", q, p.call(q, nil))
+	p.pull("d")
+	for _, out := range []bool{false, true} {
+		d.Gone, d.Out = "it was pulled out", out
+		p.drives(d, e)
+		if all := list(q.Job); len(all) != 1 || all[0].State != Away || all[0].Over() || all[0].Wrong != "" || all[0].Made.IsZero() {
+			t.Errorf("out of the list %v: %+v", out, all)
+		}
+		for word, start := range map[string]func(Request) *caller{"attach": p.back, "stop": p.ask} {
+			x := start(q).ends(Refused, 0)
+			if want := q.Job + " has its place on the drive d, and that is not there: "; x.Code != 69 || x.Never || !strings.HasPrefix(x.Words(q.Job), want) {
+				t.Errorf("%s: %q, %+v", word, x.Words(q.Job), x)
+			}
+		}
+	}
+	// The other ones do not stop at that.
+	r := newRequest(p.do("tick", p.path("ticks")))
+	r.Job = q.Job
+	r.Step = "s1"
+	r.Drive = "e"
+	c = p.call(r, nil)
+	until(t, "the command on the other drive", func() bool { return p.dots("ticks") > 0 })
+	all := list(q.Job)
+	if len(all) != 2 || all[0].State != Away || all[1].State != running || !all[1].Held {
+		t.Errorf("%+v", all)
+	}
+	a := Asked{Request: Request{Name: Name{Job: q.Job}}, Dial: p.dial, Times: p.s.Times, Note: func(string) {}}
+	if ends := StopAll(a, all, p.s.Times.StopTime()); len(ends) != 2 || ends[0].Code != 69 || ends[1].What != Ended {
+		t.Errorf("%+v", ends)
+	}
+	if x := <-c.end; x.What != Ended {
+		t.Errorf("%+v", x)
+	}
+
+	p.plug("d")
+	d.Gone = ""
+	p.drives(d, e) // it is back, and not in the list
+	b = p.back(q)
+	if b.ends(Ended, 7); b.out.String() != "all of it" || p.ran() != 1 {
+		t.Errorf("%q, and it ran %d times", b.out.String(), p.ran())
+	}
+	// Its end is known here from now on.
+	p.pull("d")
+	d.Gone = "it was pulled out"
+	p.drives(d, e)
+	until(t, "the end to be known", func() bool { return len(Placed(options(p.base, p.s), p.root("d"))) == 0 })
+	if all := list(q.Job); len(all) != 2 || !all[0].Taken() || all[0].End.Exit != 7 {
+		t.Errorf("%+v", all)
+	}
+	for _, start := range []func(Request) *caller{p.back, p.ask} {
+		if x := start(q).ends(Lost, 7); !x.Past {
+			t.Errorf("%+v", x)
+		}
+	}
+
+	// Of this one nobody knows anything, and that stays so.
+	q = newRequest(nil)
+	for _, start := range []func(Request) *caller{p.back, p.ask} {
+		if x := start(q).ends(Refused, 0); x.Code != 69 || x.Never {
+			t.Errorf("%+v", x)
+		}
+	}
+	if _, err := os.Stat(options(p.base, p.s).seat(q.Name)); err == nil || len(p.placed(q)) != 0 || len(list(q.Job)) != 0 {
+		t.Errorf("something was made for it: %v, %v", err, p.placed(q))
+	}
+}
+
+// Its holder was killed while it had its drive for itself. Who asks it to end finds that out, and then it is over here as well. One of which
+// the drive has nothing is lost each time that somebody asks, and never for good: the right drive can come back.
+func TestStopOneThatIsLost(t *testing.T) {
+	t.Parallel()
+	for word, start := range map[string]func(*place, Request) *caller{"attach": (*place).back, "stop": (*place).ask} {
+		p := newPlace(t, nil)
+		p.drives(disk{Name: "d", Kind: "ssd", Size: 100, Free: 50})
+		placed := func() int { return len(Placed(options(p.base, p.s), p.root("d"))) }
+		q := newRequest(p.do("tick", p.path("ticks")))
+		c := p.call(q, nil)
+		until(t, "the command", func() bool { return p.dots("ticks") > 0 })
+		c.Leave()
+		<-c.end
+		h, err := os.FindProcess(p.pid(q))
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.Kill()
+		if placed() != 1 {
+			t.Errorf("%s: it is over before", word)
+		}
+		start(p, q).ends(Lost, 0)
+		if word == "stop" { // its output waits for a dmc attach
+			p.back(q).ends(Lost, 0)
+		}
+		until(t, word+": its end to be written down", func() bool { return placed() == 0 })
+
+		// And one whose record somebody has removed.
+		q = newRequest(p.do("exit", "0"))
+		q.Want = wantRun
+		if _, fresh, _, err := options(p.base, p.s).place(q); err != nil || !fresh {
+			t.Fatal(fresh, err)
+		}
+		if err := os.RemoveAll(p.on("d", q)); err != nil {
+			t.Fatal(err)
+		}
+		if all := p.begin(List, Asked{Request: Request{Name: q.Name}, Dial: p.dial}).ends(Listed, 0).Found; len(all) != 1 || all[0].State != Lost {
+			t.Errorf("%s: %+v", word, all)
+		}
+		if x := start(p, q).ends(Lost, 0); !strings.Contains(x.Why, "the drive d does not have") || placed() != 1 {
+			t.Errorf("%s: %+v, %d", word, x, placed())
+		}
+	}
+}
+
+// Somebody has removed what leads to a command. It may still run, so it is named, and nobody says that there is nothing.
+func TestListOneThatNothingLeadsTo(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t, nil)
+	p.drives(disk{Name: "d", Kind: "ssd", Size: 100, Free: 50})
+	q := newRequest(p.do("tick", p.path("ticks")))
+	c := p.call(q, nil)
+	until(t, "the command", func() bool { return p.dots("ticks") > 0 })
+	if err := os.Remove(filepath.Join(options(p.base, p.s).seat(q.Name), whereFile(""))); err != nil {
+		t.Fatal(err)
+	}
+	all := p.begin(List, Asked{Request: Request{Name: Name{Job: q.Job}}, Dial: p.dial}).ends(Listed, 0).Found
+	if len(all) != 1 || all[0].Name != q.Name || !strings.Contains(all[0].Wrong, p.on("d", q)) {
+		t.Errorf("%+v", all)
+	}
+	c.Stop()
+	c.Stop()
+	<-c.end
+}
+
+// Who looks at the commands gets the folders of all drives, and those that have left the list.
+func TestFolders(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t, nil)
+	folders := Folders(options(p.base, p.s))
+	is := func(what string, get func() []string, want ...string) {
+		t.Helper()
+		got := get()
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", what, got, want)
+		}
+	}
+	is("no list", folders, p.path(conf.JobsFolder))
+	d, e := disk{Name: "d", Kind: "ssd", Size: 100, Free: 50}, disk{Name: "e", Kind: "ssd", Size: 100, Free: 50}
+	p.drives(d, e)
+	is("a list", folders, p.path(conf.JobsFolder), p.root("d"), p.root("e"))
+	is("somebody new", Folders(options(p.base, p.s)), p.root("d"), p.root("e"))
+	q := newRequest(nil)
+	q.Want, q.Drive = wantRun, "d"
+	if _, fresh, _, err := options(p.base, p.s).place(q); err != nil || !fresh {
+		t.Fatal(fresh, err)
+	}
+	d.Out = true
+	p.drives(d, e)
+	is("one has left it", folders, p.path(conf.JobsFolder), p.root("d"), p.root("e"))
+	is("somebody new knows it from the command", Folders(options(p.base, p.s)), p.root("d"), p.root("e"))
+	p.file("agent.toml", "[[drive]\n")
+	at := time.Now()
+	is("a slip in the file", folders, p.path(conf.JobsFolder), p.root("d"), p.root("e"))
+	is("somebody new, with the slip", Folders(options(p.base, p.s)), p.root("d"))
+	if took := time.Since(at); took > time.Second {
+		t.Errorf("it waited %v", took)
 	}
 }
 
@@ -862,9 +1070,7 @@ func TestTempMakesRoom(t *testing.T) {
 	until(t, "the command", func() bool { return p.ran() > 0 })
 	c.Leave()
 	inTheWay := filepath.Join(p.on("d", q), fileJob+".tmp")
-	if err := os.Mkdir(inTheWay, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	until(t, "the way of the record", func() bool { return os.Mkdir(inTheWay, 0o700) == nil }) // it can be written just now
 	p.file("go", "")
 	until(t, "the files to go", func() bool { return !p.temp("d", q) })
 	if s := p.stateOn("d", q); s != running {

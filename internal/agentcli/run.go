@@ -31,11 +31,13 @@ func serve(p *program) int {
 	defer stop()
 	say := record(p.logger(), files)
 	say(fmt.Sprintf("dmc-agent %s works as process %d", host.Version, os.Getpid()))
-	if o, err := holding(p); err == nil {
-		go sweep(ctx, o)
+	o, err := holding(p)
+	if err != nil {
+		return p.fail(codeWrong, "%v", err)
 	}
+	go sweep(ctx, o)
 	gone := p.beside(ctx, stop, files, say)
-	err = host.Serve(ctx, host.Serving{Files: files, Home: home, Place: p.Place, Times: p.Times, Say: say, StartSSH: p.StartSSH, Awake: p.Awake})
+	err = host.Serve(ctx, host.Serving{Files: files, Home: home, Place: p.Place, Times: p.Times, Say: say, StartSSH: p.StartSSH, Awake: p.Awake, Held: held(o, say)})
 	stop()
 	gone()
 	switch {

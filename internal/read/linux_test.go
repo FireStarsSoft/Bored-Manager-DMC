@@ -318,22 +318,28 @@ func TestUnits(t *testing.T) {
 		user + "app.slice/app-x.slice/dmc-chat-j1.scope",
 		user + "dmc-chat-j3.scope",
 		system + "dmc-chat-j2.service",
+		user + "app.slice/dmc-chat-j10.service", // of dmc run --there
 	}
 	for _, p := range append([]string{
 		user + "app.slice/other.service",
 		user + "app.slice/other.service/dmc-chat-j8.service", // made by the program of another unit, and counted there
 		user + "app.slice/dmc-chat-j9.timer",
 		system + "dmc-chat-j7.service",
+		user + "app.slice/dmc-chat-j11.service", // of that only its holder is left
 	}, inside...) {
 		f.group(p, "50000", "1000")
 	}
 	f.put(system+"dmc-chat-j7.service/cgroup.events", "populated 0\n")
+	for name, job := range map[string]string{"j10": "populated 1\n", "j11": "populated 0\n"} {
+		f.put(user+"app.slice/dmc-chat-"+name+".service/hold/cgroup.events", "populated 1\n")
+		f.put(user+"app.slice/dmc-chat-"+name+".service/job/cgroup.events", job)
+	}
 	l, c := newLinux(t, f, newFakeDocker(t))
 	first(t, l)
 	c.pass(5 * time.Second)
 	f.put("proc/stat", stat("200 0 200 1100 100 0 0 0 50 0"))
 	for i, p := range inside {
-		f.put(p+"/cpu.stat", "usage_usec "+[]string{"150000", "250000", "350000", "450000"}[i]+"\n")
+		f.put(p+"/cpu.stat", "usage_usec "+[]string{"150000", "250000", "350000", "450000", "550000"}[i]+"\n")
 	}
 	got := good(t, l).Units
 	// Two may have one name. Which of them comes first does not matter.
@@ -343,6 +349,7 @@ func TestUnits(t *testing.T) {
 		{"dmc-chat-j1.scope", view.Amount{CPU: 40, Mem: 650}},
 		{"dmc-chat-j3.scope", view.Amount{CPU: 60, Mem: 650}},
 		{"dmc-chat-j2.service", view.Amount{CPU: 80, Mem: 650}},
+		{"dmc-chat-j10.service", view.Amount{CPU: 100, Mem: 650}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)

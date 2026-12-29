@@ -53,6 +53,9 @@ func (m Model) detail(width int) [][]Span {
 	add(flow(text, say(Dim, j.Description))...)
 	add(nil)
 	add(flow(text, m.headline(a, j)...)...)
+	if isApart(j) {
+		add(m.alone(a, j, text)...)
+	}
 	add(nil)
 
 	about := func(what string, value ...Span) { add(fact(width, 18, what, value...)...) }
@@ -64,8 +67,15 @@ func (m Model) detail(width int) [][]Span {
 		about("Important", strong(Warn, "!"), say(Text, " "+j.Reason))
 	}
 	about("Asked From", m.command(a, j)...)
+	held := j.Held != nil && !isApart(j) // of one without its caller all that is said above
+	if held {
+		about("If It Is Cut Off", say(Text, without(a, j)))
+	}
 	if j.Phase != view.PhaseQueued && j.Phase != view.PhaseParked && j.Why != "" {
 		about("Chosen Because", say(Text, j.Why))
+	}
+	if held {
+		about("To End It", say(Text, "dmc stop "+j.ID))
 	}
 	if j.OOM > 0 {
 		about("Out of Memory", strong(Bad, "Something in its containers was killed for memory, "+count(int(j.OOM), "time", "times")))
@@ -118,6 +128,9 @@ func (m Model) phase(a *view.Answer, j *view.Job) string {
 	case view.PhaseGranted:
 		return "Has its seat" + seat + ", not started"
 	case view.PhaseRunning:
+		if !j.Suspended.IsZero() {
+			return "Suspended" + seat
+		}
 		return "Running" + seat + " for " + view.Ago(ran)
 	case view.PhaseClosing:
 		return "Closing" + seat
@@ -165,6 +178,9 @@ func (m Model) headline(a *view.Answer, j *view.Job) []Span {
 			return row(strong(Text, fmt.Sprintf("Its command ended with exit code %d.", *j.Exit)))
 		}
 		return row(strong(Text, "The job has ended."))
+	}
+	if !j.Ends.IsZero() { // which is said below
+		return row(strong(Text, holds+" until its work has ended."))
 	}
 	return row(strong(Text, holds+" until its work has ended."), say(Text, " There is no time limit."))
 }
@@ -438,7 +454,11 @@ func containers(width int, j *view.Job) [][]Span {
 		if p.OOM > 0 {
 			limit = append(limit, strong(Bad, ". Killed for memory "+count(int(p.OOM), "time", "times")))
 		}
-		lines = append(lines, line{cells: [][]Span{row(say(Text, p.Name)), row(say(Text, view.Threads(p.Use.CPU))), row(say(Text, view.GiB(p.Use.Mem))), nil, limit}})
+		cpu, mem := say(Text, view.Threads(p.Use.CPU)), say(Text, view.GiB(p.Use.Mem))
+		if p.Kind == view.PartHeld {
+			cpu, mem = say(Dim, "?"), say(Dim, "?")
+		}
+		lines = append(lines, line{cells: [][]Span{row(say(Text, p.Name)), row(cpu), row(mem), nil, limit}})
 	}
 	return append([][]Span{nil, title(width, name, say(Dim, fmt.Sprint(len(j.Parts))))}, table(cols, lines)...)
 }

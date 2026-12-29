@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"os/exec"
+	"strconv"
 	"syscall"
 	"testing"
 	"unsafe"
@@ -31,6 +32,14 @@ func leashed() error {
 		return err
 	}
 	return win.AssignProcessToJobObject(job, win.CurrentProcess()) // the handle stays open until the end
+}
+
+// killAll ends a process with all that it has started, as the end of a session does.
+func killAll(t *testing.T, pid int) {
+	t.Helper()
+	if out, err := exec.Command("taskkill", "/F", "/T", "/PID", strconv.Itoa(pid)).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
 }
 
 // block keeps everybody else from a file, as a virus scanner can.

@@ -1,0 +1,30 @@
+Dev Machines  Overview                                        1 of 1 agents connected  Every 1000 ms  27/12 10:02:15 +07
+
+j151 soak ───────────────────────────────────────────────────────────────────────────────────────── Suspended on linux-1
+Lobby server with forty players until morning
+
+Holds 4 threads and 8 GiB until its work has ended.
+Suspended since 09:31: nobody has been connected to it since 09:01. It keeps its seat, its RAM and its work.
+dmc attach j151 connects again and it goes on. dmc stop j151 ends it now. Otherwise it ends at 09:31 tomorrow.
+
+Project           game
+Asked From        win-1. No command is with it
+Chosen Because    linux-1 fits
+
+Used ─────────────────────────────────────────────────────────────────────────────────────────── | is the highest so far
+Resource          Now  Highest   Held
+CPU (Threads)     0.0      3.5    4.0   ···················································|······
+RAM (GiB)         5.1      5.6    8.0   █████████████████████████████████████····|················
+
+Containers and Services ────────────────────────────────────────────────────────────────────────────────────────────── 1
+Name                    CPU (Threads)   RAM (GiB)    Limit
+dmc-game-j151.service             0.0         5.1    None
+
+What Happened ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+08:50:09    Asked, and got its seat on linux-1 at once
+08:50:11    Started
+09:02:37    Its command was gone
+
+
+
+Esc Back   ↑ ↓ Other Jobs   ? Help   q Quit

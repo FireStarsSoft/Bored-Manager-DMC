@@ -427,6 +427,9 @@
    ],
    "command": true,
    "sign": "2026-12-27T03:02:07Z",
+   "held": {
+    "stays": true
+   },
    "choices": null,
    "holds_up": null,
    "notices": [],
@@ -778,6 +781,9 @@
   ],
   "command": true,
   "sign": "2026-12-27T03:02:07Z",
+  "held": {
+   "stays": true
+  },
   "choices": null,
   "holds_up": null,
   "notices": [],

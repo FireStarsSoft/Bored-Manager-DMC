@@ -12,7 +12,8 @@ Held by Jobs      What the jobs asked for, even while they use less
 win-1/wsl         Linux inside win-1. A job there takes room from both
 !                 Important: queued as if it had asked 60 min earlier. One may wait per project
 Parked            No command waits for the job. It keeps its place for at most 24 hours and lets others pass
-
+Cut Off           Nobody is connected to a job started with --there. It runs on for 30 min, or as its machine is set
+Suspended         Cut off for longer. It stands still, keeps its seat and goes on after dmc attach. After 24 h it ends
 How a Job Can End ──────────────────────────────────────────────────────────────────────────────────────────────────────
 Finished, Failed  The command ended with exit code 0, or with another one
 Idle              No command and no work was seen for 15 min
@@ -21,7 +22,6 @@ Lost              Its machine restarted. Look at what it left behind; nothing is
 Expired           It was parked for 24 hours, or was a job of CI and made room for a newer one
 Cancelled         Taken out of the queue with dmc cancel
 Dropped           Removed with dmc drop
-
 Keys ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Tab ↑ ↓           The next list, and up and down in it. Enter opens the job marked with >
 + −               Refresh faster or slower, from every 100 ms to every 30000 ms

@@ -1,7 +1,9 @@
 package hold
 
 import (
+	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -16,7 +19,8 @@ import (
 
 // Asked is what [Start] needs to have a command done on another computer.
 type Asked struct {
-	Request Request // Want, Out and Err are filled in here
+	Request Request // Want, Out and Err are filled in here; and for [Attach], [Stop] and [List] the Key
+	Title   string  // what a person calls the command; empty: Request.Job
 	Dial    func(context.Context) (io.ReadWriteCloser, error)
 	Said    func(error) string // the words of what stood behind a connection, from the error of its Close; or nil
 	Times   Times
@@ -31,6 +35,7 @@ type End struct {
 	State
 	Started bool // the command was started, as far as is known here
 	Seen    bool // with Left: it has said that it runs
+	Found   []Found
 }
 
 // More words for State.What, for an end on this side.
@@ -43,6 +48,7 @@ const (
 // Call is dmc run --there: it keeps up the connection to one command until that has ended.
 type Call struct {
 	a    Asked
+	want string // wantRun, or what is said in place of it
 	name string // of the job, for a person
 	ctx  context.Context
 	quit context.CancelFunc // nobody waits for the command any more
@@ -53,20 +59,31 @@ type Call struct {
 	sent  bool          // the command may have arrived
 	since time.Duration // it was sent first at this time of clock
 	line  *line         // while there is a connection over which it was sent
+	word  bool          // that one has said how the command stands
 	stops int           // so often the command has to be told to end
+	asked time.Duration // when it was told that first, by clock; 0: never
+	heard bool          // the other side has said that the command was asked to end
+	tired bool          // it did not end in time, and nobody waits for it any more
+	known bool          // the command was there: from now on it is not started again; set only by the goroutine of run
 	in    []byte        // of stdin, from base on
 	base  int64
 	eof   bool
 
 	got    [2]int64 // of stdout and stderr; only for the goroutine of run
-	known  bool     // the command was there: from now on it is not started again
 	broken bool     // our own stdout or stderr takes nothing more
 	among  bool     // it was said who else works in the folder
+	held   bool     // for wantStop: somebody was connected
+	found  []Found
 }
 
 // Start begins a call and returns at once.
-func Start(a Asked) *Call {
-	c := &Call{a: a, name: a.Request.Job, end: make(chan End, 1), news: make(chan struct{})}
+func Start(a Asked) *Call { return start(a, wantRun) }
+
+func start(a Asked, want string) *Call {
+	if want != wantRun {
+		a.Request.Key, a.In = rand.Text(), strings.NewReader("")
+	}
+	c := &Call{a: a, want: want, name: cmp.Or(a.Title, a.Request.Job), end: make(chan End, 1), news: make(chan struct{})}
 	c.ctx, c.quit = context.WithCancel(context.Background())
 	go func() { c.end <- c.run() }()
 	return c
@@ -76,15 +93,20 @@ func Start(a Asked) *Call {
 func (c *Call) Wait() End { return <-c.end }
 
 // Stop asks the command to end; the second time it is ended. Without a connection it cannot be told: then the call ends, and the
-// command goes on.
+// command goes on. So it is over a connection on which nothing has come of the command yet, for a dmc attach and for a dmc run that has seen it
+// before: nobody knows whether anything ever will. What a dmc run has not seen yet can still start, and hears of it then.
+// One that was asked and has not ended in all the time that it has for that, is not waited for any more either.
 func (c *Call) Stop() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.line == nil {
+	c.tired = c.asked > 0 && clock()-c.asked > c.a.Times.StopTime()
+	if c.line == nil || (c.want == wantAttach || c.known) && !c.word || c.tired {
 		c.quit()
 		return
 	}
-	c.stops++
+	if c.stops++; c.asked == 0 {
+		c.asked = clock()
+	}
 	c.changed()
 }
 
@@ -105,42 +127,56 @@ func (c *Call) run() End {
 	}()
 	first := time.Now().Add(c.a.Times.First)
 	greeted, down, try := false, "", 0
+	var away *awayError
 	for {
 		l, err := c.connect(first, greeted)
 		if err == nil {
-			greeted = true
+			greeted = c.stays() // else there is an end to the trying
 			var end *End
 			up := func() {
-				if down != "" {
+				if away != nil {
+					c.a.Note(c.name + " answers again")
+				} else if down != "" {
 					c.a.Note("the line is up again")
 				}
-				down, try = "", 0
+				down, try, away = "", 0, nil
 			}
 			if end, err = c.talk(l, up); end != nil {
 				return *end
 			}
 		}
 		c.mu.Lock()
-		sent := c.sent
+		sent, heard, tired := c.sent, c.heard, c.tired
 		c.mu.Unlock()
 		var never *neverError
 		switch {
 		case c.ctx.Err() != nil && sent:
-			return End{State: State{What: Left}, Started: true, Seen: c.known}
+			end := End{State: State{What: Left}, Started: true, Seen: c.known}
+			if away != nil {
+				end.Why = away.Error()
+			} else if tired && heard {
+				end.Why = c.name + " was asked to end, and has not ended yet"
+			} else if tired { // the connection can be dead, and nobody has noticed
+				end.Why = c.name + " may not have heard that it has to end"
+			}
+			return end
 		case c.ctx.Err() != nil:
 			return End{State: State{What: Called}}
 		case !greeted && (errors.As(err, &never) || !time.Now().Before(first)):
 			return End{State: State{What: Away, Why: err.Error()}}
 		}
+		if away = nil; !errors.As(err, &away) {
+			err = fmt.Errorf("the line is down: %w", err)
+		}
 		if text := err.Error(); text != down { // the same again is no news
 			down = text
 			switch {
 			case c.known:
-				c.a.Note(fmt.Sprintf("the line is down: %s\n%s goes on over there. Trying again", text, c.name))
+				c.a.Note(fmt.Sprintf("%s\n%s goes on over there. Trying again", text, c.name))
 			case sent:
-				c.a.Note(fmt.Sprintf("the line is down: %s\n%s may run there. Trying again", text, c.name))
+				c.a.Note(fmt.Sprintf("%s\n%s may run there. Trying again", text, c.name))
 			default:
-				c.a.Note(text + "\nTrying again")
+				c.a.Note(strings.TrimPrefix(text, "the line is down: ") + "\nTrying again")
 			}
 		}
 		pause := c.a.Times.Again[min(try, len(c.a.Times.Again)-1)]
@@ -154,6 +190,12 @@ func (c *Call) run() End {
 		try++
 	}
 }
+
+// stays tells whether this is the caller of the command, and not somebody who only asks.
+func (c *Call) stays() bool { return c.want == wantRun || c.want == wantAttach }
+
+// awayError is that of a connection that is there and does not get to the command: such as when its drive hangs.
+type awayError struct{ error }
 
 // neverError is that of a connection that cannot even be tried.
 type neverError struct{ error }
@@ -211,7 +253,7 @@ func (c *Call) talk(l *line, up func()) (*End, error) {
 	defer l.close()
 	defer context.AfterFunc(c.ctx, l.close)()
 	q := c.a.Request
-	q.Want, q.Out, q.Err = wantRun, c.got[0], c.got[1]
+	q.Want, q.Out, q.Err = c.want, c.got[0], c.got[1]
 	c.mu.Lock()
 	if c.ctx.Err() != nil {
 		c.mu.Unlock()
@@ -220,10 +262,14 @@ func (c *Call) talk(l *line, up func()) (*End, error) {
 	if q.Again = c.sent; !c.sent {
 		c.since = clock()
 	}
-	if c.known || clock()-c.since > c.a.Times.Keep { // for so long the other side knows what it has started; see record
+	switch {
+	case c.want != wantRun:
+		q.Again = c.known
+	case c.known || clock()-c.since > c.a.Times.Keep: // for so long the other side knows what it has started; see record
 		q.Want, q.Args, q.Env = wantBack, nil, nil
 	}
-	c.sent, c.line = true, l // from here on a Stop reaches the command, now or with the next connection
+	c.found = nil
+	c.sent, c.line, c.word = true, l, false // from here on a Stop reaches the command, now or with the next connection
 	c.mu.Unlock()
 	defer func() {
 		c.mu.Lock()
@@ -241,11 +287,22 @@ func (c *Call) talk(l *line, up func()) (*End, error) {
 		if err != nil {
 			return nil, c.why(l, err)
 		}
+		if kind == output || kind == errput { // of one that has ended nothing else is said before its end
+			c.mu.Lock()
+			c.word = true
+			c.mu.Unlock()
+		}
 		switch kind {
 		case output:
 			c.print(0, c.a.Out, data)
 		case errput:
 			c.print(1, c.a.Err, data)
+		case foundKind:
+			var f Found
+			if err := json.Unmarshal(data, &f); err != nil {
+				return nil, c.why(l, err)
+			}
+			c.found = append(c.found, f)
 		case usedKind:
 			n, _ := strconv.ParseInt(string(data), 10, 64)
 			c.used(n)
@@ -255,22 +312,35 @@ func (c *Call) talk(l *line, up func()) (*End, error) {
 				return nil, c.why(l, err)
 			}
 			if s.What != running {
-				if s.What == Refused && !s.Never && (c.known || q.Again && s.Code == 69) {
-					return nil, errors.New(s.Why) // it may run all the same, only this connection does not get to it
+				if s.What == Refused && !s.Never && !s.Else && (c.known || q.Again && s.Code == 69) {
+					return nil, &awayError{errors.New(s.Why)} // it may run all the same, only this connection does not get to it
 				}
-				if !c.broken {
+				if !c.broken && c.stays() {
 					l.put(taken, nil)
 					c.drain(l)
 				}
-				return &End{State: s, Started: s.What == Ended && s.Unable == 0 || s.What == Lost}, nil
+				s.Held = s.Held || s.Past && c.held // who was connected has fetched it before this one heard of the end
+				return &End{State: s, Started: s.What == Ended && s.Unable == 0 || s.What == Lost, Found: c.found}, nil
 			}
+			c.held = c.held || s.Held
+			c.mu.Lock()
+			c.word, c.heard = true, c.heard || s.Stops+s.Asked > 0
+			c.mu.Unlock()
 			if !c.known {
-				c.known = true
-				go c.read()
+				c.mu.Lock()
+				if c.known = true; c.want == wantAttach { // what the one before has said is not said by this one
+					c.stops += s.Stops
+				}
+				c.mu.Unlock()
+				if c.stays() {
+					go c.read()
+				}
 			}
 			if said.What == "" {
 				up()
-				go c.write(l, s)
+				if c.stays() {
+					go c.write(l, s)
+				}
 			}
 			c.explain(said, s)
 			said = s
@@ -286,6 +356,12 @@ func (c *Call) explain(old, s State) {
 	if s.Among != "" && !c.among {
 		c.among = true
 		c.a.Note(s.Among)
+	}
+	if s.Bare && old.What == "" && c.want == wantAttach {
+		c.a.Note("nothing had come of the stdin of " + c.name + ", so for it that is empty")
+	}
+	if s.Asked > old.Asked && c.stays() && s.Limit == 0 {
+		c.a.Note(c.name + " has to end: somebody has typed dmc stop")
 	}
 	if s.Full != old.Full {
 		if s.Full != "" {

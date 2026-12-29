@@ -24,11 +24,7 @@ type Status struct {
 }
 
 // Job is one with a seat here.
-type Job struct {
-	host.Job
-	Suspended time.Time `json:"suspended,omitzero"` // since when
-	Ends      time.Time `json:"ends,omitzero"`      // it is ended then, when its caller does not come back
-}
+type Job struct{ host.Job }
 
 // paused tells whether somebody at this computer has paused it, and until when; the zero time: there is no end.
 func (s *Status) paused(now time.Time) (until time.Time, yes bool) {

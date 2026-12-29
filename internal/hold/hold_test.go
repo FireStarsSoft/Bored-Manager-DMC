@@ -536,7 +536,7 @@ func TestHoldEndedWhileSuspended(t *testing.T) {
 // Somebody has job.json open, or it is broken. The command runs, so this is no reason to give it up.
 func TestHoldUnreadable(t *testing.T) {
 	t.Parallel()
-	p := newPlace(t, func(s *setup) { s.Times.First = 4 * time.Second }) // longer than Times.Silence
+	p := newPlace(t, func(s *setup) { s.Times.Drive = 4 * time.Second }) // longer than Times.Silence
 	q := newRequest(p.do("clean", p.path("state"), "3"))
 	c := p.call(q, nil)
 	until(t, "the command", func() bool { return p.read("state") != "" && c.out.String() != "" })
@@ -544,7 +544,7 @@ func TestHoldUnreadable(t *testing.T) {
 	p.last().kill()
 	until(t, "the note", func() bool { return strings.Contains(c.notes.String(), fileJob) })
 	release()
-	until(t, "the line", func() bool { return strings.Contains(c.notes.String(), "the line is up again") })
+	until(t, "the record", func() bool { return strings.Contains(c.notes.String(), q.Job+" answers again") })
 	c.Stop()
 	c.ends(Ended, 3)
 
@@ -596,9 +596,9 @@ func TestHoldStrange(t *testing.T) {
 	defer l.close()
 	writeLine(conn, environ{})
 	other := q
-	other.Want = "stop"
+	other.Want = "later"
 	writeLine(conn, other)
-	if s := hears(t, l); s.What != Refused || s.Never || !strings.Contains(s.Why, `too old for "stop"`) {
+	if s := hears(t, l); s.What != Refused || s.Never || !strings.Contains(s.Why, `too old for "later"`) {
 		t.Errorf("%+v", s)
 	}
 	n := strings.Count(c.out.String(), "tick")

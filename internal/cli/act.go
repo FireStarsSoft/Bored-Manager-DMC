@@ -36,20 +36,22 @@ func (d *desk) act(s streams, kind string, body any, done func(wire.Answer) stri
 }
 
 func release(c command, args []string, s streams) int {
-	return byID(c, args, s, wire.KindRelease, func(id string, a wire.Answer) string {
-		if a.Job == nil || a.Job.Phase != view.PhaseClosing {
-			return id + " has given its seat back"
+	return byID(c, args, s, wire.KindRelease, released)
+}
+
+func released(id string, a wire.Answer) string {
+	if a.Job == nil || a.Job.Phase != view.PhaseClosing {
+		return id + " has given its seat back"
+	}
+	text := id + " is closing: its seat is free when nothing of it runs any more"
+	if parts := a.Job.Parts; len(parts) > 0 {
+		var names []string
+		for _, p := range parts {
+			names = append(names, p.Kind+" "+p.Name)
 		}
-		text := id + " is closing: its seat is free when nothing of it runs any more"
-		if parts := a.Job.Parts; len(parts) > 0 {
-			var names []string
-			for _, p := range parts {
-				names = append(names, p.Kind+" "+p.Name)
-			}
-			text += ". Still there: " + strings.Join(names, ", ")
-		}
-		return text
-	})
+		text += ". Still there: " + strings.Join(names, ", ")
+	}
+	return text
 }
 
 func cancel(c command, args []string, s streams) int {

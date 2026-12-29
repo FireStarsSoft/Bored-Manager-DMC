@@ -49,12 +49,18 @@ func (o Options) drives() (list []conf.Drive, usual bool, err error) {
 	if err != nil {
 		return nil, false, fmt.Errorf("nobody can tell which drives of this computer are for jobs: %w", err)
 	}
+	list, usual = o.offered(own)
+	return list, usual, nil
+}
+
+// offered is what drives makes of agent.toml.
+func (o Options) offered(own *conf.OwnAgent) (list []conf.Drive, usual bool) {
 	list = own.Reads(o.Home).Drives
 	if own.Drives == nil {
 		list[0].Folder = filepath.Join(o.Home, conf.JobsFolder)
 		usual = true
 	}
-	return list, usual, nil
+	return list, usual
 }
 
 // means tells which of the drives a request is about.

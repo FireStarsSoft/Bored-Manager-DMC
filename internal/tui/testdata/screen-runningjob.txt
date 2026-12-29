@@ -8,7 +8,9 @@ Holds 16 threads and 12 GiB until its work has ended. There is no time limit.
 
 Project           shop
 Asked From        win-1. Its command answered 8 s ago
+If It Is Cut Off  It runs on to its end. It uses containers, so it is not suspended
 Chosen Because    linux-1 fits
+To End It         dmc stop j142
 
 Used ─────────────────────────────────────────────────────────────────────────────────────────── | is the highest so far
 Resource          Now  Highest   Held
@@ -24,7 +26,5 @@ shop-j142-runner                  3.3         1.3    16 threads and 12 GiB, set 
 What Happened ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 09:48:09    Asked, and got its seat on linux-1 at once
 09:48:11    Started
-
-
 
 Esc Back   ↑ ↓ Other Jobs   ? Help   q Quit

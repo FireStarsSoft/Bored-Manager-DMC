@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -55,9 +54,7 @@ const killedFor = ""
 // noStdin is what a read says when this program was started without one.
 const noStdin = windows.ERROR_INVALID_HANDLE
 
-// lock takes the folder of a record. Windows gives it back when this process ends, however it ends.
-func lock(dir string) (free func(), err error) {
-	path := filepath.Join(dir, fileLock)
+func lockFile(path string) (free func(), err error) {
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, err
@@ -240,6 +237,16 @@ func (g *group) freeze(on bool) error {
 	return nil
 }
 
+// probe suspends an empty job of its own: Windows gives an error too when it is asked to let go on what is not suspended.
+func (g *group) probe() error {
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(job)
+	return (&group{job: job}).freeze(true)
+}
+
 // pids are the processes in it.
 func (g *group) pids() ([]uint32, error) {
 	for n := 256; ; n *= 4 {
@@ -286,5 +293,8 @@ func (g *group) names() (names []string, err error) {
 	}
 	return names, nil
 }
+
+// strays are none: Windows lets no process out of this job object.
+func (g *group) strays() []int { return nil }
 
 func (g *group) close() { windows.CloseHandle(g.job) }

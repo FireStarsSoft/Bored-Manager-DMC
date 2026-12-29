@@ -211,7 +211,7 @@ func live(a *view.Answer, width int) string {
 		t := table{less([]string{"ID", "Job", "Project", "Machine", "CPU (Threads)", "RAM (GiB)", "Running"}, 2)}
 		for _, j := range a.Running {
 			t = append(t, less([]string{j.ID, j.Name, j.Project, j.Machine, held(j, view.Threads, func(a view.Amount) int64 { return a.CPU }),
-				held(j, view.GiB, func(a view.Amount) int64 { return a.Mem }), lasted(j)}, 2))
+				held(j, view.GiB, func(a view.Amount) int64 { return a.Mem }), stands(a, j)}, 2))
 		}
 		b.WriteString(t.fit(width))
 	}
@@ -429,6 +429,17 @@ func held(j view.Job, write func(int64) string, of func(view.Amount) int64) stri
 		return short(write(of(*j.Given))) + " held"
 	}
 	return write(of(*j.Used)) + " of " + short(write(of(*j.Given)))
+}
+
+// stands is lasted, or what becomes of a job to which nobody is connected.
+func stands(a *view.Answer, j view.Job) string {
+	if apart := j.Apart(a.Made, zone(a)); apart != "" && !j.Overheated {
+		if j.Phase == view.PhaseClosing { // the seat is given back already, so what stands behind that does not last
+			return lasted(j) + ", " + apart
+		}
+		return apart
+	}
+	return lasted(j)
 }
 
 func lasted(j view.Job) string {

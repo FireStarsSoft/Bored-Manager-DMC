@@ -79,6 +79,12 @@ type Job struct {
 	// An older controller does not say these two.
 	Name    string    `json:"name,omitempty"`
 	Started time.Time `json:"started,omitzero"` // absent too for one that has not begun
+	// Of dmc run --there, see view.Job. The times are only there while nobody is connected to it.
+	Held      *view.Held `json:"held,omitempty"`
+	Cut       time.Time  `json:"cut,omitzero"`
+	Suspends  time.Time  `json:"suspends,omitzero"`
+	Suspended time.Time  `json:"suspended,omitzero"`
+	Ends      time.Time  `json:"ends,omitzero"`
 }
 
 // mostAge is how old a status may be. An agent at work writes a new one long before.

@@ -33,6 +33,11 @@ type Greeting struct {
 const (
 	wantRun  = "run"  // start it, unless it was started before
 	wantBack = "back" // only go on with it
+
+	// These three have a key of their own: whoever may start programs as this user here may also do this.
+	wantAttach = "attach" // go on with it in place of the caller, who is gone. With Again: it was let in before
+	wantStop   = "stop"   // a message: end it. The caller stays the caller
+	wantList   = "list"   // tell what is kept of a job; without a Project: of each job with this ID
 )
 
 // Request is what the one who sent the command says, once in each connection.
@@ -85,13 +90,17 @@ const (
 	Ended     = "ended"
 	Lost      = "lost"    // it was started, and its holder is gone
 	Refused   = "refused" // see State.Code and Why
+	Listed    = "listed"  // the end of what wantList gets
 )
 
 // State is what the holder says about its command: when somebody has connected, when something changes, and at the end, behind all output.
 type State struct {
 	What  string `json:"what"`
 	In    int64  `json:"in"`                // so many bytes of stdin have come, when this connection was made
-	Stops int    `json:"stops,omitempty"`   // so often it was told to end
+	Stops int    `json:"stops,omitempty"`   // so often its callers told it to end
+	Asked int    `json:"asked,omitempty"`   // so often others did: wantStop, or the limit
+	Held  bool   `json:"held,omitempty"`    // somebody is connected to it; only said to wantAttach and wantStop
+	Bare  bool   `json:"bare,omitempty"`    // its caller was gone before anything of stdin had come, so that counts as empty
 	Full  string `json:"full,omitempty"`    // there is no room for the output here, in words; the command waits
 	Firm  string `json:"firm,omitempty"`    // it would have been suspended, and why this computer cannot do that
 	Times string `json:"times,omitempty"`   // what is wrong in agent.toml with the times for this
@@ -105,6 +114,8 @@ type State struct {
 	Code   int    `json:"code,omitempty"`    // of dmc, for one that is refused
 	Why    string `json:"why,omitempty"`
 	Never  bool   `json:"never,omitempty"` // of one that is refused: it is certain that it does not run, and that it will not
+	Else   bool   `json:"else,omitempty"`  // of one that is refused: somebody else goes on with it now
+	Past   bool   `json:"past,omitempty"`  // of one that is lost: only its output is, because somebody has fetched that
 }
 
 // The kinds of frames.
@@ -119,6 +130,7 @@ const (
 	output    = 'o' // a part of stdout
 	errput    = 'e' // of stderr
 	usedKind  = 'u' // the command has taken so many bytes of stdin
+	foundKind = 'f' // a Found, for wantList
 	mostFrame = 1 << 20
 	oneFrame  = 32 << 10
 )

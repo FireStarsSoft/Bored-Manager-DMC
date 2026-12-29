@@ -69,6 +69,13 @@ type Live struct {
 	Parts  map[string][]view.Part // by the ID of the job
 	Strays []view.Stray
 	Drives map[string][]view.Drive // by machine: those of its last round; none when that was a trouble
+	Held   map[string]Held         // by the ID of the job: those of dmc run --there
+}
+
+// Held is how a job of dmc run --there stands, see [view.Job]. A time that does not come is zero.
+type Held struct {
+	Cut, Suspends, Suspended, Ends time.Time
+	Then                           *view.Held
 }
 
 // Heard is what is known of a connected agent.

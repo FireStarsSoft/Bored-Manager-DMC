@@ -257,6 +257,28 @@ func TestThereLeft(t *testing.T) {
 	}
 }
 
+// The line is there again, and the drive of the command does not answer. That is said, and not that the line is down.
+func TestThereLeftWithADriveThatHangs(t *testing.T) {
+	outside(t)
+	d, s := &desk{turn: 1}, &side{}
+	s.do = func(n int, x *session) {
+		if n == 1 {
+			x.frame('s', `{"what":"running"}`)
+			return
+		}
+		x.frame('s', `{"what":"refused","code":69,"why":"j143 has its place on the drive e, and that does not answer"}`)
+	}
+	got, _ := run(t, Options{Submit: submit, Child: s.far(io.Discard), Most: -1}, d.on, func(f *fake) {
+		time.Sleep(10*time.Minute + time.Second)
+		f.stop <- os.Interrupt
+	})
+	check(t, got, 130, "DMC_RESULT id=j143 started=yes state=running exit=none code=69 asked=8/6g")
+	contains(t, got.errs, "dmc: j143 has its place on the drive e, and that does not answer: j143 goes on and keeps its seat. To end it: dmc stop j143")
+	if strings.Count(got.errs, "the line is down") != 1 || d.end {
+		t.Errorf("%s\nthe seat was given back: %v", got.errs, d.end)
+	}
+}
+
 // The controller has ended the seat, then the line is cut, and then comes the Ctrl-C. Nobody promises a seat that is gone.
 func TestThereLeftWithoutASeat(t *testing.T) {
 	outside(t)

@@ -250,6 +250,8 @@ func jobs(st *Status, now time.Time) []Line {
 		switch {
 		case !j.Suspended.IsZero():
 			l.Right = "suspended"
+		case !j.Cut.IsZero():
+			l.Right = "cut off"
 		case !j.Started.IsZero():
 			l.Right = view.Ago(now.Sub(j.Started))
 		}

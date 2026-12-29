@@ -27,7 +27,9 @@ const (
 	codeOK    = 0
 	codeNo    = 1  // the person has said no
 	codeWrong = 2  // the command line or agent.toml
+	codeGone  = 4  // there is no such job here
 	codeAway  = 69 // no door, no controller, or no agent at work
+	codeFull  = 75 // not yet
 )
 
 // Setup is what a test changes: its agents run beside the one of the computer, and have less time.
@@ -86,6 +88,7 @@ var commands = []command{
 	{"connect", "", "check an invite code, and connect this computer to the controller of it", connect},
 	{"check", "<address>", "see whether a door answers at an address, and which key it has; needs no code", check},
 	{"status", "[--json]", "say whether the agent is connected, and what runs here", status},
+	{"stop", "<id>", stopAbout, stop},
 	{"drive", "[add|remove]", "show the drives for jobs, or change them: dmc-agent drive --help", drive},
 	{"pause", "<time>", "let no new job come to this computer: 1h, 8h or until-resumed", pause},
 	{"resume", "", "end the pause of this computer", resume},
@@ -151,6 +154,8 @@ func Main(s Setup, args []string, stdin io.Reader, stdout, stderr io.Writer) int
 					text = resumeHelp
 				case "install":
 					text += installHelp
+				case "stop":
+					text = stopHelp()
 				}
 				fmt.Fprint(stdout, text)
 				return codeOK

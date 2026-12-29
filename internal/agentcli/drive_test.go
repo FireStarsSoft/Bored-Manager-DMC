@@ -17,6 +17,7 @@ import (
 	"github.com/FireStarsSoft/DevMachinesController/internal/hold"
 	"github.com/FireStarsSoft/DevMachinesController/internal/host"
 	"github.com/FireStarsSoft/DevMachinesController/internal/read"
+	"github.com/FireStarsSoft/DevMachinesController/internal/view"
 )
 
 // computer is one that only a test has. Its folders are names, and nothing of them is on a disk; only agent.toml and the status are.
@@ -180,6 +181,12 @@ func TestADriveWithAJob(t *testing.T) {
 	work := func(job, step string) hold.Held {
 		return hold.Held{Name: hold.Name{Project: "demo", Job: job, Step: step}, Machine: "win-2"}
 	}
+	at := time.Now()
+	cut := func(h hold.Held) hold.Held { h.Cut, h.Suspends = at, at; return h }
+	still := func(h hold.Held) hold.Held { h.Cut, h.Suspended, h.Ends = at, at, at; return h }
+	stays := func(h hold.Held) hold.Held { h.Cut = at; return h }
+	never := func(h hold.Held) hold.Held { h.Cut, h.Suspended = at, at; return h }
+	clock := view.Clock(at, at, time.Local)
 	onA := func(list ...hold.Held) func(*computer, string, string) {
 		return func(c *computer, a, _ string) { c.works = map[string][]hold.Held{a: list} }
 	}
@@ -200,6 +207,10 @@ func TestADriveWithAJob(t *testing.T) {
 		{"another word", onA(work("j1", "")), true, "a\n", 1, true, "Nothing was changed."},
 		{"the end of what is typed", onA(work("j1", "")), true, "", 1, true, "Nothing was changed."},
 		{"no terminal", onA(work("j1", "")), false, "y\n", 1, true, "At work on a: j1 of demo. Without a terminal nobody can be asked. Nothing was changed"},
+		{"without their callers", onA(cut(work("j1", "")), still(work("j2", "")), work("j3", "s1"), still(work("j3", "s2")), still(work("j4", "s1")), still(work("j4", "s2"))), true, "\n", 1, true, "At work on a: j1 of demo (cut off at " + clock +
+			", suspends " + clock + "), j2 of demo (suspended since " + clock + ", ends " + clock + ", nobody is connected to it), j3 of demo, j4 of demo (suspended since " + clock + ", ends " + clock + ", nobody is connected to it)." + question},
+		{"one of them runs on", onA(still(work("j1", "s1")), cut(work("j1", "s2")), still(work("j2", "s1")), stays(work("j2", "s2")), still(work("j3", "s1")), never(work("j3", "s2"))), true, "\n", 1, true, "At work on a: j1 of demo (cut off at " + clock +
+			", suspends " + clock + "), j2 of demo (cut off at " + clock + ", runs on), j3 of demo (suspended since " + clock + ", nobody is connected to it)." + question},
 		{"nobody can look", func(c *computer, _, _ string) { c.blind = true }, true, "\n", 1, true, "Nobody can tell whether a job works on a: it is locked." + question},
 		{"it is away", func(c *computer, a, _ string) { c.away(t, a, "j1", ""); c.away(t, a, "j2", `,"end":{"what":"ended"}`) }, true, "\n", 1, true,
 			"a is not there, and nobody can tell whether these jobs have ended on it: j1 of demo." + question},

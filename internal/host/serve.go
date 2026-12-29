@@ -33,6 +33,8 @@ type Serving struct {
 	// [KeepAwake]. nil: this system does not need that.
 	StartSSH func(context.Context) error
 	Awake    func() (free func(), err error)
+	// Held gives the commands of dmc run --there on this computer. It is called often and from several goroutines. nil: there can be none.
+	Held func() []Held
 }
 
 // Times are how often and how long an agent of its own does what.
@@ -208,6 +210,7 @@ type line struct {
 	all  sync.WaitGroup
 	poke chan struct{}
 	key  pin.Fingerprint // that it shows
+	held func() []Held   // that of Serving
 
 	mounts  *read.Mounts  // that of the server
 	pauses  *pauses       // that of the server
@@ -229,7 +232,7 @@ type line struct {
 
 func (s *server) begin(w far.Way, c conf.Agent, ssh int) *line {
 	ctx, stop := context.WithCancel(context.Background())
-	l := &line{stop: stop, poke: s.poke, key: w.Key.Fingerprint(), mounts: &s.mounts, pauses: &s.pauses, ask: make(chan struct{}, 1), conf: c, ssh: ssh}
+	l := &line{stop: stop, poke: s.poke, key: w.Key.Fingerprint(), held: s.o.Held, mounts: &s.mounts, pauses: &s.pauses, ask: make(chan struct{}, 1), conf: c, ssh: ssh}
 	l.carrier = far.NewCarrier(l.port, l.new)
 	l.perDay.Store(speedPerDay(s.conf))
 	l.carrier.Meter = newMeter(s.o.Files, l.perDay.Load)
@@ -249,7 +252,7 @@ func (l *line) report(ctx context.Context, w far.Way, o Serving) {
 		// As in Run, the link outlives the agent.
 		k := link.Start(context.Background(), w.Report(yield), wire.Hello{Proto: wire.Proto, Version: Version, Machine: w.Machine})
 		l.set(k, why)
-		err := agent.Run(ctx, agent.Options{Link: k, Open: l.opener(), Log: o.Say, Show: l.show, Trouble: trouble})
+		err := agent.Run(ctx, agent.Options{Link: k, Open: l.opener(), Log: o.Say, Show: l.show, Trouble: trouble, Held: o.Held})
 		k.Close()
 		if ctx.Err() != nil || err == nil {
 			return
@@ -278,7 +281,7 @@ func (l *line) stays(path string) bool {
 }
 
 func (l *line) opener() func(wire.Watched) (read.Reader, error) {
-	return opener(l.reads, l.saw, l.mounts)
+	return opener(l.reads, l.saw, l.mounts, l.held)
 }
 
 func (l *line) reads() conf.Agent {
@@ -497,6 +500,7 @@ func (l *line) into(n *Status) (rep *wire.Report, conn, used time.Time) {
 	for _, seat := range a.Seats {
 		n.Jobs = append(n.Jobs, Job{ID: seat.ID, Project: seat.Project, Machine: seat.Machine, Name: seat.Name, Started: seat.Started})
 	}
+	n.stands(a.Seats, l.held)
 	n.Here = a.Here
 	if k == nil {
 		return nil, conn, used

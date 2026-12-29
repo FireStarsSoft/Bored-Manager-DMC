@@ -9,6 +9,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/FireStarsSoft/DevMachinesController/internal/conf"
@@ -30,7 +32,10 @@ func Job(o Options, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return l.tell(toldKind, State{What: Refused, Never: true, Code: 2, Why: "the request cannot be read: " + err.Error()})
 	}
-	conn, end := o.reach(q, func() { l.put(sign, nil) })
+	if q.Want == wantList {
+		return o.list(l, q)
+	}
+	conn, end := o.answer(q, func() { l.put(sign, nil) })
 	if conn != nil {
 		defer conn.Close()
 		go Sweep(o) // not where there is no holder: it could take the lock that is needed below, and keep it for long
@@ -42,7 +47,7 @@ func Job(o Options, in io.Reader, out io.Writer) error {
 		go func() { _, err := io.Copy(out, conn); over <- err }()
 		return <-over // when one direction has ended, so has the connection
 	}
-	if end.taken == nil { // nothing is known of it here
+	if end.taken == nil || q.Want == wantStop { // nothing is known of it here, or nothing is left to do
 		return l.tell(toldKind, end.st)
 	}
 	// It has ended before, and there is no holder: this does what the holder would.
@@ -84,39 +89,94 @@ type pipes struct {
 
 func (*pipes) Close() error { return nil }
 
+// answer is reach with signs of life, and with an end to the waiting for a drive that hangs: a look at that can last for ever.
+//
+// A first request to run has no such end. Who has sent it would take that for the last word, so it hears nothing and comes again.
+func (o Options) answer(q Request, sign func()) (net.Conn, *holder) {
+	type answer struct {
+		conn net.Conn
+		end  *holder
+	}
+	came, moves, off := make(chan answer), make(chan struct{}), make(chan struct{})
+	defer close(off)
+	go func() {
+		conn, end := o.reach(q, func() {
+			select {
+			case moves <- struct{}{}:
+			case <-off:
+			}
+		})
+		select {
+		case came <- answer{conn, end}:
+		case <-off:
+			if conn != nil {
+				conn.Close()
+			}
+		}
+	}()
+	most := time.NewTimer(o.Times.Drive)
+	defer most.Stop()
+	if q.Want == wantRun && !q.Again {
+		most.Stop()
+	}
+	said := time.Now()
+	for {
+		select {
+		case a := <-came:
+			return a.conn, a.end
+		case <-moves:
+			if time.Since(said) >= o.Times.Beat {
+				said = time.Now()
+				sign()
+			}
+			if q.Want != wantRun || q.Again {
+				most.Reset(o.Times.Drive)
+			}
+		case <-most.C:
+			return nil, &holder{st: o.silent(q.Name)}
+		}
+	}
+}
+
+// silent is what is said about a command whose drive hangs. That is not its end.
+func (o Options) silent(n Name) State {
+	why := "a drive of this computer does not answer"
+	if w, err := readWhere(filepath.Join(o.seat(n), whereFile(n.Step))); err == nil && w.Drive != nil {
+		why = fmt.Sprintf("%s has its place on the drive %s, and that does not answer", n.Job, w.Drive.Name)
+	}
+	return State{What: Refused, Code: 69, Why: why}
+}
+
 // spawnTime is how long a new holder may take before another one is started. One of two does nothing.
 const spawnTime = 10 * time.Second
 
 // reach returns a connection to the holder, which it starts when the command was never started. Without one it returns what is to be said.
-// alive is called now and then in the meantime: the other side takes a long silence for a cut. See record for what a request meets.
+// alive is called again and again in the meantime, and not while a drive keeps it waiting. See record for what a request meets.
 func (o Options) reach(q Request, alive func()) (net.Conn, *holder) {
 	say := func(code int, never bool, format string, args ...any) *holder {
 		return &holder{st: State{What: Refused, Never: never, Code: code, Why: fmt.Sprintf(format, args...)}}
 	}
-	if q.Want != wantRun && q.Want != wantBack {
+	if !slices.Contains([]string{wantRun, wantBack, wantAttach, wantStop}, q.Want) {
 		return nil, say(69, false, "dmc-agent %s on this computer is too old for %q", o.Version, q.Want)
 	}
 	if err := q.Name.check(); err != nil {
 		return nil, say(2, true, "%v", err)
 	}
 	var spawned time.Time
-	var failed error  // why no holder comes
-	alone := !q.Again // the one who sent it has only this connection, so nobody else starts it
-	said := time.Now()
-	beat := func() {
-		if time.Since(said) >= o.Times.Beat {
-			said = time.Now()
-			alive()
-		}
-	}
+	var failed error                       // why no holder comes
+	var bare time.Time                     // since when the folder is there without its record
+	alone := q.Want == wantRun && !q.Again // the one who sent it has only this connection, so nobody else starts it
 	end := time.Now().Add(o.Times.First)
+	if q.Want != wantRun { // it starts no holder, so there is none that needs its time to come up
+		end = time.Now().Add(o.Times.Drive)
+	}
 	at, fresh, known, err := o.place(q)
 	for ; err != nil; at, fresh, known, err = o.place(q) {
 		foreign := errors.Is(err, errLanguage)
 		if busy := errors.Is(err, errBusy); foreign || !busy || time.Now().After(end) {
 			return nil, say(69, alone && !foreign && !busy, "the command has no place on this computer: %v", err)
 		}
-		beat()
+		alive()
 		time.Sleep(20 * time.Millisecond)
 	}
 	if known != nil {
@@ -125,10 +185,22 @@ func (o Options) reach(q Request, alive func()) (net.Conn, *holder) {
 	o = o.on(conf.Drive(*at.Drive))
 	dir := o.record(q.Name)
 	var unfit State // the drive is not right any more
+	unread := say(69, false, "what %s has printed cannot be read in %s", q.Job, dir)
 	looked := fresh
 	for ; ; time.Sleep(20 * time.Millisecond) {
-		beat()
+		alive()
 		r, err := readRecord(dir)
+		if _, there := os.Lstat(dir); isGone(err) && there == nil {
+			// A record comes and goes together with its folder, so this can only be the moment between two looks, or somebody has removed it.
+			if bare.IsZero() {
+				bare = time.Now()
+			}
+			if time.Since(bare) > 2*o.Times.Room {
+				return nil, say(69, false, "%s is there without its %s, so nobody knows whether %s runs. When nothing of it runs here any more, remove that folder", dir, fileJob, q.Job)
+			}
+			continue
+		}
+		bare = time.Time{}
 		switch {
 		case isGone(err):
 			st, final := o.missing(at)
@@ -141,7 +213,7 @@ func (o Options) reach(q Request, alive func()) (net.Conn, *holder) {
 				st.Never, final = true, true
 			}
 			if final {
-				o.over(q.Name, q.Key, st)
+				st = o.loses(at, st)
 			}
 			return nil, &holder{st: st}
 		case err != nil:
@@ -150,17 +222,32 @@ func (o Options) reach(q Request, alive func()) (net.Conn, *holder) {
 				return nil, say(69, false, "%s: %v", filepath.Join(dir, fileJob), err)
 			}
 			continue
-		case r.Key != q.Key:
-			return nil, &holder{st: refuseKey(r)}
+		case r.Key != at.Key: // for a dmc run that is its own
+			if q.Want == wantRun || q.Want == wantBack {
+				return nil, &holder{st: refuseKey(r)}
+			}
+			return nil, say(69, false, "%s has its place on the drive %s, and what stands there under its name is another command. So it is another drive than before. Nothing of that was touched", q.Job, at.Drive.Name)
 		case r.State == wasTaken:
 			return nil, &holder{st: r.last()}
 		}
 		// Also when it has ended: a holder that is still there has the folder open, and only it can remove that.
 		if c, err := dial(o.Home, dir); err == nil {
+			if _, err := os.Lstat(o.works(q.Name)); isGone(err) && r.State != claimed && (q.Want == wantAttach || q.Want == wantStop) {
+				c.Close() // it would take the other key for that of another dmc run, and say so
+				return nil, say(69, false, "%s was started by an older dmc-agent, and the program that holds it does not know %q. Only its own dmc run gets to it", q.Job, q.Want)
+			}
 			return c, nil
 		}
-		if r.State == Ended && r.End != nil {
-			return nil, o.fromDisk(dir, r)
+		if r.State == Ended {
+			if r.End != nil && !held(dir) { // else its holder is about to go, and to write that somebody has fetched it
+				if h := o.fromDisk(dir, r); h != nil {
+					return nil, h
+				}
+			}
+			if time.Now().After(end) {
+				return nil, unread
+			}
+			continue
 		}
 		if r.State == claimed && q.Want == wantRun && !looked {
 			looked = true
@@ -181,13 +268,28 @@ func (o Options) reach(q Request, alive func()) (net.Conn, *holder) {
 		case err != nil || r.State == Ended || r.State == wasTaken:
 			free()
 			continue
+		case r.State != claimed && o.doubt(q.Name, "") != nil: // the system has not ended yet what the holder has left
+			free()
+			if no := o.doubt(q.Name, "the program that holds it cannot be reached. When that stays so, end its processes on the computer where it works"); late && no != nil {
+				return nil, &holder{st: *no}
+			}
+			continue
 		case r.State != claimed:
 			o.during(alive, func() { clearTemp(dir, r.Key) })
 			free()
 			r.End = &State{What: Lost, Why: "the program that held it is gone: the computer was restarted, somebody signed out there, or it was killed" + killedFor}
-			return nil, o.fromDisk(dir, r)
+			if h := o.fromDisk(dir, r); h != nil {
+				return nil, h
+			} else if late {
+				return nil, unread
+			}
+			continue
+		case o.ended(at) != nil: // the drive was away when it was said, so its record does not have it
+			last = *o.ended(at)
 		case q.Want == wantBack:
 			last = State{What: Lost, Why: "it was never started"}
+		case q.Want != wantRun:
+			last = State{What: Refused, Never: true, Code: 4, Why: q.Job + " was never started, and will not be"}
 		case q.strange != "":
 			last = State{What: Refused, Never: true, Code: 69, Why: o.tooOld(q).Error()}
 		case unfit.What != "":
@@ -262,20 +364,33 @@ func (o Options) during(alive func(), do func()) {
 	}
 }
 
-// fromDisk makes the holder of a command that has ended.
+// fromDisk makes the holder of a command that has ended. nil: its output cannot be read, or somebody has fetched it just now, or the drive has
+// gone. An end without its output must not be said then: whoever hears it lets the output be removed.
 func (o Options) fromDisk(dir string, r record) *holder {
 	h := o.holder(dir, r)
 	h.st, h.begun, h.exited, h.done = *r.End, true, true, true
 	for i, name := range []string{fileOut, fileErr} {
-		if f, err := os.Stat(filepath.Join(dir, name)); err == nil {
+		f, err := os.Stat(filepath.Join(dir, name))
+		if err == nil {
 			h.out[i].size = f.Size()
+		} else if !isGone(err) {
+			return nil
 		}
+	}
+	if now, err := readRecord(dir); err != nil || now.Key != r.Key || now.State != r.State {
+		return nil
 	}
 	return h
 }
 
+// inFolder is for a program that connects to several holders: it has only one folder in which it is. When the drive of one of them hangs in
+// just that moment, the others wait as well, and are told that their drive does not answer. Nothing false is said about an end by that.
+var inFolder sync.Mutex
+
 // dial connects to the holder. See Hold for the change of the folder.
 func dial(home, dir string) (net.Conn, error) {
+	inFolder.Lock()
+	defer inFolder.Unlock()
 	if err := os.Chdir(dir); err != nil {
 		return nil, err
 	}

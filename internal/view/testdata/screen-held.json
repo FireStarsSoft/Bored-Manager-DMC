@@ -1,0 +1,493 @@
+{
+ "format": 1,
+ "made": "2026-12-27T03:02:15Z",
+ "controller": {
+  "version": "0.1.0",
+  "started": "2026-12-20T01:14:03Z",
+  "machine": "lab-1",
+  "utc_offset_s": 25200,
+  "refresh_ms": 1000,
+  "times_s": {
+   "answer": 20,
+   "beat": 30,
+   "closed_door": 1800,
+   "door_window": 1800,
+   "grace": 120,
+   "head_start": 3600,
+   "holder_lost": 90,
+   "idle": 900,
+   "keep_finished": 604800,
+   "keep_parked": 86400,
+   "late": 35,
+   "load_window": 300,
+   "long_run": 14400,
+   "long_wait": 259200,
+   "stale": 15,
+   "tick": 5,
+   "warm_agent": 60,
+   "warm_boot": 300,
+   "warm_drop": 300
+  }
+ },
+ "machines": [
+  {
+   "name": "win-1",
+   "id": "m1",
+   "host": "WIN-1",
+   "address": "192.0.2.11",
+   "addresses": [
+    "192.0.2.11",
+    "198.51.100.11"
+   ],
+   "ping_ms": 0.6,
+   "kind": "windows",
+   "open": true,
+   "read": "2026-12-27T03:02:13Z",
+   "total": {
+    "cpu_milli": 24000,
+    "mem_bytes": 103079215104,
+    "commit_bytes": 120259084288
+   },
+   "reserve": {
+    "cpu_milli": 2000,
+    "mem_bytes": 10737418240,
+    "commit_bytes": 10737418240
+   },
+   "outside": {
+    "cpu_milli": 5200,
+    "mem_bytes": 54760833024,
+    "commit_bytes": 88046829568
+   },
+   "held": {
+    "cpu_milli": 14000,
+    "mem_bytes": 21474836480,
+    "commit_bytes": 21474836480
+   },
+   "free": {
+    "cpu_milli": 2800,
+    "mem_bytes": 16106127360
+   },
+   "disk_free_bytes": 103079215104,
+   "restarts": 2,
+   "agent": "0.1.0"
+  },
+  {
+   "name": "win-1/wsl",
+   "id": "m2",
+   "parent": "win-1",
+   "kind": "wsl-vm",
+   "open": true,
+   "read": "2026-12-27T03:02:13Z",
+   "total": {
+    "cpu_milli": 24000,
+    "mem_bytes": 51539607552
+   },
+   "reserve": {
+    "cpu_milli": 2000,
+    "mem_bytes": 2147483648
+   },
+   "outside": {
+    "cpu_milli": 2100,
+    "mem_bytes": 12348030976
+   },
+   "held": {
+    "cpu_milli": 6000,
+    "mem_bytes": 8589934592
+   },
+   "free": {
+    "cpu_milli": 13900,
+    "mem_bytes": 28454158336
+   },
+   "disk_free_bytes": 431644213248,
+   "restarts": 3,
+   "agent": "0.1.0"
+  },
+  {
+   "name": "linux-1",
+   "id": "m3",
+   "host": "linux-1",
+   "address": "192.0.2.13",
+   "addresses": [
+    "192.0.2.13"
+   ],
+   "ping_ms": 0.4,
+   "kind": "linux",
+   "open": true,
+   "read": "2026-12-27T03:02:13Z",
+   "total": {
+    "cpu_milli": 64000,
+    "mem_bytes": 68719476736
+   },
+   "reserve": {
+    "cpu_milli": 2000,
+    "mem_bytes": 2147483648
+   },
+   "outside": {
+    "cpu_milli": 11000,
+    "mem_bytes": 35970351104
+   },
+   "held": {
+    "cpu_milli": 26000,
+    "mem_bytes": 27917287424
+   },
+   "free": {
+    "cpu_milli": 25000,
+    "mem_bytes": 2684354560
+   },
+   "disk_free_bytes": 225485783040,
+   "min_disk_bytes": 16106127360,
+   "restarts": 0,
+   "agent": "0.1.0"
+  },
+  {
+   "name": "lab-1",
+   "id": "m4",
+   "host": "lab-1",
+   "address": "192.0.2.14",
+   "addresses": [
+    "192.0.2.14"
+   ],
+   "ping_ms": 0.1,
+   "kind": "linux",
+   "open": true,
+   "read": "2026-12-27T03:02:13Z",
+   "total": {
+    "cpu_milli": 8000,
+    "mem_bytes": 17179869184
+   },
+   "reserve": {
+    "cpu_milli": 2000,
+    "mem_bytes": 2147483648
+   },
+   "outside": {
+    "cpu_milli": 700,
+    "mem_bytes": 2469606195
+   },
+   "held": {
+    "cpu_milli": 0,
+    "mem_bytes": 0
+   },
+   "free": {
+    "cpu_milli": 5300,
+    "mem_bytes": 12562779341
+   },
+   "disk_free_bytes": 54760833024,
+   "temp_c": 58,
+   "max_temp_c": 75,
+   "restarts": 0,
+   "agent": "0.1.0"
+  }
+ ],
+ "runners": [
+  {
+   "name": "win-1",
+   "machine": "win-1",
+   "labels": [
+    "windows",
+    "x64"
+   ]
+  },
+  {
+   "name": "wsl",
+   "machine": "win-1/wsl",
+   "labels": [
+    "linux",
+    "x64",
+    "docker",
+    "wsl"
+   ]
+  },
+  {
+   "name": "linux-1",
+   "machine": "linux-1",
+   "labels": [
+    "linux",
+    "x64",
+    "docker",
+    "kvm"
+   ],
+   "ssh": "linux-1"
+  },
+  {
+   "name": "lab-1",
+   "machine": "lab-1",
+   "labels": [
+    "linux",
+    "x64",
+    "docker",
+    "lab"
+   ],
+   "ssh": "lab-1",
+   "exclusive": "lab",
+   "allow": [
+    {
+     "project": "demo"
+    },
+    {
+     "project": "shop",
+     "until": "2026-12-31T17:00:00Z"
+    }
+   ]
+  }
+ ],
+ "strays": [
+  {
+   "machine": "linux-1",
+   "name": "shop-stack",
+   "containers": 14,
+   "use": {
+    "cpu_milli": 5200,
+    "mem_bytes": 22978075034
+   }
+  },
+  {
+   "machine": "linux-1",
+   "name": "maps-db",
+   "containers": 3,
+   "use": {
+    "cpu_milli": 1900,
+    "mem_bytes": 6764573491
+   }
+  },
+  {
+   "machine": "linux-1",
+   "name": "quiet_turing",
+   "containers": 1,
+   "use": {
+    "cpu_milli": 100,
+    "mem_bytes": 429496730
+   }
+  }
+ ],
+ "running": [
+  {
+   "id": "j150",
+   "project": "shop",
+   "name": "e2e-smoke",
+   "description": "Checkout smoke test on the branch with the new payment page",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "linux"
+   ],
+   "phase": "running",
+   "why": "linux-1 fits",
+   "asked": {
+    "cpu_milli": 16000,
+    "mem_bytes": 12884901888
+   },
+   "given": {
+    "cpu_milli": 16000,
+    "mem_bytes": 12884901888
+   },
+   "used": {
+    "cpu_milli": 12400,
+    "mem_bytes": 9448928051
+   },
+   "peak": {
+    "cpu_milli": 13640,
+    "mem_bytes": 10393820856
+   },
+   "runner": "linux-1",
+   "machine": "linux-1",
+   "parts": [
+    {
+     "kind": "container",
+     "name": "shop-j150-1",
+     "use": {
+      "cpu_milli": 12400,
+      "mem_bytes": 9448928051
+     },
+     "limit": {
+      "cpu_milli": 16000,
+      "mem_bytes": 12884901888
+     },
+     "limit_by": "dmc"
+    }
+   ],
+   "command": true,
+   "sign": "2026-12-27T03:02:07Z",
+   "held": {
+    "suspend_s": 1800,
+    "end_s": 86400
+   },
+   "choices": null,
+   "holds_up": null,
+   "notices": [],
+   "arrived": "2026-12-27T01:42:09Z",
+   "granted": "2026-12-27T01:42:09Z",
+   "started": "2026-12-27T01:42:11Z",
+   "waited_s": 0,
+   "ran_s": 4804,
+   "moments": null
+  },
+  {
+   "id": "j151",
+   "project": "game",
+   "name": "soak",
+   "description": "Lobby server with forty players until morning",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "linux"
+   ],
+   "phase": "running",
+   "why": "linux-1 fits",
+   "asked": {
+    "cpu_milli": 4000,
+    "mem_bytes": 8589934592
+   },
+   "given": {
+    "cpu_milli": 4000,
+    "mem_bytes": 8589934592
+   },
+   "used": {
+    "cpu_milli": 0,
+    "mem_bytes": 5476083302
+   },
+   "peak": {
+    "cpu_milli": 3520,
+    "mem_bytes": 6023691633
+   },
+   "runner": "linux-1",
+   "machine": "linux-1",
+   "parts": [
+    {
+     "kind": "unit",
+     "name": "dmc-game-j151.service",
+     "use": {
+      "cpu_milli": 0,
+      "mem_bytes": 5476083302
+     },
+     "limit": {
+      "cpu_milli": 0,
+      "mem_bytes": 0
+     }
+    }
+   ],
+   "command": false,
+   "sign": "2026-12-27T02:01:07Z",
+   "cut": "2026-12-27T02:01:07Z",
+   "suspended": "2026-12-27T02:31:08Z",
+   "ends": "2026-12-28T02:31:08Z",
+   "choices": null,
+   "holds_up": null,
+   "notices": [],
+   "arrived": "2026-12-27T01:50:09Z",
+   "granted": "2026-12-27T01:50:09Z",
+   "started": "2026-12-27T01:50:11Z",
+   "waited_s": 0,
+   "ran_s": 4324,
+   "moments": null
+  },
+  {
+   "id": "j152",
+   "project": "maps",
+   "name": "api-test",
+   "description": "API tests against the recorded tile server; needs no network",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "kvm",
+    "linux"
+   ],
+   "phase": "running",
+   "why": "linux-1 fits",
+   "asked": {
+    "cpu_milli": 4000,
+    "mem_bytes": 4294967296
+   },
+   "given": {
+    "cpu_milli": 4000,
+    "mem_bytes": 4294967296
+   },
+   "used": {
+    "cpu_milli": 2700,
+    "mem_bytes": 2040109466
+   },
+   "peak": {
+    "cpu_milli": 2970,
+    "mem_bytes": 2244120412
+   },
+   "runner": "linux-1",
+   "machine": "linux-1",
+   "parts": [
+    {
+     "kind": "unit",
+     "name": "dmc-maps-j152.service",
+     "use": {
+      "cpu_milli": 2700,
+      "mem_bytes": 2040109466
+     },
+     "limit": {
+      "cpu_milli": 0,
+      "mem_bytes": 0
+     }
+    }
+   ],
+   "command": false,
+   "sign": "2026-12-27T02:50:04Z",
+   "cut": "2026-12-27T02:50:04Z",
+   "suspends": "2026-12-27T03:20:04Z",
+   "choices": null,
+   "holds_up": null,
+   "notices": [],
+   "arrived": "2026-12-27T01:57:09Z",
+   "granted": "2026-12-27T01:57:09Z",
+   "started": "2026-12-27T01:57:11Z",
+   "waited_s": 0,
+   "ran_s": 3904,
+   "moments": null
+  },
+  {
+   "id": "j155",
+   "project": "chat",
+   "name": "lint",
+   "description": "Linters of the chat server",
+   "from": "win-1",
+   "important": false,
+   "need": [
+    "linux"
+   ],
+   "phase": "running",
+   "why": "wsl fits",
+   "asked": {
+    "cpu_milli": 2000,
+    "mem_bytes": 2147483648
+   },
+   "given": {
+    "cpu_milli": 2000,
+    "mem_bytes": 2147483648
+   },
+   "runner": "wsl",
+   "machine": "win-1/wsl",
+   "parts": [
+    {
+     "kind": "held",
+     "name": "dmc-chat-j155",
+     "use": {
+      "cpu_milli": 0,
+      "mem_bytes": 0
+     }
+    }
+   ],
+   "command": false,
+   "sign": "2026-12-27T02:55:07Z",
+   "cut": "2026-12-27T02:55:07Z",
+   "choices": null,
+   "holds_up": null,
+   "notices": [],
+   "arrived": "2026-12-27T02:12:09Z",
+   "granted": "2026-12-27T02:12:09Z",
+   "started": "2026-12-27T02:12:11Z",
+   "waited_s": 0,
+   "ran_s": 3004,
+   "moments": null
+  }
+ ],
+ "waiting": [],
+ "ended": null,
+ "ended_count": 0,
+ "works": null,
+ "load": null
+}
