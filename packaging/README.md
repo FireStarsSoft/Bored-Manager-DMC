@@ -6,6 +6,7 @@ Nothing here installs anything. Copy what you need, and read it before you do: t
 |---|---|
 | `dmc-controller.service` | `~/.config/systemd/user/` on the Linux machine of the controller |
 | `dmc-door.service` | optional: `~/.config/systemd/user/` on the machine of the controller, for agents that do not come over SSH. It needs `~/.config/dmc/door.toml`, with one line such as `listen = "192.0.2.10:7443"` |
+| `dist/agent-linux`, `dist/agent-windows.exe` | with the door: `~/.local/share/dmc-door/agents/`, under these two names. New computers load them from the door. You build them, see below |
 | `dmc-agent.service` | `~/.config/systemd/user/` on each other Linux machine that is measured |
 | `machines.example.toml` | `~/.config/dmc/machines.toml` on the controller |
 | parts `[node.x]` and `[runner.x]` like those in it | optional: `~/.config/dmc/machines.d/x.toml` on the controller, a file for each machine |
@@ -18,6 +19,17 @@ The names in them (`lab-1`, `linux-1`, `win-1`) are examples. All files expect t
 the controller and on each Linux machine with an agent. In `authorized_keys` and in `program` of `client.toml`, `~`
 works too: the login shell of the user on the controller reads it.
 
+- **The two files of `dmc-agent`**, built in the folder of this repository. Make their folder with `umask 077`, so that
+  nobody else can change what new computers run:
+
+  ```
+  V="-X github.com/FireStarsSoft/DevMachinesController/internal/host.Version=<version>"
+  CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags "$V" -o dist/agent-linux ./cmd/dmc-agent
+  CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$V" -o dist/agent-windows.exe ./cmd/dmc-agent
+  ```
+
+  Write a version of your own for `<version>`, a new one for each build: without it the program calls itself `dev`.
+
 - **`machines.d`** is for machines that come and go: each has a file of its own, and `machines.toml` stays as it is.
   [Several machines](../README.md#several-machines) has the rules.
 - **A user service stops when its user logs out**, unless `loginctl enable-linger` was run for that user.
@@ -29,5 +41,6 @@ works too: the login shell of the user on the controller reads it.
   500 or the 50 are full, the oldest parked job of CI makes room, and a key of CI ends only those of its own machine.
   With none parked, the new job is refused.
 - **The agent on Windows** also measures WSL, and there is none inside WSL. It runs as a normal user in the session of
-  the desktop. There is no file for that here.
+  the desktop. There is no file for that here: `dmc-agent install` sets up
+  its own.
 - **A machine is measured with Docker** only when the user of the agent may use Docker. That right is as good as root.

@@ -23,8 +23,9 @@ one sees a machine that looks free and starts. Together they fill the memory, an
   containers: `dmc` sets it on those that have none, with [a few exceptions](#an-example), so name the most the job
   will need.
 - **It says why.** Every waiting job shows what has to end before it can start.
-- **It stays small.** One program, `dmc`, is the command, the controller, the agent and the terminal screen. Every
-  connection goes out over the SSH you already have; no new port is opened.
+- **It stays small.** One program, `dmc`, is the command, the controller, the agent and the terminal screen. Its
+  connections go over the SSH you already have. Nothing listens on the network until you start [the door](#the-door), which
+  lets computers in that run `dmc-agent`, a program that is only an agent.
 
 The controller is meant for Linux. Agents run on Linux and Windows, commands on both and inside WSL.
 
@@ -45,8 +46,13 @@ JOB=j142
 DMC_RESULT id=j142 started=yes state=released exit=0 code=0 asked=8/6g
 ```
 
-The command does not move to another machine by itself. It finds the one it was given in `DMC_MACHINE` (an SSH alias, or
-`local`), its limits in `DMC_CPUS` and `DMC_MEM`, and the label for its containers in `DMC_LABEL`:
+The command does not move to another machine by itself. With `--runner <name> --there` it runs on the machine of that
+runner, over SSH; that machine needs `dmc-agent`, see [the door](#the-door). When the line breaks, the command goes on
+there, and `dmc attach <id>` comes back to it. If nobody does, it is suspended after 30 minutes and ended a day later
+(`dmc help run`).
+
+Without `--there` it finds the machine it was given in `DMC_MACHINE` (an SSH alias, or `local`). In both cases its
+limits are in `DMC_CPUS` and `DMC_MEM`, and the label for its containers is in `DMC_LABEL`:
 
 ```
 docker run --label "$DMC_LABEL" --cpus "$DMC_CPUS" --memory "$DMC_MEM" --memory-swap "$DMC_MEM" ...
@@ -138,6 +144,25 @@ address = "192.0.2.13"     # shown to people; without it the first one that the 
                            # IPv6 address is cut on the screen; dmc machines shows it whole where the terminal has room
 ```
 
+### The door
+
+`dmc door` lets computers of your own network in without an SSH account on the controller. It runs beside the controller
+and listens on one port. Each computer there runs `dmc-agent`, which has a key of its own and may only report and wait to
+be called.
+
+`dmc agent add <name>`, typed on your computer, writes the file of the new machine, prints one line to paste there, and,
+if the machine is to take jobs, opens it when a test has passed. `dmc agent remove <name>` forgets its key, cuts its
+connections, and takes it out of the configuration when no job has a seat there; `dmc-agent uninstall` on that machine
+removes the agent. The files that the door needs are in [packaging](packaging/README.md).
+
+A machine that takes jobs needs an SSH server. On Windows `dmc-agent install` sets up one that only that computer itself
+can reach. On Linux it uses the one of the system; where there is none, it asks before it installs one, and that one
+listens on port 22 in every network of the computer.
+
+The door is made for one network: do not open its port to the internet.
+
+### A file for each machine
+
 A machine can also have a file of its own, in the folder `machines.d` beside `machines.toml`:
 
 ```toml
@@ -158,7 +183,8 @@ ssh    = "linux-2"
 - Such a file has one or more parts `[node.x]` and `[runner.x]`, and nothing else. They may name machines of the other files.
 - A name or an ID that is there twice, or a file with a mistake, is an error that names the file, and the controller does
   not start.
-- To take a machine away, delete its file and restart the controller. While a job has a seat there, the controller does not
+- To take a machine away, delete its file and restart the controller; for one that came in through the door, use
+  `dmc agent remove <name>` in place of that. While a job has a seat there, the controller does not
   start without that machine: it names the job. Put the file back until the job has ended.
   A job on any other machine that the files no longer have stops it too, so look at `dmc queue` before the restart.
 - When a machine of that name comes back later, a pause is forgotten, and what `dmc allow` gave is not. To take that back, run
@@ -180,13 +206,12 @@ version 0.1.0, which reports every 5 seconds: update the agents soon after the c
 - **`-- bash ...` from PowerShell** runs the `bash` that the `PATH` names first. That may be the one of WSL.
 
 What runs directly on Windows, or in WSL without Docker, is not measured job by job: it holds what it asked for until its
-command ends.
+command ends. A job of `dmc run --there` on Windows itself is measured, one in WSL without Docker is not.
 
 ## What it is not
 
 - **No security boundary.** It helps people who trust each other to share; see [SECURITY.md](SECURITY.md).
-- **No cluster scheduler.** It does not copy your code, start a job on another machine for you, or run it again
-  after a restart.
+- **No cluster scheduler.** It does not copy your code to another machine, or run a job again after a restart.
 
 ## License
 

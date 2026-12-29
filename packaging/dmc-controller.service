@@ -1,4 +1,5 @@
-# The controller of dmc, as a service of a normal user. It opens no port: commands and agents come in over ssh.
+# The controller of dmc, as a service of a normal user. It opens no port: commands and agents come in over ssh, and
+# agents of the network through dmc-door.service, where that is used.
 [Unit]
 Description=dmc controller: the queue for heavy jobs
 # A wrong configuration or a damaged state does not get better by itself: after five tries it stays down.
