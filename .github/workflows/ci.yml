@@ -1,0 +1,67 @@
+# Vet, gofmt and the tests, for main and for each pull request. This repository is public, so anybody can send code that runs here: only on
+# machines of GitHub that are thrown away afterwards, never on one of our own, with a token that can only read, and without any secret.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.27.x
+          cache: false
+      # There TEMP has a short name of 8 letters in it, and the tests compare paths.
+      - name: Write the folder for temporary files in full
+        if: runner.os == 'Windows'
+        run: |
+          echo "TEMP=$LOCALAPPDATA\\Temp" >> "$GITHUB_ENV"
+          echo "TMP=$LOCALAPPDATA\\Temp" >> "$GITHUB_ENV"
+      - name: gofmt
+        if: runner.os == 'Linux'
+        run: |
+          files=$(gofmt -l .)
+          echo "$files"
+          [ -z "$files" ]
+      - run: go vet ./...
+      # The tests with whole programs wait for each other, so they do not run beside the rest.
+      - name: Tests of the packages
+        run: go test -timeout 20m $(go list ./... | grep -v /internal/e2e)
+      - name: Tests with whole programs
+        run: go test -timeout 20m ./internal/e2e
+
+  race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.27.x
+          cache: false
+      # Not internal/e2e: it builds the programs that it starts by itself, and without -race.
+      - run: go test -race -timeout 30m $(go list ./... | grep -v /internal/e2e)
