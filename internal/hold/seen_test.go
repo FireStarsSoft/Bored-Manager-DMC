@@ -314,13 +314,40 @@ func TestLookAtADriveThatHangs(t *testing.T) {
 	look("much later", 2, 1, "", lookMost)
 }
 
+// A record can be read between two changes that fall into one tick of the clock of the file system.
+func TestLookBetweenTwoChangesInOneTick(t *testing.T) {
+	root, tick := t.TempDir(), time.Now()
+	l, clock := newLooker(func() []string { return []string{root} }), tick
+	l.now = func() time.Time { return clock }
+	write := func(state string) {
+		dir := written(t, root, "shop-j1", `{"hold":1,"project":"shop","job":"j1","machine":"win-2","state":"`+state+`","end":{"what":"ended","exit":1,"limit_s":5}}`)
+		if err := os.Chtimes(filepath.Join(dir, fileJob), tick, tick); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("taken")
+	if list, _ := l.Look(); len(list) != 1 || list[0].Over {
+		t.Fatalf("%+v", list)
+	}
+	write("ended") // as long as the word before
+	clock = clock.Add(5 * time.Second)
+	if list, _ := l.Look(); len(list) != 1 || !list[0].Over {
+		t.Errorf("the change is not seen: %+v", list)
+	}
+}
+
 // A record that was taken stays for days, and does not change: it costs nothing to have hundreds.
 func TestLookAtOneThatWasTaken(t *testing.T) {
 	root := t.TempDir()
 	l, clock := newLooker(func() []string { return []string{root} }), time.Now().Add(time.Hour)
 	l.now = func() time.Time { return clock }
+	wrote := time.Now()
 	write := func(state string) {
-		written(t, root, "shop-j1", `{"hold":1,"project":"shop","job":"j1","machine":"win-2","state":"`+state+`","end":{"what":"ended","exit":1,"limit_s":5}}`)
+		dir := written(t, root, "shop-j1", `{"hold":1,"project":"shop","job":"j1","machine":"win-2","state":"`+state+`","end":{"what":"ended","exit":1,"limit_s":5}}`)
+		wrote = wrote.Add(time.Second) // two of these can fall into one tick of the file system, and Look believes that it is an hour later
+		if err := os.Chtimes(filepath.Join(dir, fileJob), wrote, wrote); err != nil {
+			t.Fatal(err)
+		}
 	}
 	over := func(what string, want bool) {
 		t.Helper()

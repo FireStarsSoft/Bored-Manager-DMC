@@ -277,8 +277,8 @@ func (r *record) open() bool {
 
 // read brings k up to date. What cannot be read just now stays as it was.
 func (k *look) read(dir string, now time.Time) {
-	// Two changes can fall into one tick of the clock of a file system. So one of a moment ago is read again.
-	settled := k.failed.IsZero() && now.Sub(k.at).Abs() > 2*time.Second
+	// Two changes can fall into one tick of the clock of a file system. So one that was read a moment after it was written is read again.
+	settled := k.failed.IsZero() && k.asked.Sub(k.at).Abs() > 2*time.Second
 	if settled && k.good && k.rec.State == wasTaken && now.Sub(k.asked).Abs() < takenRest {
 		return
 	}

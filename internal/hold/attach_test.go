@@ -449,7 +449,7 @@ func TestShowOnlyWhatCounts(t *testing.T) {
 		}
 	}
 	h.begun, h.tree, h.frozen = true, still{}, true
-	h.since = clock() - time.Hour
+	h.since = clock() - time.Minute // no more: the clock starts with the computer
 	h.heard = h.since
 	h.mu.Lock()
 	h.show()
@@ -458,7 +458,7 @@ func TestShowOnlyWhatCounts(t *testing.T) {
 	if d := time.Until(was); d < 22*time.Hour || d > 24*time.Hour {
 		t.Fatal(was)
 	}
-	os.WriteFile(o.Config, []byte("job_end_after = \"never\""), 0o600)
+	os.WriteFile(o.Config, []byte("job_suspend_after = \"30s\"\njob_end_after = \"never\""), 0o600)
 	if h.look(); !h.rec.Ends.Equal(was) {
 		t.Errorf("%v after one look", h.rec.Ends)
 	}
