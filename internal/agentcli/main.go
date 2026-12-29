@@ -91,8 +91,10 @@ var commands = []command{
 	{"status", "[--json]", "say whether the agent is connected, and what runs here", status},
 	{"stop", "<id>", stopAbout, stop},
 	{"drive", "[add|remove]", "show the drives for jobs, or change them: dmc-agent drive --help", drive},
+	{"direct", "on|off|status", "let the data of a job come here without the controller, in the same network", direct},
 	{"pause", "<time>", "let no new job come to this computer: 1h, 8h or until-resumed", pause},
 	{"resume", "", "end the pause of this computer", resume},
+	{"update", "[cancel]", "let a new version take the place of this one when no job runs here", update},
 	{"run", "", "be the agent of this computer; a service or a task starts it", run},
 	{"tray", "", trayAbout, icon},
 	{"uninstall", "", "take the agent away again", uninstall},
@@ -101,14 +103,17 @@ var commands = []command{
 // work is run without its guard. The guard starts it, and nobody types it.
 const work = "work"
 
-// These two are for dmc run --there: it starts the first over ssh, and that one the second. Nobody types them.
+// These two are for dmc run --there: it starts the first over ssh, and that one the second. The third is for each dmc run and for
+// dmc speedtest, which measure the way to this computer with it. Nobody types them.
 const (
 	job    = "job"
 	holder = "hold"
+	gauge  = "gauge"
 )
 
 const teach = `dmc-agent measures this computer for a controller of dmc, which shares a few
-machines between heavy jobs. It connects by itself and opens no port here.
+machines between heavy jobs. It connects by itself, and opens no port here
+unless you turn on direct connections.
 
   dmc-agent connect
 
@@ -139,6 +144,8 @@ func Main(s Setup, args []string, stdin io.Reader, stdout, stderr io.Writer) int
 		return carry(p)
 	case holder:
 		return keep(p, args[1:])
+	case gauge:
+		return near(p)
 	case setup.SwapWord:
 		return swap(p, args[1:])
 	}
@@ -150,6 +157,8 @@ func Main(s Setup, args []string, stdin io.Reader, stdout, stderr io.Writer) int
 				switch c.name {
 				case "drive":
 					text = driveHelp()
+				case "direct":
+					text = directHelp
 				case "pause":
 					text = pauseHelp
 				case "resume":
@@ -158,6 +167,8 @@ func Main(s Setup, args []string, stdin io.Reader, stdout, stderr io.Writer) int
 					text += installHelp
 				case "stop":
 					text = stopHelp()
+				case "update":
+					text = updateHelp
 				}
 				fmt.Fprint(stdout, text)
 				return codeOK
@@ -178,7 +189,7 @@ func Main(s Setup, args []string, stdin io.Reader, stdout, stderr io.Writer) int
 func (p *program) help(w io.Writer) {
 	fmt.Fprint(w, teach)
 	for _, c := range append(slices.Clone(commands), command{name: "version", about: "print the version"}, command{name: "help", about: "print this"}) {
-		fmt.Fprintf(w, "  %-18s %s\n", strings.TrimSpace(c.name+" "+c.words), c.about)
+		fmt.Fprintf(w, "  %-20s %s\n", strings.TrimSpace(c.name+" "+c.words), c.about)
 	}
 }
 

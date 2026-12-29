@@ -30,6 +30,7 @@ import (
 //	distro           = "docker-desktop"  # Windows: the distribution of WSL that is read
 //	speed_gb_per_day = 10                # so much may be measured in a day, both ways together; 0: nothing. Absent: 10
 //	ssh_port         = 7422              # of the ssh server for jobs, on this computer only. Without it, it is only measured
+//	direct_port      = 7444              # the owner may come to that server without the door, see package far. Absent: no port is ever opened
 //
 //	job_suspend_after = "30m"    # a job that nobody is connected to is suspended after this; "never"
 //	job_end_after     = "24h"    # and ended when it was suspended for so long; "never"
@@ -50,6 +51,7 @@ type OwnAgent struct {
 	Distro  string            `toml:"distro,omitempty"` // as it stands there; see Reads
 	Speed   *int64            `toml:"speed_gb_per_day,omitempty"`
 	SSHPort *int64            `toml:"ssh_port,omitempty"`
+	Direct  *int64            `toml:"direct_port,omitempty"`
 	// See [LoadJobTimes], which is what counts for a job. Here they are only kept and looked at.
 	SuspendAfter string `toml:"job_suspend_after,omitempty"`
 	EndAfter     string `toml:"job_end_after,omitempty"`
@@ -94,6 +96,9 @@ func WrongDrive(name, kind string) (key, why string) {
 	return "", ""
 }
 
+// LeastDirect is the smallest port for direct connections. Those below belong to the services of a system, and the agent is none.
+const LeastDirect = 1024
+
 // usualDistro is where Docker Desktop has its data.
 const usualDistro = "docker-desktop"
 
@@ -130,6 +135,22 @@ func LoadOwnAgent(path string) (*OwnAgent, error) { return loadOwnAgent(path, tr
 // others, must not keep the agent away: then nobody would reach this computer to put it right.
 func WatchOwnAgent(path string) (*OwnAgent, error) { return loadOwnAgent(path, false) }
 
+// LoadSpeed reads only speed_gb_per_day: nil when it is not there. An error says what is wrong with it or with the file, and then nobody knows
+// how much this computer allows. Anything else in the file is not looked at.
+func LoadSpeed(path string) (perDay *int64, err error) {
+	t, err := open(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	}
+	perDay = t.speed()
+	return perDay, *t.file.err
+}
+
+func (t table) speed() *int64 { return t.whole("speed_gb_per_day", 0, 1e6) }
+
 func loadOwnAgent(path string, strict bool) (*OwnAgent, error) {
 	t, err := open(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -138,7 +159,7 @@ func loadOwnAgent(path string, strict bool) (*OwnAgent, error) {
 	if err != nil {
 		return nil, err
 	}
-	known := []string{"machine", "address", "door", "joined", "distro", "speed_gb_per_day", "ssh_port", keySuspend, keyEnd, "drive"}
+	known := []string{"machine", "address", "door", "joined", "distro", "speed_gb_per_day", "ssh_port", "direct_port", keySuspend, keyEnd, "drive"}
 	a := &OwnAgent{}
 	if strict {
 		t.only(known...)
@@ -172,8 +193,9 @@ func loadOwnAgent(path string, strict bool) (*OwnAgent, error) {
 	for _, read := range []func(rest table){
 		func(rest table) { a.Joined = rest.text("joined") },
 		func(rest table) { a.Distro = rest.text("distro") },
-		func(rest table) { a.Speed = rest.whole("speed_gb_per_day", 0, 1e6) },
+		func(rest table) { a.Speed = rest.speed() },
 		func(rest table) { a.SSHPort = rest.whole("ssh_port", 1, 65535) },
+		func(rest table) { a.Direct = rest.whole("direct_port", LeastDirect, 65535) },
 		func(rest table) {
 			a.SuspendAfter = rest.text(keySuspend)
 			rest.jobTime(keySuspend, new(time.Duration))

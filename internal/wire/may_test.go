@@ -8,8 +8,10 @@ var rights = map[string]string{
 	"read": "ocv",
 	"drop": "o", "pause": "o", "allow": "o",
 	"report": "a", "seen": "a", "limited": "a",
+	"gauge": "oca", "gauged": "oca",
 	// The first two lines are not requests, and the rest comes only from the controller.
-	"gate": "", "hello": "", "welcome": "", "answer": "", "queue": "", "seat": "", "ended": "", "seats": "", "bye": "",
+	"gate": "", "hello": "", "welcome": "", "answer": "", "queue": "", "seat": "", "ended": "", "seats": "", "bye": "", "gauge-stop": "",
+	"gauge stop": "", "gauges": "",
 	// No kinds.
 	"": "", "Read": "", "read ": "", "shutdown": "",
 }

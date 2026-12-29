@@ -1,5 +1,6 @@
 // Package far is the side of the agent at the door of the controller: it connects, shows its key, and then reports, or stands and waits
-// until the door calls it. It opens every connection itself, so nothing on this computer has to listen.
+// until the door calls it. It opens every connection itself, so nothing on this computer has to listen, unless somebody here has turned on
+// direct connections: see [gate].
 //
 // The door proves first who it is, and only then this side says anything. What the door says is read as that of somebody who may have been
 // captured: one short line, and a call has nothing in it that says where to go. It leads to the ssh server of this computer, to a measurement

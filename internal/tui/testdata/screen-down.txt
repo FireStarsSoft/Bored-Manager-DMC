@@ -5,12 +5,12 @@ Running jobs go on and connect again by themselves. A new job cannot start until
 Machines ────────────────────────────────────────────────────── /// Reserved  ▒▒▒ Other Load  ███ Held by Jobs  ··· Free
 Machine          IP Address         Ping Resource         Free  Total              Other Load  Held Status
 m1 win-1         192.0.2.11            ? CPU (Threads) Unknown   24.0 /▒▒▒█████···        5.2  10.0 Unknown
-                                         RAM (GiB)     Unknown   96.0 /▒▒▒▒▒▒██···       51.0  14.0
+                 ↑? ↓?            Mbit/s RAM (GiB)     Unknown   96.0 /▒▒▒▒▒▒██···       51.0  14.0
                                          Commit (GiB)  Unknown  112.0 /▒▒▒▒▒▒▒▒██·       82.0  14.0
   m2 win-1/wsl   in m1                   CPU (Threads) Unknown   24.0 /▒█·········        2.1   2.0 Unknown
                                          RAM (GiB)     Unknown   48.0 /▒▒▒█·······       11.5   2.0
 m3 linux-1       192.0.2.13            ? CPU (Threads) Unknown   64.0 /▒▒███······       11.0  16.0 Unknown
-                                         RAM (GiB)     Unknown   64.0 /▒▒▒▒▒▒██···       33.5  12.0
+                 ↑? ↓?            Mbit/s RAM (GiB)     Unknown   64.0 /▒▒▒▒▒▒██···       33.5  12.0
 m4 lab-1         192.0.2.14            ? CPU (Threads) Unknown    8.0 ///▒········        0.7   0.0 Unknown
                                          RAM (GiB)     Unknown   16.0 //▒▒········        2.3   0.0
 

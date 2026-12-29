@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -33,11 +34,17 @@ func connect(cmd command, args []string, s streams) int {
 	f := newFlags(cmd.name)
 	socket := f.String("socket", "", "`path` where the controller listens on this machine; the door is beside it. client.toml is not read then")
 	pass := f.Bool("pass", false, "for a dmc connect on another machine, which starts this one over ssh: ask the door on this machine, and pass its answer on")
+	direct := f.String("direct", "", "with --pass: ask the agent of the machine to let these `addresses` in without the door for a moment, and where, instead of connecting")
 	machine, code, ok := cmd.parse(f, args, s)
 	if !ok {
 		return code
 	}
 	ask := door.Ask{Want: door.AskCarry, Machine: machine}
+	if *direct != "" {
+		if ask.Want, ask.From = door.AskDirect, strings.Split(*direct, ","); !*pass {
+			return s.fail(errors.New("--direct is only for a dmc that starts this one with --pass"))
+		}
+	}
 	within := doorWithin
 	if *pass {
 		within = passWithin()
@@ -138,32 +145,38 @@ func answerOf(ctx context.Context, conn link.Half, r *bufio.Reader) ([]byte, err
 // throughDoor waits until the door has said yes. Until then nothing of ssh may go out: a key that leads to the controller would give it
 // that to read. r has what came behind the answer. After an error conn is closed.
 func throughDoor(ctx context.Context, conn link.Half) (r *bufio.Reader, err error) {
+	r, _, err = heard(ctx, conn)
+	return r, err
+}
+
+// heard is throughDoor with all that the door has said.
+func heard(ctx context.Context, conn link.Half) (r *bufio.Reader, a door.Answer, err error) {
 	var late atomic.Bool
 	defer context.AfterFunc(ctx, func() { late.Store(true); conn.Close() })()
 	r = bufio.NewReader(conn)
-	a, err := hearDoor(r)
+	a, err = hearDoor(r)
 	switch {
 	case err == nil && a.OK:
-		return r, nil
+		return r, a, nil
 	case err == nil:
 		conn.Close()
-		return nil, &failure{lacks(a.Lacks), errors.New(a.Why)}
+		return nil, a, &failure{lacks(a.Lacks), errors.New(a.Why)}
 	}
 	ended := conn.Close()
 	var left interface{ ExitCode() int }
 	switch {
 	case errors.Is(err, errNotOwner):
-		return nil, err
+		return nil, a, err
 	case late.Load():
-		return nil, &failure{codeAway, fmt.Errorf("the door has not answered in %s. When ssh comes to the controller with a key for CI or for an agent, it never does: this needs your own key", doorWithin)}
+		return nil, a, &failure{codeAway, fmt.Errorf("the door has not answered in %s. When ssh comes to the controller with a key for CI or for an agent, it never does: this needs your own key", doorWithin)}
 	case errors.As(ended, &left):
 		code := codeAway
 		if n := left.ExitCode(); n == 127 || n == 255 { // of ssh: no dmc over there, or no way to it
 			code = n
 		}
-		return nil, &failure{code, fmt.Errorf("no answer from the machine of the controller: %w", ended)}
+		return nil, a, &failure{code, fmt.Errorf("no answer from the machine of the controller: %w", ended)}
 	}
-	return nil, &failure{codeAway, fmt.Errorf("the connection was cut before the door has answered: %w", err)}
+	return nil, a, &failure{codeAway, fmt.Errorf("the connection was cut before the door has answered: %w", err)}
 }
 
 // lacks is the exit code for what is missing.

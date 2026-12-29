@@ -90,6 +90,29 @@ func TestTheComputerOfAnAgent(t *testing.T) {
 	})
 }
 
+// Whether direct connections are on is what the last report says. An old agent does not say it, and then they count as off.
+func TestDirectOfAnAgent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := start(t, &folder{}, nil)
+		defer d.close()
+		o := d.owner()
+		a := d.agent("win-1")
+		for i, on := range []bool{false, true, false, true} {
+			r := round("win-1", "win-1/wsl")
+			r.Direct = on
+			a.good(wire.KindReport, r)
+			if m := o.queue().Machines; m[0].Direct != on || m[1].Direct || m[2].Direct {
+				t.Errorf("report %d: %v, inside %v, another one %v; want %v", i+1, m[0].Direct, m[1].Direct, m[2].Direct, on)
+			}
+		}
+		a.Close()
+		synctest.Wait()
+		if m := o.queue().Machines[0]; m.Agent != "" || m.Direct {
+			t.Errorf("nobody is connected: %+v", m)
+		}
+	})
+}
+
 // A machine that is off ends its jobs after 5 seconds in which nothing else was seen, however often the agent looks.
 func TestOffLastsAsLongInFastRounds(t *testing.T) {
 	for _, every := range []time.Duration{100 * time.Millisecond, time.Second, 5 * time.Second} {

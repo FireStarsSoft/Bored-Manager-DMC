@@ -23,7 +23,13 @@ type fleet struct {
 // fleet lets both agents report until the test is over, and waits until every machine is open.
 func (d *desk) fleet() *fleet {
 	d.Helper()
-	f := &fleet{d: d, says: map[string]func() wire.Report{"win-1": windows, "linux-1": linux}}
+	return d.fleetWith(linux)
+}
+
+// fleetWith is fleet with another report for linux-1 from the start.
+func (d *desk) fleetWith(report func() wire.Report) *fleet {
+	d.Helper()
+	f := &fleet{d: d, says: map[string]func() wire.Report{"win-1": windows, "linux-1": report}}
 	ctx, stop := context.WithCancel(context.Background())
 	var all sync.WaitGroup
 	for name := range f.says {

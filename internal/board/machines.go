@@ -34,6 +34,10 @@ func machines(n *Now) []view.Machine {
 				v.Ping = &ms
 			}
 			v.Agent, v.Refused = a.Version, a.Refused
+			if m.Parent == "" && view.Older(a.Version, n.Version) {
+				v.Update, v.Outdated = n.Version, a.Outdated
+			}
+			v.Direct = a.Direct && m.Parent == ""
 			if a.Computer != nil && m.Parent == "" {
 				v.Host, v.Addresses = a.Computer.Host, list(a.Computer.Addresses)
 				if v.Address == "" && len(v.Addresses) > 0 {

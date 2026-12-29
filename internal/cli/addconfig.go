@@ -37,14 +37,21 @@ func readSSHFile(path string) (f sshFile, ok bool) {
 	return f, err == nil && utf8.Valid(f.text) && bytes.IndexByte(f.text, 0) < 0
 }
 
+// besides is how the names begin that dmc gives to files beside the configuration of ssh. No * of an Include finds a dot at the start, so ssh does
+// not take them for a part of the configuration.
+func besides(path string) string {
+	return filepath.Join(filepath.Dir(path), "."+filepath.Base(path))
+}
+
 // spare is the first name for a copy that nothing has.
 func (f sshFile) spare() string {
-	name := f.path + ".before-dmc"
+	first := besides(f.path) + ".before-dmc"
+	name := first
 	for n := 2; ; n++ {
 		if _, err := os.Lstat(name); err != nil { // when it is another error than that there is none, the copy fails
 			return name
 		}
-		name = fmt.Sprint(f.path, ".before-dmc-", n)
+		name = fmt.Sprint(first, "-", n)
 	}
 }
 
@@ -314,7 +321,7 @@ func (a *adding) wouldLead(ctx context.Context, dir, part string, text []byte) (
 
 // try asks ssh about the alias with this text as its configuration. The file is beside the real one, where the same rights hold.
 func (a *adding) try(ctx context.Context, dir string, text []byte) (values map[string][]string, right bool, err error) {
-	f, err := os.CreateTemp(dir, "config.dmc-")
+	f, err := os.CreateTemp(dir, filepath.Base(besides(a.configFile()))+".dmc-")
 	if err != nil {
 		return nil, false, err
 	}

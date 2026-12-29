@@ -3,6 +3,7 @@ package board
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"reflect"
 	"slices"
@@ -151,7 +152,7 @@ func replay(t *testing.T, want view.Answer, before ...view.Job) *desk {
 	d := open(t, office(), start)
 	d.Started = want.Controller.Started
 	d.Side.Allow = []Allow{{Machine: "lab-1", Project: "shop", Until: time.Date(2026, 12, 31, 17, 0, 0, 0, time.UTC)}}
-	d.Live.Strays = want.Strays
+	d.Live.Strays, d.Live.Speeds = want.Strays, tried(want.Speeds)
 	var all []happening
 	add := func(at time.Time, do func(time.Time)) { all = append(all, happening{at, do}) }
 
@@ -357,6 +358,7 @@ func TestMainIsAsDrawn(t *testing.T) {
 	same(t, d.build(past{}, wire.Read{What: "queue"}), want)
 
 	want = drawn(t, "job.json")
+	d.Live.Speeds = tried(want.Speeds) // none
 	extra := d.Side.Jobs["j143"]
 	extra.Moments = want.Job.Moments
 	d.Side.Jobs["j143"] = extra
@@ -399,11 +401,14 @@ func TestNothingIsChanged(t *testing.T) {
 	want := drawn(t, "screen-main.json")
 	d := replay(t, want, past139(want.Made))
 	d.Side.Jobs["j143"] = Extra{Moments: []view.Moment{{Time: want.Made.Add(-9*time.Minute + time.Millisecond), What: "queued"}}}
+	d.Live.Speeds = tried([]view.Speed{{From: "win-1", Bits: 3e8, Back: 4e8, At: want.Made.Add(-25 * time.Hour)}})
 	p := past{works: map[string]view.Work{"shop/e2e-smoke": {Project: "shop", Name: "e2e-smoke", Runs: 5, Peak: view.Amount{CPU: 1000, Mem: 1 << 30}}},
 		lines: map[store.Kind][]any{store.Jobs: {view.Job{ID: "j100", Project: "shop", Name: "e2e-smoke", Phase: "ended", Ended: want.Made.Add(-time.Hour)}}}}
 	all := func() string {
 		choices := d.State.Choices("j143")
-		b, err := json.Marshal([]any{d.Side, d.Live, d.Conf, d.State.Jobs(), d.State.Machines(), choices, p.works, p.lines, d.Made, d.Started})
+		live, lines := *d.Live, d.Live.Speeds // JSON has no such keys, and there is one line
+		live.Speeds = nil
+		b, err := json.Marshal([]any{d.Side, live, slices.Collect(maps.Values(lines)), d.Conf, d.State.Jobs(), d.State.Machines(), choices, p.works, p.lines, d.Made, d.Started})
 		if err != nil {
 			t.Fatal(err)
 		}

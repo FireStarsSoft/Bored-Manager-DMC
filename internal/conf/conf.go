@@ -46,6 +46,8 @@ type Machines struct {
 	Here   string       // empty: the controller reads no machine itself
 	Offset int          // in seconds: only for showing times of day
 	Timing Timing
+	// SpeedOff: measure_speed is false. Then no line is measured without somebody who has asked for it.
+	SpeedOff bool
 	// Files has the runners that come from the folder machines.d, each with its file, such as machines.d/win-2.toml. nil: there are none.
 	Files map[string]string
 	Homes map[string]string // likewise the machines
@@ -96,6 +98,8 @@ func DefaultTiming() Timing {
 //	controller = "lab-1"                       # SSH alias, or "local"
 //	program    = "~/.local/bin/dmc"            # on the controller; the login shell there reads the ~
 //
+//	ssh_for_jobs = 'C:\Program Files\Git\usr\bin\ssh.exe'  # only for the data of dmc run --there; absent: the usual ssh
+//
 //	[agent]
 //	controller = "lab-1-agent"                 # another alias of the same machine, with the key of the agent and IdentitiesOnly
 //	distro     = "docker-desktop"
@@ -103,6 +107,7 @@ type Client struct {
 	Machine string // name of this machine in the tree
 	Command Link
 	Agent   Agent
+	JobSSH  string // the whole path of another ssh for the data of jobs; empty: the usual one
 }
 
 // Link is one way to the controller.

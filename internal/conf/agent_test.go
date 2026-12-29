@@ -27,6 +27,8 @@ func TestOwnAgent(t *testing.T) {
 	}{
 		{text: joined + "joined = \"" + print2 + "\"\ndistro = \"Debian\"\nspeed_gb_per_day = 0\nssh_port = 7422"},
 		{text: ""}, {text: "ssh_port = 7422"}, // it has not joined
+		{text: joined + "ssh_port = 7422\ndirect_port = 7444"},
+		{text: joined + "direct_port = 0", want: "direct_port: expected a number from 1024 to 65535, found 0", skipped: []string{"agent.toml: direct_port: expected a number from 1024 to 65535, found 0"}},
 		{text: `address = "192.0.2.10:7443"`, want: "machine: missing: the name of this computer in the configuration of the controller", watched: "the same"},
 		{text: strings.Replace(joined, "192.0.2.10:7443", "192.0.2.10", 1), want: `address: "192.0.2.10" is not the address of a door, such as "192.0.2.10:7443"`, watched: "the same"},
 		{text: "machine = \"win-2\"\naddress = \"lab-1:7443\"", want: "door: missing: the fingerprint of the door. dmc-agent connect writes it", watched: "the same"},
@@ -78,7 +80,7 @@ func TestSaveOwnAgent(t *testing.T) {
 	if a, err := LoadOwnAgent(path); err != nil || a.HasJoined() {
 		t.Errorf("an empty one: %+v, %v", a, err)
 	}
-	if err := os.WriteFile(path, []byte("speed_gb_per_day = 0\nssh_port = 7422\ndistro = \"Debian\"\njob_suspend_after = \"0\"\njob_end_after = \"never\""), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("speed_gb_per_day = 0\nssh_port = 7422\ndirect_port = 7444\ndistro = \"Debian\"\njob_suspend_after = \"0\"\njob_end_after = \"never\""), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	a, err := LoadOwnAgent(path)
@@ -98,7 +100,7 @@ func TestSaveOwnAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := LoadOwnAgent(path)
-	if err != nil || !reflect.DeepEqual(got, a) || *got.Speed != 0 || *got.SSHPort != 7422 || got.Reads("home").Distro != "Debian" || !reflect.DeepEqual(got.Drives, a.Drives) || len(a.Drives) != 2 || got.SuspendAfter != "0" || got.EndAfter != "never" {
+	if err != nil || !reflect.DeepEqual(got, a) || *got.Speed != 0 || *got.SSHPort != 7422 || *got.Direct != 7444 || got.Reads("home").Distro != "Debian" || !reflect.DeepEqual(got.Drives, a.Drives) || len(a.Drives) != 2 || got.SuspendAfter != "0" || got.EndAfter != "never" {
 		t.Errorf("%+v, %v\nwant %+v", got, err, a)
 	}
 	if i, err := os.Stat(path); err != nil || runtime.GOOS != "windows" && i.Mode().Perm() != 0o600 {

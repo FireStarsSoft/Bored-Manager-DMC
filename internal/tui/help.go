@@ -17,6 +17,7 @@ func (m Model) help(width int) [][]Span {
 	head("What the Words Mean")
 	about("Machine", "Its ID and its name. Commands take either")
 	about("Ping", "The time to its agent and back. Lost: nothing comes from its agent. Here: the controller runs on it")
+	about("↑ ↓ Mbit/s", fmt.Sprintf("How fast dmc gets bytes to the controller and back. ?: not known, or measured more than %d h ago", speedShown/time.Hour))
 	about("Job", "One piece of work. The controller gives its ID; the job states its name and description")
 	about("Seat", "The CPU and RAM that a job holds until its work has ended")
 	about(unitCPU, "One thread is one logical processor. Used CPU is counted the same way: 2.5 is two and a half threads")

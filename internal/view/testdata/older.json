@@ -1,0 +1,100 @@
+{
+ "format": 1,
+ "made": "2026-12-28T03:02:15Z",
+ "controller": {
+  "version": "0.4.0",
+  "started": "2026-12-28T01:14:03Z",
+  "utc_offset_s": 25200,
+  "times_s": {
+   "answer": 20
+  }
+ },
+ "machines": [
+  {
+   "name": "win-2",
+   "id": "m5",
+   "direct": true,
+   "kind": "windows",
+   "open": true,
+   "read": "2026-12-28T03:02:13Z",
+   "total": {
+    "cpu_milli": 16000,
+    "mem_bytes": 68719476736,
+    "commit_bytes": 73014444032
+   },
+   "reserve": {
+    "cpu_milli": 2000,
+    "mem_bytes": 10737418240,
+    "commit_bytes": 10737418240
+   },
+   "outside": {
+    "cpu_milli": 2200,
+    "mem_bytes": 26843545600,
+    "commit_bytes": 34359738368
+   },
+   "held": {
+    "cpu_milli": 0,
+    "mem_bytes": 0
+   },
+   "free": {
+    "cpu_milli": 11800,
+    "mem_bytes": 31138512896,
+    "commit_bytes": 27917287424
+   },
+   "disk_free_bytes": 633507680256,
+   "restarts": 0,
+   "agent": "0.4.0-pre",
+   "update": "0.4.0"
+  },
+  {
+   "name": "win-3",
+   "id": "m6",
+   "kind": "windows",
+   "open": false,
+   "closed": {
+    "kind": "trouble",
+    "machine": "win-3",
+    "why": "win-3: its agent needs an update"
+   },
+   "since": "2026-12-28T01:14:03Z",
+   "read": "2026-12-28T03:02:13Z",
+   "total": {
+    "cpu_milli": 16000,
+    "mem_bytes": 68719476736,
+    "commit_bytes": 73014444032
+   },
+   "reserve": {
+    "cpu_milli": 2000,
+    "mem_bytes": 10737418240,
+    "commit_bytes": 10737418240
+   },
+   "outside": {
+    "cpu_milli": 2200,
+    "mem_bytes": 26843545600,
+    "commit_bytes": 34359738368
+   },
+   "held": {
+    "cpu_milli": 0,
+    "mem_bytes": 0
+   },
+   "free": {
+    "cpu_milli": 11800,
+    "mem_bytes": 31138512896,
+    "commit_bytes": 27917287424
+   },
+   "disk_free_bytes": 633507680256,
+   "restarts": 0,
+   "agent": "0.2.0",
+   "update": "0.4.0",
+   "outdated": true
+  }
+ ],
+ "runners": [],
+ "strays": [],
+ "running": null,
+ "waiting": null,
+ "ended": null,
+ "ended_count": 0,
+ "works": null,
+ "load": null
+}

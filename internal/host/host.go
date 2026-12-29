@@ -38,12 +38,13 @@ const usualName = `Global\dmc-agent`
 // Usual tells whether this is the agent of a computer. One of a test has another name, and shows nothing on the screen.
 func Usual() bool { return agentName == usualName }
 
-// Run is the agent of this computer: it measures machine for the controller that d reaches, until ctx ends or it is not wanted.
+// Run is the agent of this computer: it measures machine for the controller that d reaches, until ctx ends or it is not wanted. d is the way
+// that c.Link names; an agent in the program of the controller has none there.
 func Run(ctx context.Context, machine string, c conf.Agent, d link.Dialer, say func(string)) error {
 	// The link outlives ctx, so that the agent ends first and nothing speaks into a closed connection.
 	l := link.Start(context.Background(), d, wire.Hello{Proto: wire.Proto, Version: Version, Machine: machine})
 	defer l.Close()
-	return agent.Run(ctx, agent.Options{Link: l, Open: opener(func() conf.Agent { return c }, nil, nil, nil), Log: say})
+	return agent.Run(ctx, agent.Options{Link: l, Open: opener(func() conf.Agent { return c }, nil, nil, nil), Gauge: gaugeOver(c.Link, d), Log: say})
 }
 
 // opener starts the reader of a machine. Which distribution and which disk stands in the configuration of this computer. now gives that; the

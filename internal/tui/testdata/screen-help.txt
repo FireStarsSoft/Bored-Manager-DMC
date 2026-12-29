@@ -2,6 +2,7 @@ Dev Machines  Overview                                        3 of 3 agents conn
 What the Words Mean ────────────────────────────────────────────────────────────────────────────────────────────────────
 Machine           Its ID and its name. Commands take either
 Ping              The time to its agent and back. Lost: nothing comes from its agent. Here: the controller runs on it
+↑ ↓ Mbit/s        How fast dmc gets bytes to the controller and back. ?: not known, or measured more than 5 h ago
 Job               One piece of work. The controller gives its ID; the job states its name and description
 Seat              The CPU and RAM that a job holds until its work has ended
 CPU (Threads)     One thread is one logical processor. Used CPU is counted the same way: 2.5 is two and a half threads
@@ -26,5 +27,4 @@ Keys ─────────────────────────
 Tab ↑ ↓           The next list, and up and down in it. Enter opens the job marked with >
 + −               Refresh faster or slower, from every 100 ms to every 30000 ms
 This screen only shows. Changes go through commands: dmc --help. History: dmc history
-
 Esc Back   q Quit

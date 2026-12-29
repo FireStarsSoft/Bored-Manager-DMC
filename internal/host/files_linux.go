@@ -25,6 +25,7 @@ func UserFiles() (Files, error) {
 		Key:    filepath.Join(home, ".local", "share", "dmc-agent", "key"),
 		Status: filepath.Join(run, "dmc-agent", "status.json"),
 		Pause:  filepath.Join(config, "dmc-agent", "pause.json"),
+		Update: filepath.Join(config, "dmc-agent", "update.json"),
 	}, nil
 }
 

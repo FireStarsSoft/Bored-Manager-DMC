@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/host"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
@@ -214,6 +215,36 @@ func TestMenusOtherwise(t *testing.T) {
 		{"nothing is set up", Seen{Status: computer(1, 1)}, Windows, Idle, "more Pause New Jobs\n-\ninfo dmc-agent 9.9.9\nline Quit\n", []string{"line Open", "line Connection", "tick"}},
 		{"not at sign-in", Seen{Status: computer(1, 1), SignIn: new(bool)}, Windows, Idle, "line Start at Sign-In\n", nil},
 		{"a command has failed", Seen{Status: computer(1, 1), Failed: "no\x1b[31m such thing"}, Windows, Idle, "more Pause New Jobs\n-\ninfo no such thing\n-\n", nil},
+		{"a newer program", up(func(s *Status) { s.Offer = &host.Offer{Offer: wire.Offer{Version: "9.10.0"}} }), Windows, Idle, "tick Start at Sign-In\n-\ninfo dmc-agent 9.9.9\nmore Update to 9.10.0\nline Quit\n", nil},
+		{"a newer program, on Linux", up(func(s *Status) { s.Offer = &host.Offer{Offer: wire.Offer{Version: "9.10.0"}} }), Linux, Idle, "info dmc-agent 9.9.9\nmore Update to 9.10.0\nline Hide This Icon\n", nil},
+		{"a newer program that somebody waits for", up(func(s *Status) { s.Offer = &host.Offer{Offer: wire.Offer{Version: "9.10.0"}, Agreed: true} }), Windows, Idle, "info dmc-agent 9.9.9\ninfo Updates to 9.10.0 When No Job Runs\nline Quit\n", []string{"more Update"}},
+		{"a newer program that did not work", up(func(s *Status) { s.Offer = &host.Offer{Offer: wire.Offer{Version: "9.10.0"}, Broken: true} }), Windows, Idle, "info dmc-agent 9.9.9\nline Quit\n", []string{"more Update", "9.10.0"}},
+		{"a newer program that does not come", up(func(s *Status) {
+			s.Offer, s.Loads = &host.Offer{Offer: wire.Offer{Version: "9.10.0"}, Agreed: true}, &host.Loads{Version: "9.10.0", Why: "the line\x1b[31m was cut"}
+		}), Windows, Idle, "info dmc-agent 9.9.9\ninfo Updates to 9.10.0 When No Job Runs\ninfo 9.10.0 does not come yet: the line was cut\nline Quit\n", nil},
+		{"a newer program on its way", up(func(s *Status) {
+			s.Offer, s.Loads = &host.Offer{Offer: wire.Offer{Version: "9.10.0"}, Agreed: true}, &host.Loads{Version: "9.10.0"}
+		}), Windows, Idle, "info Updates to 9.10.0 When No Job Runs\nline Quit\n", nil},
+		{"a newer program that has not worked", up(func(s *Status) {
+			s.Offer = &host.Offer{Offer: wire.Offer{Version: "9.10.0"}, Broken: true}
+			s.Updated = &conf.Tried{Program: conf.Program{Version: "9.10.0"}, Why: "it has said\x1b[31m nothing", Broken: true}
+		}), Windows, Idle, "info dmc-agent 9.9.9\ninfo 9.10.0 was not put in place: it has said nothing\nline Quit\n", []string{"more Update"}},
+		{"another yes after that", up(func(s *Status) {
+			s.Offer = &host.Offer{Offer: wire.Offer{Version: "9.10.0"}, Agreed: true}
+			s.Updated, s.Update = &conf.Tried{Program: conf.Program{Version: "9.10.0"}, Why: "it has said nothing"}, &host.Renewing{Version: "9.10.0", Step: host.Waits}
+		}), Windows, Idle, "info dmc-agent 9.9.9\ninfo Updates to 9.10.0 When No Job Runs\nline Quit\n", nil},
+		{"another one waits, brought by hand", up(func(s *Status) {
+			s.Offer, s.Update = &host.Offer{Offer: wire.Offer{Version: "9.10.0"}}, &host.Renewing{Version: "9.9.10\x1b[31m", Step: host.Waits}
+		}), Windows, Idle, "info dmc-agent 9.9.9\ninfo Updates to 9.9.10 When No Job Runs\nline Quit\n", []string{"more Update"}},
+		{"it waits, and the door has none", up(func(s *Status) { s.Update = &host.Renewing{Version: "9.10.0", Step: host.Closes} }), Linux, Idle, "info dmc-agent 9.9.9\ninfo Updates to 9.10.0 When No Job Runs\nline Hide This Icon\n", nil},
+		{"it begins", up(func(s *Status) {
+			s.Offer, s.Update = &host.Offer{Offer: wire.Offer{Version: "9.10.0"}}, &host.Renewing{Version: "9.10.0", Step: host.Changes}
+		}), Windows, Idle, "info dmc-agent 9.9.9\ninfo Updates to 9.10.0 Now\nline Quit\n", []string{"more Update"}},
+		{"this one is new here", up(func(s *Status) {
+			s.Offer, s.Update = &host.Offer{Offer: wire.Offer{Version: "9.10.0"}}, &host.Renewing{Version: "9.9.9", Step: host.Changes}
+		}), Windows, Idle, "info dmc-agent 9.9.9\nline Quit\n", []string{"more Update", "info Update"}},
+		{"after an update", up(func(s *Status) { s.Updated = &conf.Tried{Program: conf.Program{Version: "9.9.9"}, Done: true} }), Windows, Idle, "info dmc-agent 9.9.9\nline Quit\n", nil},
+		{"no newer program", up(), Windows, Idle, "info dmc-agent 9.9.9\nline Quit\n", []string{"more Update", "info Update"}},
 		{"text of others", up(func(s *Status) {
 			s.Jobs = []Job{{Job: host.Job{ID: "j1", Name: "a\tb\u202e", Project: strings.Repeat("x", 100)}}}
 		}), Windows, Busy, "info j1 a b, " + strings.Repeat("x", 59) + "\\u2026\n", nil},
@@ -234,6 +265,11 @@ func TestMenusOtherwise(t *testing.T) {
 		}
 		if got := Picture(c.seen, now); got != c.picture {
 			t.Errorf("%s has the picture %s, want %s", c.title, got, c.picture)
+		}
+	}
+	for _, l := range Lines(up(func(s *Status) { s.Offer = &host.Offer{Offer: wire.Offer{Version: "9.10.0"}} }), Windows, now) {
+		if strings.HasPrefix(l.Text, "Update") && written(l.More) != "line Update When No Job Runs\n" {
+			t.Errorf("behind %s:\n%s", l.Text, written(l.More))
 		}
 	}
 	many := up(func(s *Status) {

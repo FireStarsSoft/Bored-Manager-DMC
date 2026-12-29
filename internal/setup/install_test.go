@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -403,6 +404,33 @@ func TestUninstall(t *testing.T) {
 		t.Errorf("again, it ends with %d", code)
 	}
 	b.has("dmc-agent is not installed for ")
+}
+
+// After an uninstall nothing here says any more that a firewall was opened for direct connections. The command that closes it is that of
+// dmc-agent direct off, which this package cannot ask for it: the test of that one has it word for word.
+func TestUninstallNamesTheFirewall(t *testing.T) {
+	for _, port := range []int64{0, 7444} {
+		b, d := newBench(t), newDoor(t)
+		b.installed(d, nil)
+		if port != 0 {
+			own := b.own()
+			own.Direct = &port
+			must(t, own.Save(b.files.Config))
+		}
+		if code := Uninstall(t.Context(), b.options()); code != OK {
+			t.Fatalf("it ends with %d:\n%s", code, b.text())
+		}
+		command := map[bool]string{true: `netsh advfirewall firewall delete rule name="dmc-agent direct"`, false: "sudo ufw delete allow 7444/tcp"}[onWindows()]
+		if port == 0 {
+			b.hasNot("firewall", command)
+			continue
+		}
+		b.has("Left as it is, for you to decide:", "  TCP port 7444 in the firewall", command)
+		same := filepath.Join("..", "agentcli", "direct_"+runtime.GOOS+"_test.go")
+		if text, err := os.ReadFile(same); err != nil || !strings.Contains(string(text), command) {
+			t.Errorf("%s does not have %s: %v", same, command, err)
+		}
+	}
 }
 
 func TestUninstallLeavesWhatIsOfOthers(t *testing.T) {

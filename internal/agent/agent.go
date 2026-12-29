@@ -25,6 +25,10 @@ type Options struct {
 	Held func() []Held
 	// Computer looks up what the computer is called and its addresses. nil: from the system.
 	Computer func() wire.Computer
+	// Direct tells whether direct connections are on here, once in each round. nil: they are not.
+	Direct func() bool
+	// Gauge measures the line to the controller. nil: that is not done.
+	Gauge *Gauge
 	// Clock counts from any time on, finely enough for a ping. nil: that of the system.
 	Clock func() time.Duration
 }
@@ -38,6 +42,8 @@ type Shown struct {
 	Refused string // why the last one was not used; empty: it was
 	// Here is what the controller has said last of the machines of this computer. nil: an older controller, which does not say it.
 	Here []wire.Here
+	// Offer is the newer dmc-agent at the door, as the last answer had it. The agent does nothing with it. nil: there is none.
+	Offer *wire.Offer
 }
 
 // Found is what is made of one round on one machine.

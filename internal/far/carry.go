@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"strconv"
 	"sync"
@@ -27,6 +28,9 @@ const (
 type Carrier struct {
 	// Meter is for the other thing that the door calls for, see [Meter]. nil: this agent does not know that.
 	Meter *Meter
+	// Direct is the port at which the owner may come here without the door, as the configuration of this computer names it just now; 0: none,
+	// see [gate]. nil: this agent does not know that.
+	Direct func() int
 
 	port func() int
 	news func()
@@ -36,7 +40,8 @@ type Carrier struct {
 	places chan struct{}  // has one for each connection
 	count  atomic.Int32   // of those on which both sides are there
 
-	dial func(ctx context.Context, address string) (half, error) // nil: over TCP. For tests
+	dial   func(ctx context.Context, address string) (half, error)            // nil: over TCP. For tests
+	listen func(ctx context.Context, at netip.AddrPort) (net.Listener, error) // likewise
 }
 
 // half is a connection of which this side can end its half.
@@ -69,14 +74,10 @@ func (k *Carrier) take(ctx context.Context, w Way, token string, no func(why str
 	}
 	k.all.Go(func() {
 		defer func() { <-k.taken }()
-		late := time.NewTimer(shortly)
-		defer late.Stop()
-		select {
-		case k.places <- struct{}{}:
-		case <-late.C:
-			no(wire.NoPlace)
-			return
-		case <-ctx.Done():
+		if !k.place(ctx) {
+			if ctx.Err() == nil {
+				no(wire.NoPlace)
+			}
 			return
 		}
 		defer func() { <-k.places }()
@@ -86,16 +87,23 @@ func (k *Carrier) take(ctx context.Context, w Way, token string, no func(why str
 	})
 }
 
+// place waits a moment for one of the places of all connections, however they come. Who gets it gives it back.
+func (k *Carrier) place(ctx context.Context) bool {
+	late := time.NewTimer(shortly)
+	defer late.Stop()
+	select {
+	case k.places <- struct{}{}:
+		return true
+	case <-late.C:
+	case <-ctx.Done():
+	}
+	return false
+}
+
 // carry is one connection, from the call to its end. why is why it did not come about.
 func (k *Carrier) carry(ctx context.Context, w Way, token string, port int) (why string) {
-	dial := k.dial
-	if dial == nil {
-		dial = dialTCP
-	}
 	// The ssh server first: without it nobody has to come to the door.
-	soon, stop := context.WithTimeout(ctx, sshMost)
-	ssh, err := dial(soon, net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
-	stop()
+	ssh, err := k.server(ctx, port)
 	if err != nil {
 		return "the SSH server for jobs does not answer"
 	}
@@ -105,6 +113,23 @@ func (k *Carrier) carry(ctx context.Context, w Way, token string, port int) (why
 		return "it cannot come back to the door: " + err.Error()
 	}
 	defer d.NetConn().Close()
+	k.bring(ctx, w, d, ssh)
+	return ""
+}
+
+// server connects with the ssh server for jobs. It is always on this computer itself: nobody who comes from outside has a say in that.
+func (k *Carrier) server(ctx context.Context, port int) (half, error) {
+	dial := k.dial
+	if dial == nil {
+		dial = dialTCP
+	}
+	ctx, stop := context.WithTimeout(ctx, sshMost)
+	defer stop()
+	return dial(ctx, net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+}
+
+// bring is a connection on which both sides are there, up to its end. While it is counted the computer stays awake.
+func (k *Carrier) bring(ctx context.Context, w Way, d outer, ssh half) {
 	mortal(d.NetConn(), w.Times.Silent)
 	k.count.Add(1)
 	k.news()
@@ -113,7 +138,12 @@ func (k *Carrier) carry(ctx context.Context, w Way, token string, port int) (why
 		k.news()
 	}()
 	w.couple(ctx, d, ssh)
-	return ""
+}
+
+// outer is the side of the owner: a connection to the door, or one that has come here directly.
+type outer interface {
+	half
+	NetConn() net.Conn // as the system has it
 }
 
 func dialTCP(ctx context.Context, address string) (half, error) {
@@ -142,11 +172,11 @@ func mortal(c net.Conn, within time.Duration) {
 // When the ssh server has ended, the last of what it has said may still be on its way. This side then ends its half and goes on reading
 // until the door closes: a connection that is closed while something in it is unread takes back what was sent last, and with it the end of
 // a result. How far that has come cannot be seen from here, so End is long. A connection that is dead by then ends within Silent all the
-// same: see mortal.
+// same: see mortal. For an owner who has come directly his own connection is in the place of the door.
 //
 // No side may take nothing for longer than Silent. When the door has ended, the ssh server may be silent for so long, and in the other case
 // the door for End. The first is so for the door even when the owner has only paused his ssh: a line that is dead looks the same from here.
-func (w Way) couple(ctx context.Context, d *conn, ssh half) {
+func (w Way) couple(ctx context.Context, d outer, ssh half) {
 	most := w.Times.Silent
 	cut := func() {
 		d.NetConn().Close()

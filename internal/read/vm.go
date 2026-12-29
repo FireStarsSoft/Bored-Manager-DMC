@@ -40,6 +40,18 @@ type vm struct {
 	failed error     // why the program inside could not be started then, or could not look even once; nil also when WSL was off
 }
 
+// The words for what is only off. An agent reports them as a trouble like others.
+const (
+	dockerOff = "Docker Desktop is not running"
+	distroOff = "the distribution %s is not running, only %s"
+	noneRuns  = "no distribution of WSL is running"
+)
+
+var offWords = regexp.MustCompile(dockerOff + `|` + fmt.Sprintf(distroOff, `\S+`, "") + `|` + noneRuns)
+
+// SaysOff tells whether the trouble that an agent reports for a WSL is only that WSL or Docker Desktop is off.
+func SaysOff(why string) bool { return offWords.MatchString(why) }
+
 var distroName = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
 func newVM(o Options, v vm) (*vm, error) {
@@ -126,7 +138,7 @@ func (v *vm) start(ctx context.Context) error {
 		return err
 	}
 	if !slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, v.o.Distro) }) {
-		return fmt.Errorf("the distribution %s is not running, only %s", v.o.Distro, strings.Join(names, ", "))
+		return fmt.Errorf(distroOff, v.o.Distro, strings.Join(names, ", "))
 	}
 	if err := v.docker.ask(ctx); err != nil {
 		return fmt.Errorf("Docker does not answer: %w", err)
@@ -167,7 +179,7 @@ func (v *vm) running(ctx context.Context) ([]string, error) {
 		return nil, fmt.Errorf("cannot see whether WSL is running: %w", err)
 	}
 	if alive {
-		return nil, errors.New("no distribution of WSL is running, but its virtual machine still is")
+		return nil, errors.New(noneRuns + ", but its virtual machine still is")
 	}
 	return nil, ErrOff
 }

@@ -100,21 +100,86 @@ func (a *adding) fromHome(path string) string {
 	return path
 }
 
-// uses tells from what ssh -G says whether ssh is set to sign in with the key of the line.
+// plain puts the values into a path that ssh -G shows as it stands in the configuration. ok: all of them are known here.
+func (a *adding) plain(path string) (_ string, ok bool) {
+	var b strings.Builder
+	for path != "" {
+		switch {
+		case strings.HasPrefix(path, "%%"):
+			b.WriteByte('%')
+			path = path[2:]
+		case strings.HasPrefix(path, "%d"):
+			b.WriteString(a.home)
+			path = path[2:]
+		case strings.HasPrefix(path, "${"):
+			name, after, closed := strings.Cut(path[2:], "}")
+			value, set := os.LookupEnv(name)
+			if !closed || !set {
+				return "", false
+			}
+			b.WriteString(value)
+			path = after
+		case path[0] == '%':
+			return "", false
+		default:
+			b.WriteByte(path[0])
+			path = path[1:]
+		}
+	}
+	return b.String(), true
+}
+
+// uses tells from what ssh -G says whether ssh is set to sign in with the key of the line. When that cannot be told it says so too: the sign-in tells.
 func (a *adding) uses(says string) bool {
+	unsure := false
 	for line := range strings.Lines(says) {
 		key, value, _ := strings.Cut(strings.TrimSpace(line), " ")
 		if key != "identityfile" {
 			continue
 		}
-		path := filepath.Clean(a.fromHome(strings.Trim(value, `"`)))
+		path, ok := a.plain(strings.Trim(value, `"`))
+		if !ok {
+			unsure = true
+			continue
+		}
+		path = filepath.Clean(a.fromHome(path))
 		for _, half := range []string{private(a.key), a.key} { // the public one does when ssh-agent has the other
 			if path == half || runtime.GOOS == "windows" && strings.EqualFold(path, half) {
 				return true
 			}
 		}
 	}
-	return false
+	return unsure
+}
+
+// halves says which of the usual keys have only one half in ~/.ssh, or a public one that cannot be used, so that nobody wonders where they are. makes: a new key would be made.
+func (a *adding) halves(makes bool) (says []string) {
+	for _, name := range firstKeys {
+		public := filepath.Join(a.home, ".ssh", name)
+		secret, text := private(public), ""
+		switch has := isFile(public); {
+		case has && isFile(secret):
+			_, err := publicKey(public)
+			if err == nil {
+				continue
+			}
+			text = err.Error() + ". So it is not proposed."
+		case has == isFile(secret):
+			continue
+		case has:
+			text = a.atHome(public) + " is there without its private key, so it is not proposed. Jobs can sign in with it only while ssh-agent holds that."
+		default:
+			text = fmt.Sprintf(`%s is there without its .pub file, so it is not proposed. This prints what belongs into that: ssh-keygen -y -f "%s".`, a.atHome(secret), secret)
+			if runtime.GOOS == "windows" { // > of Windows PowerShell writes what ssh cannot read
+				text = fmt.Sprintf(`%s is there without its .pub file, so it is not proposed. In PowerShell, this writes it: ssh-keygen -y -f "%s" | Out-File -Encoding ascii "%s".`, a.atHome(secret), secret, public)
+			}
+		}
+		if makes && name == firstKeys[0] {
+			text += " While it is there, dmc makes no new key."
+		}
+		says = append(says, text)
+	}
+	return says
 }
 
 // askKey asks for the public key, once in a run.
@@ -131,7 +196,7 @@ func (a *adding) askKey(ctx context.Context, use keyUse) error {
 		m.usual = 1
 		m.under = append(m.under, "A key with a passphrase works for jobs only while ssh-agent holds it.")
 	}
-	made, makes := filepath.Join(a.home, ".ssh", "dmc_ed25519.pub"), 0
+	made, makes := filepath.Join(a.home, ".ssh", firstKeys[0]), 0
 	if use == keyOfLine {
 		m.ask = fmt.Sprintf("Which key did %s get with its line?", a.name)
 		m.under = append(m.under, fmt.Sprintf("Whoever does not know it types dmc agent add %s again and makes a new line.", a.name))
@@ -145,6 +210,7 @@ func (a *adding) askKey(ctx context.Context, use keyUse) error {
 			m.usual = makes
 		}
 	}
+	m.under = append(m.under, a.halves(use != keyOfLine && a.keygen != "")...)
 	if len(m.options) == 0 { // a menu with one way is none
 		for _, line := range append([]string{m.ask}, m.under...) {
 			a.tell("%s", line)
@@ -199,6 +265,8 @@ func (a *adding) takeKey(path string) (wrong string) {
 	}
 	if inDevice(key) {
 		a.tell("This key is in a device that somebody has to touch for every job.")
+	} else if !isFile(private(path)) {
+		a.tell("Its private key is not beside it, so jobs can sign in with it only while ssh-agent holds that.")
 	}
 	a.key = path
 	return ""

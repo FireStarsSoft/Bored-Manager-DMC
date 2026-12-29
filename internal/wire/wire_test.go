@@ -21,6 +21,7 @@ var bodies = map[string]func() any{
 	KindSeen: func() any { return new(Seen) }, KindLimited: func() any { return new(Limited) }, KindAnswer: func() any { return new(Answer) },
 	KindQueue: func() any { return new(Queue) }, KindSeat: func() any { return new(Granted) }, KindEnded: func() any { return new(Ended) },
 	KindSeats: func() any { return new(Seats) }, KindBye: func() any { return new(Bye) },
+	KindGauge: func() any { return new(Gauge) }, KindGauged: func() any { return new(Gauged) }, KindGaugeStop: func() any { return new(struct{}) },
 }
 
 // testdata/lines.jsonl has every kind of line. A change that makes this test fail breaks the programs that are installed: give the
@@ -96,7 +97,7 @@ func TestAnAnswerForAnOldAgent(t *testing.T) {
 }
 
 // A controller of 0.2.0 reads a report with these types: they are those of that version, and stay as they are. It uses all that it knows and
-// skips the drives. This shows that the field is no other one's and that a line with it is read as before; it does not run the old program.
+// skips the drives and whether direct connections are on. This shows that no field is another one's and that a line with it is read as before; it does not run the old program.
 func TestAReportForAnOldController(t *testing.T) {
 	type level struct {
 		CPU    int64 `json:"cpu_milli"`
@@ -146,6 +147,7 @@ func TestAReportForAnOldController(t *testing.T) {
 		return got
 	}
 	without := old()
+	r.Direct = true
 	for range 8 { // two each: as many as an agent says
 		r.Readings[0].Drives = append(r.Readings[0].Drives, view.Drive{Name: "d", Kind: view.DriveNVMe, Size: 930 << 30, Free: &free}, view.Drive{Name: "e", Gone: true})
 	}

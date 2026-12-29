@@ -31,6 +31,7 @@ type call struct {
 type arrival struct {
 	why   string
 	lacks string // see Answer
+	at    string // of one that is asked for direct connections, in place of all below
 	g     *guest
 	t     *tls.Conn
 	rest  []byte        // came with its first line

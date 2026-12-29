@@ -17,9 +17,9 @@ const Version = 1
 // Answer is what a read command prints with --json: one object on one line. A list that the command does not give is null; []
 // means that there is nothing. Count ages from Made, not from the clock of the reader.
 //
-//	machines  Machines, Runners, Strays; with --project also Runner.Use
+//	machines  Machines, Runners, Strays, Speeds; with --project also Runner.Use
 //	queue     the same, and Running and Waiting: one call is enough for an overview
-//	job       Job with Moments and Earlier; Running, Waiting, Machines and Runners of the same moment
+//	job       Job with Moments and Earlier; Running, Waiting, Machines, Runners and Speeds of the same moment
 //	mine      Running and Waiting of the project, and Ended of the last 7 days
 //	history   Ended and Works; with --load also Load
 type Answer struct {
@@ -37,6 +37,9 @@ type Answer struct {
 	Job        *Job       `json:"job,omitempty"`
 	Works      []Work     `json:"works"`
 	Load       []Load     `json:"load"`
+	// Speeds are those to the controller in the order of Machines, then those between two computers. Absent: the command does not give
+	// them, or a controller that does not know them. One that is not known stands here too, with its Why.
+	Speeds []Speed `json:"speeds,omitzero"`
 }
 
 // Controller is the program that answers.
@@ -100,6 +103,13 @@ type Machine struct {
 	Lost bool `json:"lost,omitempty"`
 	// Ping is how long a line takes to its agent and back. Absent: Lost, an agent that does not say it, or a machine inside another.
 	Ping *float64 `json:"ping_ms,omitempty"`
+	// Direct: its agent says that direct connections are on there, so dmc run --there asks for one. Absent: they are off, nobody is connected,
+	// an agent or a controller that does not say it, or a machine inside another.
+	//
+	// It gives nobody a right, and a controller that lies here gains nothing. With a false yes dmc only asks, as it did before this field: the
+	// agent decides by its own agent.toml, and the ssh here takes no other server than the one whose key it knows. With a false no the data
+	// goes through the controller, as it does without direct connections, and that one cannot read it.
+	Direct bool `json:"direct,omitempty"`
 
 	Parent   string    `json:"parent,omitempty"`
 	Kind     string    `json:"kind"`
@@ -123,7 +133,12 @@ type Machine struct {
 	// Untested likewise: dmc agent add has not seen yet that a job reaches the machine. dmc resume does not end that.
 	Untested bool   `json:"untested,omitempty"`
 	Restarts int    `json:"restarts"`
-	Agent    string `json:"agent,omitempty"`   // version of the agent that is connected
+	Agent    string `json:"agent,omitempty"` // version of the agent that is connected
+	// Update is the version that the agent should have: that of the controller. Absent: it is not older, or one of the two versions, such
+	// as dev, says nothing about that; and for a machine inside another, whose agent is that of the one around it.
+	Update string `json:"update,omitempty"`
+	// Outdated stands only beside Update: the agent speaks a language that is too old, so the machine takes no job until it is updated.
+	Outdated bool   `json:"outdated,omitempty"`
 	Refused  string `json:"refused,omitempty"` // the agent is connected, but its last report was not used: why
 }
 

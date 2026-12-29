@@ -75,6 +75,9 @@ type Options struct {
 	// Untested says which machines take no job until dmc agent add has seen that one reaches them, see conf.Untested. It is asked at the start
 	// and at every tick. nil: there are none.
 	Untested func() ([]string, error)
+	// Program says which dmc-agent the door gives to a computer of this kind; an empty sum: none. The loop asks with every report of an older
+	// agent, so it must not wait for anything. nil: there is no door.
+	Program func(kind string) (size int64, sum string)
 }
 
 // Controller decides. Make one with [New] and let it work with [Controller.Serve].
@@ -111,6 +114,7 @@ type Controller struct {
 	lines   []string                    // the IDs of ended jobs whose line is not written yet
 	written map[string]bool             // the IDs of those that are written and still in the Side
 	spans   []*span
+	gauges  gauges
 
 	past *past // the history, also for the goroutine that answers the read commands
 
@@ -125,7 +129,8 @@ type Controller struct {
 func New(o Options) (*Controller, error) {
 	at := o.Now()
 	n := &board.Now{Made: at, Started: at, Conf: o.Conf, Version: o.Version, Side: &board.Side{Format: board.SideFormat},
-		Live: &board.Live{Agents: map[string]board.Heard{}, Parts: map[string][]view.Part{}, Drives: map[string][]view.Drive{}, Held: map[string]board.Held{}}}
+		Live: &board.Live{Agents: map[string]board.Heard{}, Parts: map[string][]view.Part{}, Drives: map[string][]view.Drive{}, Held: map[string]board.Held{},
+			Speeds: map[board.Way]board.Speed{}, Gauges: map[string]bool{}}}
 	c := &Controller{
 		o: o, deciding: make(chan func()), reading: make(chan func()), over: make(chan struct{}),
 		open: map[*conn]wire.Gate{}, conns: map[*conn]bool{}, made: at, names: map[string]*conn{},

@@ -3,6 +3,7 @@ package tray
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,6 +27,7 @@ const (
 	Page
 	SignIn
 	Quit
+	Update // to the version that the menu has shown
 )
 
 // Line is one of the menu. One that is Info cannot be chosen.
@@ -39,6 +41,9 @@ type Line struct {
 	Tick  bool // it has one
 	Do    Action
 	More  []Line // opens beside it
+
+	Version string // for Update: to this one
+	Number  int32  // on Linux, see offers; zero: that of Do
 }
 
 // One is the line as a single text, for a menu without a right edge.
@@ -47,6 +52,50 @@ func (l Line) One() string {
 		return l.Text
 	}
 	return l.Text + ": " + l.Right
+}
+
+// offers are the versions that the menu of one icon has offered. The desktop of Linux keeps a menu, and says later which number was chosen in it. By
+// then the line can have another version, so each version has a number of its own.
+type offers []string
+
+// firstOffer is the number of the first one. It is far above those of all other lines.
+const firstOffer = 1000
+
+// number gives the lines of a menu their numbers.
+func (o *offers) number(list []Line) {
+	for i := range list {
+		l := &list[i]
+		o.number(l.More)
+		if l.Do != Update {
+			continue
+		}
+		at := slices.Index(*o, l.Version)
+		if at < 0 {
+			at, *o = len(*o), append(*o, l.Version)
+		}
+		l.Number = int32(firstOffer + at)
+	}
+}
+
+// version is what has this number; empty: nothing.
+func (o offers) version(number int32) string {
+	if at := int(number) - firstOffer; at >= 0 && at < len(o) {
+		return o[at]
+	}
+	return ""
+}
+
+// chosen is the version of the line for this action.
+func chosen(list []Line, a Action) string {
+	for _, l := range list {
+		if l.Do == a && l.Version != "" {
+			return l.Version
+		}
+		if v := chosen(l.More, a); v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // The systems whose menus differ. They are not asked for here, so that each can be tested on both.
@@ -151,11 +200,37 @@ func Lines(s Seen, system string, now time.Time) (list []Line) {
 		rule()
 	}
 	info("dmc-agent "+host.Version, "")
+	if s.Status != nil && s.Status.Update != nil { // also one from a file that somebody has brought, or with a yes from afar
+		switch u := s.Status.Update; {
+		case u.Step != host.Changes:
+			info("Updates to "+clean(u.Version)+" When No Job Runs", "")
+		case u.Version != host.Version: // else it is this one, and is looked at
+			info("Updates to "+clean(u.Version)+" Now", "")
+		}
+	} else if v := newer(s); v != "" {
+		list = append(list, Line{Text: "Update to " + v, More: []Line{{Text: "Update When No Job Runs", Do: Update, Version: v}}})
+	} else if s.Status != nil && s.Status.Offer != nil && s.Status.Offer.Agreed {
+		info("Updates to "+clean(s.Status.Offer.Version)+" When No Job Runs", "")
+	}
+	if s.Status != nil && s.Status.Loads != nil && s.Status.Loads.Why != "" {
+		info(clean(s.Status.Loads.Version)+" does not come yet: "+view.Clean(s.Status.Loads.Why, 120), "")
+	}
+	if s.Status != nil && s.Status.Update == nil && s.Status.Updated != nil && !s.Status.Updated.Done { // another yes says how that one stands
+		info(clean(s.Status.Updated.Version)+" was not put in place: "+view.Clean(s.Status.Updated.Why, 120), "")
+	}
 	quit := "Quit"
 	if system == Linux { // the agent goes on there
 		quit = "Hide This Icon"
 	}
 	return append(list, Line{Text: quit, Do: Quit})
+}
+
+// newer is the version at the door to which this computer can be updated with a yes; empty: none.
+func newer(s Seen) string {
+	if s.Status == nil || s.Status.Offer == nil || s.Status.Offer.Agreed || s.Status.Offer.Broken {
+		return ""
+	}
+	return clean(s.Status.Offer.Version)
 }
 
 // name is this computer: its ID, when the controller has said it, and its name.

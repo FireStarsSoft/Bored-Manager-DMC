@@ -118,9 +118,15 @@ func uninstall(p *program, args []string) int {
 	return p.alone("uninstall", args, setup.Uninstall)
 }
 
-// swap is started by install, in a unit of its own.
+// swap is started by install, in a unit of its own, and by an agent whose place another version takes: then with the version and the SHA-256 of it.
 func swap(p *program, args []string) int {
-	return p.alone(setup.SwapWord, args, setup.Swap)
+	if len(args) != 2 {
+		return p.alone(setup.SwapWord, args, func(ctx context.Context, o setup.Options) int { return setup.Swap(ctx, o, conf.Program{}) })
+	}
+	return p.alone(setup.SwapWord, nil, func(ctx context.Context, o setup.Options) int {
+		o.Say = record(o.Say, o.Files) // nobody sees what it prints
+		return setup.Swap(ctx, o, conf.Program{Version: args[0], SHA256: args[1]})
+	})
 }
 
 func (p *program) alone(name string, args []string, do func(context.Context, setup.Options) int) int {
@@ -147,7 +153,7 @@ func (p *program) setup() (setup.Options, error) {
 	}
 	in := bufio.NewReader(p.in)
 	return setup.Options{
-		Self: p.Self[0], Files: files, Home: home, Place: p.Place, Times: p.Times, Waits: p.Installing.Waits, System: p.Installing.System,
+		Self: p.Self[0], Files: files, Home: home, Place: p.Place, Times: p.Times, Waits: p.Installing.Waits, System: p.Installing.System, Awake: p.Awake,
 		Terminal: p.Installing.Terminal(p.in, p.out),
 		Say:      func(line string) { p.say("%s", line) },
 		Ask: func(ctx context.Context, question string) string {

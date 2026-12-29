@@ -77,7 +77,11 @@ func (d *Door) listenTo(t *tls.Conn, who pin.Fingerprint, machine string, rest [
 			return // also when the line is too long
 		}
 		var line wire.DoorLine
-		if json.Unmarshal(text, &line) == nil && line.No != "" {
+		known := json.Unmarshal(text, &line) == nil
+		if known && line.No == "" && line.At != "" {
+			d.listens(who, line.Token, line.At)
+		}
+		if known && line.No != "" {
 			no := arrival{why: machine + " says: " + line.No}
 			switch line.No {
 			case wire.NoSSH:

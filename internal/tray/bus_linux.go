@@ -2,6 +2,7 @@ package tray
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -42,6 +43,7 @@ type item struct {
 	mu       sync.Mutex // guards what follows
 	sight    sight
 	lines    []Line
+	offers   offers
 	revision uint32
 	once     sync.Once
 }
@@ -164,7 +166,11 @@ func (t *item) itemProps() map[string]any {
 
 func (t *item) seen() (sight, []Line) {
 	s, now := t.m.now(), time.Now()
-	return sight{Picture(s, now), Tip(s, now)}, Lines(s, Linux, now)
+	lines := Lines(s, Linux, now)
+	t.mu.Lock()
+	t.offers.number(lines)
+	t.mu.Unlock()
+	return sight{Picture(s, now), Tip(s, now)}, lines
 }
 
 // refresh tells the desktop what is new, and whether the menu has other lines now. When only words in them are other ones, a menu that is
@@ -225,7 +231,7 @@ type layout struct {
 
 // tree is a line with those behind it. number is its place in its menu.
 func tree(l Line, number int32) (layout, int32) {
-	n := layout{ID: int32(l.Do), Props: map[string]dbus.Variant{}, Children: []dbus.Variant{}}
+	n := layout{ID: cmp.Or(l.Number, int32(l.Do)), Props: map[string]dbus.Variant{}, Children: []dbus.Variant{}}
 	if l.Do == None {
 		n.ID = number
 		number++
@@ -357,16 +363,22 @@ func (t *item) getProperty(id int32, name string) (dbus.Variant, *dbus.Error) {
 }
 
 func (t *item) event(id int32, what string, _ dbus.Variant, _ uint32) *dbus.Error {
-	if what != "clicked" || id <= 0 || id >= others {
+	t.mu.Lock()
+	version := t.offers.version(id)
+	t.mu.Unlock()
+	if what != "clicked" || id <= 0 || id >= others && version == "" {
 		return nil
 	}
 	a := Action(id)
+	if version != "" {
+		a = Update
+	}
 	if a == Quit {
 		t.once.Do(func() { close(t.quit) })
 		return nil
 	}
 	go func() { // the desktop waits for the answer
-		t.m.do(a)
+		t.m.do(a, version)
 		t.refresh()
 	}()
 	return nil

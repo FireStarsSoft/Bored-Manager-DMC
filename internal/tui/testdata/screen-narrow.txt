@@ -2,12 +2,12 @@ Dev Machines  Overview                      3 of 3 connected  27/12 10:02:15 +07
 Machines ───────────────────────────────────────────────────────────────────────
 Machine          IP Address        Ping Resource         Free Status
 m1 win-1         192.0.2.11      0.6 ms CPU (Threads)     6.8 Open
-                                        RAM (GiB)        21.0
+                 ↑240 ↓950       Mbit/s RAM (GiB)        21.0
                                         Commit (GiB)      6.0
   m2 win-1/wsl   in m1                  CPU (Threads)    17.9 Open
                                         RAM (GiB)        32.5
 m3 linux-1       192.0.2.13      0.4 ms CPU (Threads)    35.0 Open
-                                        RAM (GiB)        16.5
+                 ↑940 ↓940       Mbit/s RAM (GiB)        16.5
 m4 lab-1         192.0.2.14        Here CPU (Threads)     5.3 Open
                                         RAM (GiB)        11.7
 

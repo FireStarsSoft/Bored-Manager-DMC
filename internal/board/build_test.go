@@ -199,6 +199,44 @@ func TestWhatAMachineSays(t *testing.T) {
 	}
 }
 
+// The version of the controller is the one that an agent should have.
+func TestWhichAgentsAreOlder(t *testing.T) {
+	d := opened(t)
+	for _, c := range []struct {
+		agent, controller string
+		outdated          bool
+		update            string
+	}{
+		{"0.4.0", "0.4.0", false, ""},
+		{"0.3.1", "0.4.0", false, "0.4.0"},
+		{"0.2.0", "0.4.0", true, "0.4.0"},
+		{"0.4.1", "0.4.0", false, ""},
+		{"0.4.0-pre", "0.4.0", false, "0.4.0"},
+		{"0.3.1", "0.4.0-pre", false, "0.4.0-pre"},
+		{"0.4.0", "0.4.0-pre", false, ""},
+		{"dev", "0.4.0", false, ""},
+		{"0.3.1", "dev", false, ""},
+		{"dev", "0.4.0", true, ""},
+	} {
+		d.Version = c.controller
+		d.Live.Agents["win-1"] = Heard{Version: c.agent, Outdated: c.outdated, At: d.Made}
+		m := d.build(past{}, wire.Read{What: "machines"}).Machines
+		if m[0].Agent != c.agent || m[0].Update != c.update || m[0].Outdated != (c.outdated && c.update != "") {
+			t.Errorf("%+v: %q, %q, %v", c, m[0].Agent, m[0].Update, m[0].Outdated)
+		}
+		if m[1].Parent != "win-1" || m[1].Agent != c.agent || m[1].Update != "" || m[1].Outdated {
+			t.Errorf("%+v: the one inside has no agent of its own: %+v", c, m[1])
+		}
+		if m[0].Open != true || m[0].Closed != nil {
+			t.Errorf("%+v: a version alone closes nothing: %+v", c, m[0].Closed)
+		}
+	}
+	delete(d.Live.Agents, "win-1")
+	if m := d.build(past{}, wire.Read{What: "machines"}).Machines[0]; m.Agent != "" || m.Update != "" {
+		t.Errorf("nobody is connected: %+v", m)
+	}
+}
+
 func untested(c sched.Config, name string) sched.Config {
 	c.Machines = slices.Clone(c.Machines)
 	for i := range c.Machines {

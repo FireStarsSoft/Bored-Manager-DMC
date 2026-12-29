@@ -86,6 +86,14 @@ func load(t *testing.T, text string) *Machines {
 	return m
 }
 
+func TestMeasureSpeed(t *testing.T) {
+	for text, off := range map[string]bool{"": false, "measure_speed = true\n": false, "measure_speed = false\n": true} {
+		if m := load(t, text+office); m.SpeedOff != off {
+			t.Errorf("%q: %v", text, m.SpeedOff)
+		}
+	}
+}
+
 func TestMachines(t *testing.T) {
 	got := load(t, office)
 	times := sched.DefaultTimes()
@@ -205,6 +213,8 @@ func TestRefusedMachines(t *testing.T) {
 		{`here       = "lab-1"`, `here = "win-1/wsl"`, `here: win-1/wsl lies in win-1, but only the outermost machine reports for all of them`},
 		{`"+07:00"`, `"7"`, `utc_offset: expected an offset such as "+07:00", found "7"`},
 		{`"+07:00"`, `"+20:00"`, `utc_offset: expected an offset such as "+07:00", found "+20:00"`},
+		{`refresh_ms = 1000`, `measure_speed = "no"`, `measure_speed: expected true or false, found the text "no"`},
+		{`refresh_ms = 1000`, `measure_sped = false`, `measure_sped: unknown key; did you mean measure_speed?`},
 		// times
 		{`"90s"`, `"0s"`, `times.warm_agent: 0s is not above zero`},
 		{`warm_agent = "90s"`, `end_readings = 0`, `times.end_readings: expected a whole number from 1 on, found 0`},

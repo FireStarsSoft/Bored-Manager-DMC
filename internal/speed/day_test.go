@@ -89,7 +89,7 @@ func TestDay(t *testing.T) {
 			reserve(3*gb, gb)(0)
 		}
 	})
-	if left, _ := os.ReadDir(filepath.Dir(path)); len(left) != 1 {
+	if left, _ := os.ReadDir(filepath.Dir(path)); len(left) != 2 { // the lock is the other one
 		t.Errorf("beside it: %v", left)
 	}
 

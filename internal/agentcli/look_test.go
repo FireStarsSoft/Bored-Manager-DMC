@@ -37,6 +37,7 @@ func TestStatus(t *testing.T) {
 	up := host.Status{Format: host.StatusFormat, At: now, Machine: "win-2", Address: "192.0.2.10:7443", State: host.Up, Since: now, Ping: 2300, Jobs: []host.Job{}}
 	with := func(change func(*host.Status)) host.Status { s := up; change(&s); return s }
 	clock := view.Clock(now, now, time.Local)
+	here := (&program{Setup: Usual()}).typed()
 	for name, c := range map[string]struct {
 		status host.Status
 		want   string
@@ -53,10 +54,37 @@ func TestStatus(t *testing.T) {
 			"win-2 is connected to 192.0.2.10:7443, 2 ms. No job runs here. It is only measured.\nSSH connections through this agent: 2. They end when it does.\n"},
 		"a report that was not used": {with(func(s *host.Status) { s.Why = "too old" }),
 			"win-2 is connected to 192.0.2.10:7443, 2 ms. No job runs here. It is only measured.\nThe controller did not use the last report: too old\n"},
+		"a speed": {with(func(s *host.Status) {
+			s.Speed = &view.Speed{From: "win-2", Bits: 299e6, Back: 390e6, At: now.Add(-2*time.Hour - time.Minute)}
+		}),
+			"win-2 is connected to 192.0.2.10:7443, 2 ms. No job runs here. It is only measured.\nTo the controller 300 Mbit/s, back 390, measured 2 h ago.\n"},
+		"a speed, and then a try that failed": {with(func(s *host.Status) {
+			s.Speed = &view.Speed{From: "win-2", Bits: 299e6, Back: 390e6, At: now.Add(-5*time.Hour - time.Minute), Why: "the line stood still\x1b[2J."}
+		}),
+			"win-2 is connected to 192.0.2.10:7443, 2 ms. No job runs here. It is only measured.\nTo the controller 300 Mbit/s, back 390, measured 5 h ago. The last try failed: the line stood still.\n"},
+		"a speed that is not known": {with(func(s *host.Status) { s.Speed = &view.Speed{From: "win-2", Why: "the door is too old"} }),
+			"win-2 is connected to 192.0.2.10:7443, 2 ms. No job runs here. It is only measured.\nThe speed to the controller is not known: the door is too old.\n"},
+		"a speed of the day before": {with(func(s *host.Status) {
+			s.Speed = &view.Speed{From: "win-2", Bits: 299e6, Back: 390e6, At: now.Add(-25 * time.Hour)}
+		}),
+			"win-2 is connected to 192.0.2.10:7443, 2 ms. No job runs here. It is only measured.\nThe speed to the controller is not known: not measured for 24 hours.\n"},
 		"untested": {with(func(s *host.Status) {
 			s.Here = []wire.Here{{Machine: "win-2", Closed: "untested"}, {Machine: "win-2/wsl", Closed: "untested"}}
 		}),
 			"win-2 is connected to 192.0.2.10:7443, 2 ms. No job runs here. It is only measured.\nNo new job comes yet: win-2 is not tested. On the computer from which you manage your machines this tests it and opens it: dmc agent add win-2\n"},
+		"a newer version": {with(func(s *host.Status) { s.Version, s.Offer = "0.3.1", &host.Offer{Offer: wire.Offer{Version: "0.4.0"}} }),
+			"win-2 is connected to 192.0.2.10:7443, 2 ms. No job runs here. It is only measured.\nThe door has dmc-agent 0.4.0, and this is 0.3.1. To put it in its place when no job runs here: " + here + " update\n"},
+		"a newer version that did not work": {with(func(s *host.Status) { s.Offer = &host.Offer{Offer: wire.Offer{Version: "0.4.0"}, Broken: true} }),
+			"win-2 is connected to 192.0.2.10:7443, 2 ms. No job runs here. It is only measured.\nThe door has dmc-agent 0.4.0, which did not work here before. To try it once more: " + here + " update 0.4.0\n"},
+		"a newer version on its way": {with(func(s *host.Status) {
+			s.Offer, s.Loads = &host.Offer{Offer: wire.Offer{Version: "0.4.0"}, Agreed: true}, &host.Loads{Version: "0.4.0"}
+		}), "win-2 is connected to 192.0.2.10:7443, 2 ms. No job runs here. It is only measured.\ndmc-agent 0.4.0 is on its way from the door.\n"},
+		"a newer version that does not come": {with(func(s *host.Status) {
+			s.Offer, s.Loads = &host.Offer{Offer: wire.Offer{Version: "0.4.0"}, Agreed: true}, &host.Loads{Version: "0.4.0", Why: "the line was cut", Next: &now}
+		}), "win-2 is connected to 192.0.2.10:7443, 2 ms. No job runs here. It is only measured.\ndmc-agent 0.4.0 has not come from the door yet: the line was cut. The next try is at " + host.Until(now, now) + ".\n"},
+		"a newer version that is not offered now": {with(func(s *host.Status) {
+			s.Version, s.Loads = "0.3.1", &host.Loads{Version: "0.4.0", Why: "the controller does not offer it just now", Held: true}
+		}), "win-2 is connected to 192.0.2.10:7443, 2 ms. No job runs here. It is only measured.\ndmc-agent 0.4.0 does not take the place of 0.3.1: the controller does not offer it just now.\n"},
 		"drives": {with(func(s *host.Status) {
 			free := int64(590 << 30)
 			s.Drives = []host.Drive{{Drive: view.Drive{Name: "d", Kind: "nvme", Size: 930 << 30, Free: &free}, Folder: "/d/jobs"}, {Drive: view.Drive{Name: "e", Gone: true}, Folder: "/e/jobs", Why: "nothing is mounted at /e. Mount its drive"},

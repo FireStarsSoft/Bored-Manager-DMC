@@ -25,12 +25,16 @@ func (c *Controller) take(k *conn, l wire.Line, came time.Time) {
 		k.answer(l.N, wire.Answer{Code: int(sched.CodeImpossible), Reason: why})
 		return
 	}
+	if l.Kind == wire.KindGauge { // its answer can come later
+		c.gauge(k, l)
+		return
+	}
 	c.by = k
 	a := c.handle(k, l)
 	c.by = nil
 	if l.Kind == wire.KindReport {
 		a.Took = max(time.Since(came).Microseconds(), 1)
-		a.Here = c.here(k)
+		a.Here, a.Offer = c.here(k), c.offer(k)
 	}
 	k.answer(l.N, a)
 	c.settle() // only now: the lines take as long as the state
@@ -65,6 +69,8 @@ func (c *Controller) handle(k *conn, l wire.Line) wire.Answer {
 		return c.seen(l)
 	case wire.KindLimited:
 		return c.limited(l)
+	case wire.KindGauged:
+		return c.gauged(k, l)
 	}
 	return wire.Answer{Code: codeInvalid, Reason: fmt.Sprintf("this controller does not know %q", l.Kind)} // wire.May has more than this
 }
@@ -131,7 +137,7 @@ func (c *Controller) report(k *conn, l wire.Line) wire.Answer {
 		if computer == nil {
 			computer = n.Live.Agents[root].Computer
 		}
-		n.Live.Agents[root] = board.Heard{Version: k.hello.Version, Refused: cut(res.Reason), Computer: computer, Ping: ping, At: n.Made}
+		n.Live.Agents[root] = board.Heard{Version: k.hello.Version, Outdated: k.outdated, Refused: cut(res.Reason), Computer: computer, Ping: ping, Direct: r.Direct, At: n.Made}
 		return res
 	})
 	if err != nil {
@@ -300,5 +306,6 @@ func knownDrives(said []view.Drive) (list []view.Drive) {
 
 // copied returns a Live whose lists can be changed.
 func copied(l *board.Live) *board.Live {
-	return &board.Live{Agents: maps.Clone(l.Agents), Parts: maps.Clone(l.Parts), Strays: slices.Clone(l.Strays), Drives: maps.Clone(l.Drives), Held: maps.Clone(l.Held)}
+	return &board.Live{Agents: maps.Clone(l.Agents), Parts: maps.Clone(l.Parts), Strays: slices.Clone(l.Strays), Drives: maps.Clone(l.Drives), Held: maps.Clone(l.Held),
+		Speeds: l.Speeds, Gauges: l.Gauges}
 }

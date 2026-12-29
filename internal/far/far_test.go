@@ -67,6 +67,9 @@ func work(t *testing.T, f func(d *desk), change ...func(*door.Options)) {
 	synctest.Test(t, func(t *testing.T) {
 		d := &desk{T: t, port: newPort(), owner: newPort(), key: newKey(t)}
 		dir := t.TempDir()
+		if err := os.Chmod(dir, 0o700); err != nil { // where the umask leaves the group its rights, the door refuses the folder
+			t.Fatal(err)
+		}
 		k, err := pin.OpenKey(filepath.Join(dir, "door-key"))
 		if err != nil {
 			t.Fatal(k, err)

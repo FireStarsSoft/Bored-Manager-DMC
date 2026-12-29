@@ -26,11 +26,13 @@ func (c *Controller) follow(old, n *board.Now, res sched.Result) {
 		switch ch.Phase {
 		case sched.PhaseGranted:
 			c.seated = append(c.seated, ch.ID)
+			c.granted(ch.ID)
 		case sched.PhaseEnded:
 			c.seated = slices.DeleteFunc(c.seated, func(id string) bool { return id == ch.ID })
 			c.lines = append(c.lines, ch.ID)
 			delete(c.waits, ch.ID)
 			delete(c.oom, ch.ID)
+			c.ended(ch.ID)
 			if j, known := board.Job(n, ch.ID); known {
 				c.past.add(j)
 			}

@@ -684,3 +684,72 @@ func anotherTerminal() *syscall.SysProcAttr { return &syscall.SysProcAttr{Setpgi
 func hearCtrlC() {}
 
 func pressCtrlC() error { return syscall.Kill(0, syscall.SIGINT) }
+
+// The one before is kept under another name, and somebody can go back with it. That name goes to the version after it meanwhile.
+func TestBackWithTheOneBefore(t *testing.T) {
+	b, d := newBench(t), newDoor(t)
+	b.installed(d, nil)
+	o := b.optionsOf(b.program(otherAgent))
+	o.Terminal = false
+	b.ends(Unasked, o)
+	b.forget()
+	o = b.optionsOf(beforeName(b.target(), 0))
+	o.Terminal = false
+	b.ends(Unasked, o)
+	b.has("Updated: " + b.target())
+	b.runsHere(goodAgent)
+	if is, _ := os.ReadFile(beforeName(b.target(), 0)); string(is) != otherAgent {
+		t.Errorf("the one before is %q now", is)
+	}
+}
+
+// The bus of the user can go away for good. Then nobody looks for the unit any more.
+func TestAUnitThatNobodyCanSee(t *testing.T) {
+	was := unseenMost
+	unseenMost = 500 * time.Millisecond
+	t.Cleanup(func() { unseenMost = was })
+	b, _, o := runsOne(t)
+	asked := 0
+	b.reply = func(line string) (string, error, bool) {
+		if strings.HasPrefix(line, "systemd-run ") {
+			return "", nil, true
+		}
+		if strings.Contains(line, " show dmc-agent-update") {
+			asked++
+			return "", errors.New("no bus"), true
+		}
+		return "", nil, false
+	}
+	done := make(chan error, 1)
+	go func() { done <- b.renews(o, b.brings(ofVersion(goodAgent, "0.0.2"))) }()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "no bus") || asked < 2 {
+			t.Errorf("%v, asked %d times", err, asked)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("it asks for ever")
+	}
+}
+
+// When the program of before cannot start its agent for as long as it tries, systemd does it once more after the end of the unit.
+func TestTheEndOfAUnitThatHasLeftNoAgent(t *testing.T) {
+	was := backMost
+	backMost = time.Second
+	t.Cleanup(func() { backMost = was })
+	b, _, o := runsOne(t)
+	b.waits = &Waits{Start: 300 * time.Millisecond, Door: 300 * time.Millisecond, Server: time.Second}
+	const before = "good, version 0.0.1"
+	b.reply = func(line string) (string, error, bool) {
+		update.Lock()
+		over := strings.Contains(strings.Join(update.journal, "\n"), "was not put in place")
+		update.Unlock()
+		return "", errors.New("start failed"), !over && b.startsIt(line, before)
+	}
+	b.renews(o, b.brings(ofVersion(endsAgent, "0.0.2")))
+	b.updateEnds()
+	b.runsHere(before)
+	if l := b.update().Last; l == nil || !strings.Contains(l.Why, "The one before could not be brought back within 1 s") {
+		t.Errorf("%+v", l)
+	}
+}

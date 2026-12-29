@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 type narrow struct {
 	l    net.Listener
 	bits float64
+	sent atomic.Int64 // both ways
 	ways [2]struct {
 		mu   sync.Mutex
 		free time.Time // guarded by mu
@@ -74,6 +76,7 @@ func (n *narrow) pass(way int, to, from net.Conn) {
 		until := w.free
 		w.mu.Unlock()
 		time.Sleep(time.Until(until))
+		n.sent.Add(int64(k))
 		if _, err := to.Write(b[:k]); err != nil {
 			from.Close()
 			return

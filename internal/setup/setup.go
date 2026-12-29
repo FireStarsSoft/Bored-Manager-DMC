@@ -48,6 +48,7 @@ type Options struct {
 	Place func() (free func(), err error) // see host.Place
 	Times host.Times
 	Waits Waits
+	Awake func() (free func(), err error) // see host.KeepAwake; nil: this system does not need that
 
 	Terminal bool // somebody can be asked
 	Say      func(line string)
@@ -78,8 +79,10 @@ type System struct {
 	// Show runs one in this terminal, where it can ask for a password. It is only called after a yes.
 	Show func(ctx context.Context, name string, args ...string) error
 	// Get opens a file in the internet. It is only called after a yes.
-	Get  func(ctx context.Context, url string) (io.ReadCloser, error)
-	Root string // stands before the fixed paths of the system. Only for tests
+	Get func(ctx context.Context, url string) (io.ReadCloser, error)
+	// Start starts a program that outlives this one and what this one belongs to. ended waits for its end. Only on Windows: Linux has units.
+	Start func(program string, args ...string) (ended func() error, err error)
+	Root  string // stands before the fixed paths of the system. Only for tests
 }
 
 // setup is one run.
@@ -98,6 +101,12 @@ type setup struct {
 	gone    func() bool // the window has closed, and the system ends this program within seconds; nil: nobody would tell
 	apart   bool        // this is the update in its own unit: what it says is read only when it has ended
 	lost    bool        // another install has the turn since the update in its own unit has ended
+
+	runs    []byte                              // the hash of the program that runs as the agent; nil: it is that of Self
+	next    *conf.Program                       // what the program of before puts in its place, see change; nil: this is the new one
+	version string                              // of the only agent whose status counts; empty: of every one
+	verdict string                              // see proves
+	clock   func() (wall, steady time.Duration) // both since any time on; nil: that of this computer. Only a test changes it
 }
 
 // have is what the last look at the parts has found.

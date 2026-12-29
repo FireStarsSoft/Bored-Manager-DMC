@@ -25,7 +25,7 @@ func openPipe(ctx context.Context, name string) (net.Conn, error) {
 		case err == nil:
 			return conn{f}, nil
 		case errors.Is(err, fs.ErrNotExist):
-			return nil, errors.New("Docker Desktop is not running")
+			return nil, errors.New(dockerOff)
 		case !errors.Is(err, windows.ERROR_PIPE_BUSY):
 			return nil, err
 		}

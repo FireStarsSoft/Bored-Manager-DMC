@@ -70,6 +70,11 @@ type Live struct {
 	Strays []view.Stray
 	Drives map[string][]view.Drive // by machine: those of its last round; none when that was a trouble
 	Held   map[string]Held         // by the ID of the job: those of dmc run --there
+	// Speeds are the lines that were tried; nil: nothing is ever measured. A Why there is only for a try that has failed. That there was no
+	// try, that an agent is not there, or that it is too old to measure, the answer finds by itself. Gauges has the agents that measure
+	// theirs. The controller makes a new one of the two for each change, so others can share them.
+	Speeds map[Way]Speed
+	Gauges map[string]bool // by the outermost machine
 }
 
 // Held is how a job of dmc run --there stands, see [view.Job]. A time that does not come is zero.
@@ -81,10 +86,13 @@ type Held struct {
 // Heard is what is known of a connected agent.
 type Heard struct {
 	Version string
-	Refused string // why its last report was not used; empty: it was
+	// Outdated: it speaks a language that is too old for this controller, so its machines take no job.
+	Outdated bool
+	Refused  string // why its last report was not used; empty: it was
 	// Computer is what it says of the one that it runs on. nil: it has not said it.
 	Computer *wire.Computer
 	Ping     time.Duration // to the agent and back; 0: not known
+	Direct   bool          // direct connections were on there in its last report
 	At       time.Time     // its last report, or when it came
 }
 

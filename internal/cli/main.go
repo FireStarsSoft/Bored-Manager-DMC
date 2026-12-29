@@ -95,12 +95,13 @@ var commands = []command{
 	{"history", "", "jobs that have ended, and what earlier runs of a work used", "", history},
 	{"screen", "", "show it all in the terminal, always up to date", "", screen},
 	{"probe", "", "measure this computer; needs no configuration and no controller", "", probe},
+	{"test", "[machine ...]", "send a small job to each machine and say where it does not get through", moreTest, testMachines},
 
 	{"pause", "<machine>", "for the owner: no new job on a machine and those inside it", moreMachine, pause},
 	{"resume", "<machine>", "for the owner: end a pause", moreMachine, resume},
 	{"allow", "<machine>", "for the owner: let a project use the exclusive runners of a machine", moreMachine, allow},
 	{"drop", "<id>", "for the owner: remove a job that is stuck, whatever still runs", "", drop},
-	{"speedtest", "<machine>", "for the owner: measure the way between the door and a machine behind it", moreSpeed, speedtest},
+	{"speedtest", "<machine>", "for the owner: measure how fast bytes get to a machine and back", moreSpeed, speedtest},
 
 	{"connect", "<machine>", "be the way of ssh to a machine behind the door: its ProxyCommand", moreConnect, connect},
 
@@ -129,6 +130,8 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return codeOK
 		}
 		args = []string{args[1], "--help"} // dmc help run
+	case gauge:
+		return near(s)
 	case "version", "-version", "--version":
 		fmt.Fprintf(stdout, "dmc %s, protocol %d, %s/%s\n", host.Version, wire.Proto, runtime.GOOS, runtime.GOARCH)
 		return codeOK

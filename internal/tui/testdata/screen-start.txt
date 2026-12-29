@@ -5,12 +5,12 @@ The controller restarted 20 seconds ago. A machine opens when it has reported fo
 Machines ────────────────────────────────────────────────────── /// Reserved  ▒▒▒ Other Load  ███ Held by Jobs  ··· Free
 Machine          IP Address         Ping Resource         Free  Total              Other Load  Held Status
 m1 win-1         192.0.2.11       0.6 ms CPU (Threads)    None   24.0 /▒▒▒········        5.2   0.0 Opens in 40 s
-                                         RAM (GiB)        None   96.0 /▒▒▒▒▒▒▒····       51.0   0.0
+                 ↑240 ↓950        Mbit/s RAM (GiB)        None   96.0 /▒▒▒▒▒▒▒····       51.0   0.0
                                          Commit (GiB)     None  112.0 /▒▒▒▒▒▒▒▒▒··       82.0   0.0
   m2 win-1/wsl   in m1                   CPU (Threads)    None   24.0 /▒··········        2.1   0.0 Opens in 40 s
                                          RAM (GiB)        None   48.0 /▒▒▒········       11.5   0.0
 m3 linux-1       192.0.2.13         Lost CPU (Threads)    None      ? No numbers            ?   0.0 No report yet
-                                         RAM (GiB)        None      ? No numbers            ?   0.0
+                 ↑? ↓?            Mbit/s RAM (GiB)        None      ? No numbers            ?   0.0
 m4 lab-1         192.0.2.14         Here CPU (Threads)    None    8.0 ///▒········        0.7   0.0 Opens in 40 s
                                          RAM (GiB)        None   16.0 //▒▒········        2.3   0.0
 

@@ -52,7 +52,7 @@ func TestUninstallBehindALink(t *testing.T) {
 			b.kill()
 			os.Remove(b.files.Status + ".half") // of the agent of this test
 			for i, dir := range dirs {
-				write(t, dir, "jobs/shop-j142/where.json", "jobs/shop-j142/where-s2.json", "jobs/shop-j142/works", "jobs/shop-j142/works-s2", "jobs/shop-j142/lock", "jobs/shop-j143/where.json", "speed.json", "pause.json",
+				write(t, dir, "jobs/shop-j142/where.json", "jobs/shop-j142/where-s2.json", "jobs/shop-j142/works", "jobs/shop-j142/works-s2", "jobs/shop-j142/lock", "jobs/shop-j143/where.json", "speed.json", "speed.json.lock", "pause.json",
 					"openssh/sshd_config", "openssh/host_key", "openssh/host_key.pub", "openssh/authorized_keys", "openssh/sshd.log", "openssh/9.9.0.0p1-Preview/sshd.exe",
 					"openssh/9.9.0.0p1-Preview/LICENSE.txt", "openssh/9.9.0.0p1-Preview.broken-1/libcrypto.dll", "openssh/9.9.0.0p1-Preview/_manifest/spdx_2.2/bsi.json")
 				real = append(real, b.moved(dir, "drive "+string(rune('a'+i))))
@@ -88,7 +88,8 @@ func TestUninstallBehindALink(t *testing.T) {
 
 // Behind a link lies what somebody else has given a name of the same kind. dmc-agent has not made it, so it is named and stays.
 func TestWhatOnlyLooksLikeItsOwnStays(t *testing.T) {
-	own := []string{"key", "agent.toml.123456.tmp", "key." + strings.Repeat("A2", 13) + ".tmp", "dmc-agent.before.exe", "dmc-agent.before-2.exe", "dmc-ssh.task.xml",
+	own := []string{"key", "agent.toml.123456.tmp", "key." + strings.Repeat("A2", 13) + ".tmp", "dmc-agent.before.exe", "dmc-agent.before-2.exe", "dmc-agent.new.exe.part", "dmc-ssh.task.xml",
+		"update.json", "update.json.lock", "update.json.123456.tmp", "dmc-agent.exe.back",
 		"jobs/shop-j142/where-s2.json", "jobs/my-shop-j143/works-s2", "openssh/10.4.0.0p1-Preview/ssh.exe", "openssh/10.4.0.0p1-Preview.new/sshd.exe",
 		"openssh/9.8.1.0p1-Beta.broken-12/_manifest/spdx_2.2/manifest.cat"}
 	of := map[string][]string{ // each folder or file that is named, with what is in it

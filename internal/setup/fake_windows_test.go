@@ -17,6 +17,8 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf16"
+
+	"golang.org/x/sys/windows"
 )
 
 var asking = []string{"/query"}
@@ -191,6 +193,18 @@ func usualLeftOut(text string) string {
 }
 
 func (b *bench) updateEnds() {}
+
+// locks keeps everybody else from a file, as a program against viruses does while it looks at one.
+func (b *bench) locks(path string) (release func()) { return b.opens(path, 0) }
+
+// opens opens a file for reading, and lets others do only what share says.
+func (b *bench) opens(path string, share uint32) (release func()) {
+	name, err := windows.UTF16PtrFromString(path)
+	must(b.T, err)
+	h, err := windows.CreateFile(name, windows.GENERIC_READ, share, nil, windows.OPEN_EXISTING, 0, 0)
+	must(b.T, err)
+	return func() { windows.CloseHandle(h) }
+}
 
 func (b *bench) foreign() {
 	tasks[agentName] = taskText("another", "S-1-5-21-1", `C:\Windows\System32\conhost.exe`, `--headless C:\Tools\other.exe agent`)

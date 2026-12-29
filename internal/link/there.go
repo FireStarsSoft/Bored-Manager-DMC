@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 )
 
@@ -21,7 +22,7 @@ func There(alias string, windows bool) Dialer {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		args, err := thereArgs(alias, windows)
+		args, err := thereArgs(alias, Agent(windows)+" job", nil)
 		if err != nil {
 			return nil, err
 		}
@@ -33,9 +34,10 @@ func There(alias string, windows bool) Dialer {
 	}
 }
 
-func thereArgs(alias string, windows bool) ([]string, error) {
+// thereArgs has fixed words of this program as the command: a shell reads them over there.
+func thereArgs(alias, command string, more []string) ([]string, error) {
 	if alias == "" || strings.HasPrefix(alias, "-") { // ssh would take the second one as an option
 		return nil, fmt.Errorf("%q is no SSH alias", alias)
 	}
-	return append(sshOptions[:len(sshOptions):len(sshOptions)], alias, Agent(windows)+" job"), nil
+	return append(append(slices.Clone(sshOptions), more...), alias, command), nil
 }

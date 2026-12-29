@@ -48,3 +48,34 @@ func TestWhatTheControllerSaysOfHere(t *testing.T) {
 		synctest.Wait()
 	})
 }
+
+// Each answer to a report says anew whether the door has a newer program. One that does not say it ends the offer: the file may be gone, or
+// the controller an older one.
+func TestAnOfferLastsAsLongAsItIsSaid(t *testing.T) {
+	inBubble(t, func(t *testing.T, d *desk) {
+		var says *wire.Offer
+		code := 0
+		d.link.answer = func(string, any) (wire.Answer, error) { return wire.Answer{Code: code, Offer: says}, nil }
+		offer := func(what string, want *wire.Offer) {
+			t.Helper()
+			if got := d.shown[len(d.shown)-1].Offer; !reflect.DeepEqual(got, want) {
+				t.Errorf("%s: %+v, want %+v", what, got, want)
+			}
+		}
+		first, next := &wire.Offer{Version: "0.4.0", Size: 5, Sum: "a"}, &wire.Offer{Version: "0.4.0", Size: 5, Sum: "b"}
+		says = first
+		d.start()
+		pass(1)
+		offer("the first report", first)
+		says = next
+		pass(1)
+		offer("another file", next)
+		code = 2
+		pass(1)
+		offer("a report that was not used", next)
+		says = nil
+		pass(1)
+		offer("none any more", nil)
+		synctest.Wait()
+	})
+}

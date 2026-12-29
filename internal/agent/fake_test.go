@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -25,6 +26,7 @@ type fakeLink struct {
 	asked  []asked
 	answer func(kind string, body any) (wire.Answer, error) // nil: code 0
 	slow   time.Duration                                    // until an answer
+	mu     sync.Mutex                                       // of asked and answer, while two goroutines of the agent ask
 }
 
 type asked struct {
@@ -40,6 +42,8 @@ func (l *fakeLink) Ask(ctx context.Context, kind string, body any) (wire.Answer,
 		case <-time.After(l.slow):
 		}
 	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	l.asked = append(l.asked, asked{kind, body})
 	if l.answer != nil {
 		return l.answer(kind, body)
@@ -162,6 +166,7 @@ type desk struct {
 	held    []Held
 	host    wire.Computer
 	lookups int // of host
+	direct  bool
 	clock   func() time.Duration
 	stop    context.CancelFunc
 	end     chan error
@@ -169,7 +174,9 @@ type desk struct {
 
 var linux1 = wire.Watched{Name: "linux-1", Kind: view.KindLinux, Docker: true}
 
-func inBubble(t *testing.T, f func(t *testing.T, d *desk)) {
+func inBubble(t *testing.T, f func(t *testing.T, d *desk)) { inBubbleWith(t, nil, f) }
+
+func inBubbleWith(t *testing.T, change func(o *Options), f func(t *testing.T, d *desk)) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, stop := context.WithCancel(t.Context())
 		d := &desk{t: t, stop: stop, end: make(chan error, 1), readers: map[string]*fakeReader{},
@@ -180,11 +187,13 @@ func inBubble(t *testing.T, f func(t *testing.T, d *desk)) {
 		begun := time.Now()
 		d.clock = func() time.Duration { return time.Since(begun) }
 		open := func(w wire.Watched) (read.Reader, error) { return d.readers[w.Name], d.open }
-		go func() {
-			d.end <- Run(ctx, Options{Link: d.link, Open: open, Log: func(s string) { d.logs = append(d.logs, s) },
-				Computer: func() wire.Computer { d.lookups++; return d.host }, Clock: d.clock, Show: func(s Shown) { d.shown = append(d.shown, s) },
-				Trouble: func() []string { return []string{d.why} }, Held: func() []Held { return d.held }})
-		}()
+		o := Options{Link: d.link, Open: open, Log: func(s string) { d.logs = append(d.logs, s) },
+			Computer: func() wire.Computer { d.lookups++; return d.host }, Clock: d.clock, Show: func(s Shown) { d.shown = append(d.shown, s) },
+			Trouble: func() []string { return []string{d.why} }, Held: func() []Held { return d.held }, Direct: func() bool { return d.direct }}
+		if change != nil {
+			change(&o)
+		}
+		go func() { d.end <- Run(ctx, o) }()
 		f(t, d)
 		stop()
 	})

@@ -127,27 +127,59 @@ type process struct {
 	io.Reader
 	cmd   *exec.Cmd
 	stdin io.Closer
+	out   io.Closer // stdout
 	said  tail
+	tied  *tied // nil: only the program itself is killed, when it has to be
 	once  sync.Once
-	ended error // guarded by once
+	ended error // guarded by once, as cut
+	cut   bool  // see Cut
+
+	mu   sync.Mutex // guards gone, and tied until then
+	gone bool       // it was waited for. Its number and its job object can be those of others from now on
+}
+
+// kill ends the program, with what it has started when they are tied. It does nothing when the program has gone.
+func (p *process) kill() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.gone {
+		return
+	}
+	if p.tied != nil {
+		p.tied.kill()
+	}
+	p.cmd.Process.Kill()
 }
 
 func start(name string, args []string) (*process, error) {
-	p := &process{cmd: exec.Command(name, args...)}
-	in, err := p.cmd.StdinPipe()
+	return startAs(exec.Command(name, args...), false)
+}
+
+// startAs is start for a program that starts others. With tie none of them stays when it ends or is killed.
+func startAs(cmd *exec.Cmd, tie bool) (*process, error) {
+	in, out, theirs, err := pipes(cmd)
 	if err != nil {
 		return nil, err
 	}
-	out, err := p.cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	p.Writer, p.stdin, p.Reader = in, in, out
+	p := &process{cmd: cmd, Writer: in, stdin: in, Reader: out, out: out}
 	p.cmd.Stderr = &p.said // not on the terminal: the work of the user or the screen is there
 	p.cmd.SysProcAttr = Apart()
 	p.cmd.WaitDelay = time.Second // a program that ssh has started may keep stderr open
-	if err := p.cmd.Start(); err != nil {
+	err = p.cmd.Start()
+	for _, end := range theirs { // it has them now. With one that is left here nobody would see that it has gone
+		end.Close()
+	}
+	if err != nil {
+		in.Close()
+		out.Close()
 		return nil, err
+	}
+	if tie {
+		if p.tied, err = tieUp(p.cmd.Process); err != nil {
+			p.cmd.Process.Kill()
+			p.Close()
+			return nil, err
+		}
 	}
 	return p, nil
 }
@@ -196,13 +228,36 @@ func (p *process) Close() error {
 
 func (p *process) end() error {
 	p.stdin.Close()
-	kill := time.AfterFunc(grace, func() { p.cmd.Process.Kill() })
-	p.cmd.Wait() // it also closes stdout, which frees a Read
-	if code := p.cmd.ProcessState.ExitCode(); kill.Stop() && code > 0 {
+	killed := make(chan struct{})
+	kill := time.AfterFunc(grace, func() {
+		defer close(killed)
+		p.kill()
+	})
+	p.cmd.Wait()
+	p.mu.Lock()
+	p.gone = true
+	if p.tied != nil {
+		p.tied.free()
+	}
+	p.mu.Unlock()
+	p.out.Close() // this frees a Read
+	stopped, code := kill.Stop(), p.cmd.ProcessState.ExitCode()
+	if !stopped {
+		<-killed
+	}
+	p.cut = !stopped || code == 255 || code < 0
+	if stopped && code > 0 {
 		name := strings.TrimSuffix(filepath.Base(p.cmd.Path), ".exe")
 		return &exited{name, code, p.said.last(), string(bytes.TrimSpace(p.said.b))}
 	}
 	return nil
+}
+
+// Cut closes a connection and tells whether it was the ssh behind it that has failed: it has given up its line, or had to be killed.
+func Cut(conn io.Closer) bool {
+	conn.Close()
+	p, ok := conn.(*process)
+	return ok && p.cut
 }
 
 // tail keeps the end of what was written to it. It belongs to the goroutine that copies stderr, and after Wait to who called that.

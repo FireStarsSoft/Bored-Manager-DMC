@@ -129,7 +129,7 @@ func (c *Call) run() End {
 	greeted, down, try := false, "", 0
 	var away *awayError
 	for {
-		l, err := c.connect(first, greeted)
+		l, err := c.connect(&first, greeted)
 		if err == nil {
 			greeted = c.stays() // else there is an end to the trying
 			var end *End
@@ -200,18 +200,21 @@ type awayError struct{ error }
 // neverError is that of a connection that cannot even be tried.
 type neverError struct{ error }
 
-// connect waits for the first line of the other side. An error has the words of ssh.
-func (c *Call) connect(first time.Time, greeted bool) (*line, error) {
+// connect waits for the first line of the other side. An error has the words of ssh. Until first that must have come; what Dial needs, such as
+// to try another way before, does not count.
+func (c *Call) connect(first *time.Time, greeted bool) (*line, error) {
 	if c.ctx.Err() != nil {
 		return nil, c.ctx.Err()
 	}
+	began := time.Now()
 	conn, err := c.a.Dial(c.ctx)
+	*first = first.Add(time.Since(began))
 	if err != nil {
 		return nil, &neverError{err}
 	}
 	silence := c.a.Times.Silence
 	if !greeted {
-		silence = min(silence, max(time.Until(first), time.Second))
+		silence = min(silence, max(time.Until(*first), time.Second))
 	}
 	l := newLine(conn, silence)
 	defer context.AfterFunc(c.ctx, l.close)()

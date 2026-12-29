@@ -2,10 +2,10 @@ package wire
 
 // may has the kinds that each role may send after Hello. What is not here is refused.
 var may = map[Role]map[string]bool{
-	Owner: set(KindSubmit, KindWait, KindLeave, KindHold, KindDone, KindRelease, KindCancel, KindRead, KindDrop, KindPause, KindAllow),
-	CI:    set(KindSubmit, KindWait, KindLeave, KindHold, KindDone, KindRelease, KindCancel, KindRead),
+	Owner: set(KindSubmit, KindWait, KindLeave, KindHold, KindDone, KindRelease, KindCancel, KindRead, KindDrop, KindPause, KindAllow, KindGauge, KindGauged),
+	CI:    set(KindSubmit, KindWait, KindLeave, KindHold, KindDone, KindRelease, KindCancel, KindRead, KindGauge, KindGauged),
 	View:  set(KindRead),
-	Agent: set(KindReport, KindSeen, KindLimited),
+	Agent: set(KindReport, KindSeen, KindLimited, KindGauge, KindGauged),
 }
 
 func set(kinds ...string) map[string]bool {

@@ -27,6 +27,16 @@ var roles = map[string]func(args []string) int{
 		note(args[0], "is done")
 		return 0
 	},
+	// refuses says why on stdout, as dmc-agent update does, and torn says it on both.
+	"refuses": func([]string) int {
+		fmt.Print("It was tried here before.\r\nThe door has dmc-agent 0.5.0, and not 0.4.0. Nothing was changed.\r\n")
+		return 2
+	},
+	"torn": func([]string) int {
+		fmt.Println("something else")
+		fmt.Fprintln(os.Stderr, "dmc-agent: there is no pause")
+		return 1
+	},
 	// deaf is an icon that does not hear the end of its pipe.
 	"deaf": func(args []string) int {
 		note(args[0], "begins")
@@ -68,6 +78,11 @@ func TestCommand(t *testing.T) {
 	}
 	if err := agent([]string{self})("-test.run=^$"); err != nil {
 		t.Errorf("one that works: %v", err)
+	}
+	for role, want := range map[string]string{"refuses": "The door has dmc-agent 0.5.0, and not 0.4.0. Nothing was changed.", "torn": "there is no pause"} {
+		if err := agent([]string{self})(role); err == nil || err.Error() != want {
+			t.Errorf("%s: %v, want %q", role, err, want)
+		}
 	}
 	if err := agent(nil)("pause"); err == nil {
 		t.Error("nobody knows where the program is")

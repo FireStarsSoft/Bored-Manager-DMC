@@ -3,6 +3,9 @@ machine    = "win-1"                   # its name in the configuration of the co
 controller = "lab-1"                   # an SSH alias
 program    = "~/.local/bin/dmc"       # where dmc is on the controller; the login shell there reads the ~
 
+# Another ssh, only for the data of dmc run --there: that of Git is often faster than that of Windows.
+# ssh_for_jobs = 'C:\Program Files\Git\usr\bin\ssh.exe'
+
 # Only where dmc agent runs. It needs a key, and so an alias, of its own.
 [agent]
 controller = "lab-1-agent"

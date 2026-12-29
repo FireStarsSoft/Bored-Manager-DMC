@@ -23,6 +23,7 @@ type fake struct {
 	opened int
 	open   bool
 	who    string
+	lines  chan wire.Line // what the controller says on its own; nil: nothing
 }
 
 func (l *fake) Ask(ctx context.Context, kind string, body any) (wire.Answer, error) {
@@ -42,7 +43,7 @@ func (l *fake) Ask(ctx context.Context, kind string, body any) (wire.Answer, err
 var errSilent = errors.New("no answer until the question is given up")
 
 func (l *fake) Up() <-chan wire.Welcome { return nil }
-func (l *fake) Lines() <-chan wire.Line { return nil }
+func (l *fake) Lines() <-chan wire.Line { return l.lines }
 func (l *fake) State() link.State       { return l.state }
 func (l *fake) Close() error            { l.open = false; return nil }
 

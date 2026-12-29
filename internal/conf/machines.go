@@ -50,7 +50,7 @@ func loadMachines(path string, trial *trial) (*Machines, error) {
 	}
 	m := &set{Machines: &Machines{Timing: DefaultTiming()}, files: []table{t}}
 	m.Sched.Times = sched.DefaultTimes()
-	t.only("here", "utc_offset", "refresh_ms", "node", "runner", "times")
+	t.only("here", "utc_offset", "refresh_ms", "measure_speed", "node", "runner", "times")
 	for _, o := range more {
 		o.file.err = t.file.err
 		o.onlyMachines(path)
@@ -63,6 +63,7 @@ func loadMachines(path string, trial *trial) (*Machines, error) {
 	m.refreshFits(t)
 	m.here(t)
 	m.offset(t)
+	m.SpeedOff = t.has("measure_speed") && !t.yes("measure_speed")
 	if *t.file.err != nil {
 		return nil, *t.file.err
 	}
@@ -100,7 +101,7 @@ func others(path string, trial *trial) (files []table, err error) {
 // onlyMachines refuses in a file of the folder what is for all machines, and a file with nothing in it: one that was not written to its
 // end would else take its machine away without a word.
 func (t table) onlyMachines(main string) {
-	for _, name := range []string{"here", "utc_offset", "refresh_ms", "times"} {
+	for _, name := range []string{"here", "utc_offset", "refresh_ms", "measure_speed", "times"} {
 		if t.has(name) {
 			t.fail(name, "this belongs in %s: here are only node and runner", main)
 		}

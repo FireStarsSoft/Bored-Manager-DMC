@@ -359,6 +359,41 @@ func TestIconOnABus(t *testing.T) {
 	}
 }
 
+// The menu is open while the door gets another program. A click on the line of before is a yes to what stood there.
+func TestTheOfferChangesUnderAnOpenMenu(t *testing.T) {
+	s := newStreet(t)
+	files, write := place(t)
+	h := still()
+	did := make(chan string, 10)
+	h.agent = func(words ...string) error { did <- strings.Join(words, " "); return nil }
+	offers := func(version string) {
+		write("up", `,"offer":{"version":"`+version+`","size":5,"sha256":"ab"}`)
+	}
+	offers("0.4.0")
+	p := s.panel(true)
+	s.start(files, h, "", 3*time.Second)
+	icon := p.icon()
+	_, before := p.menu(icon)
+	offers("0.5.0")
+	p.signal("LayoutUpdated") // from the look that comes by itself
+	_, after := p.menu(icon)
+	const line = "Update When No Job Runs"
+	for _, c := range []struct {
+		number int32
+		want   string
+	}{{before[line], "update 0.4.0"}, {after[line], "update 0.5.0"}} {
+		p.ask(icon, menuPath, menuFace+".Event", nil, c.number, "clicked", dbus.MakeVariant(0), uint32(0))
+		select {
+		case got := <-did:
+			if got != c.want {
+				t.Errorf("a click on %d: %q, want %q", c.number, got, c.want)
+			}
+		case <-time.After(10 * time.Second):
+			t.Errorf("a click on %d does nothing", c.number)
+		}
+	}
+}
+
 // The panel goes away and comes back: the icon waits, and registers again.
 func TestThePanelStartsAgain(t *testing.T) {
 	s := newStreet(t)

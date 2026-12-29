@@ -1,10 +1,14 @@
 package link
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
+	"sync/atomic"
 	"time"
 
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
@@ -19,6 +23,9 @@ var lastWords = 10 * time.Second
 //
 // It ends with ctx, when the controller has closed and all that it said is out, and [lastWords] after in has ended or the controller
 // did not take something. A Read of in or a Write to out can then still wait, so the program has to end too.
+//
+// There is one line that it reads itself: an agent that begins with [wire.KindGauge] wants to know how fast its line is. Then the gateway
+// measures with it, see [Gauged], and nothing else goes over this connection.
 func Gateway(ctx context.Context, path string, g wire.Gate, in io.Reader, out io.Writer) error {
 	conn, err := Enter(ctx, path, g)
 	if err != nil {
@@ -26,12 +33,29 @@ func Gateway(ctx context.Context, path string, g wire.Gate, in io.Reader, out io
 	}
 	defer conn.Close()
 	defer context.AfterFunc(ctx, func() { conn.Close() })()
-	over := make(chan struct{}, 2)
+	over, copied := make(chan struct{}, 2), make(chan struct{})
+	var gauges atomic.Bool
 	go func() {
+		defer close(copied)
 		io.Copy(out, conn) // an error only says which side has gone, and that is how it always ends
-		over <- struct{}{}
+		if !gauges.Load() {
+			over <- struct{}{}
+		}
 	}()
 	go func() {
+		if g.Role == wire.Agent {
+			key, all := begins(in)
+			if in = all; key != nil {
+				// The controller has said nothing yet, so the other goroutine has read nothing when it is woken.
+				gauges.Store(true)
+				conn.SetReadDeadline(time.Now())
+				<-copied
+				ready := func(a wire.Answer) error { return wire.Write(out, wire.KindAnswer, 0, a) }
+				Gauged(ctx, conn, key.Key, inOut{in, out}, ready, func() {}) // out ends with this program
+				over <- struct{}{}
+				return
+			}
+		}
 		feed(conn, in)
 		time.Sleep(lastWords)
 		over <- struct{}{}
@@ -41,6 +65,27 @@ func Gateway(ctx context.Context, path string, g wire.Gate, in io.Reader, out io
 	case <-ctx.Done():
 	}
 	return ctx.Err()
+}
+
+type inOut struct {
+	io.Reader
+	io.Writer
+}
+
+// mostFirst is far above what a Hello has.
+const mostFirst = 4 << 10
+
+// begins reads the first line. all is what has to be read from now on: without a key it begins with that line.
+func begins(in io.Reader) (key *wire.Gauge, all io.Reader) {
+	r := bufio.NewReaderSize(in, mostFirst)
+	first, err := r.ReadSlice('\n')
+	var l wire.Line
+	if err == nil && json.Unmarshal(first, &l) == nil && l.Kind == wire.KindGauge {
+		key = new(wire.Gauge)
+		json.Unmarshal(l.Body, key) // one without a key gets its no from the controller
+		return key, r
+	}
+	return nil, io.MultiReader(bytes.NewReader(bytes.Clone(first)), r)
 }
 
 // Enter connects with the socket at path and writes the Gate. All that is written after it counts as said by the one whom the Gate names.

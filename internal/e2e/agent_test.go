@@ -13,7 +13,7 @@ import (
 
 // oneMachine is this computer alone, so that nothing else is measured.
 func (d *desk) oneMachine(first string) {
-	text := fmt.Sprintf("%s\n[node.linux-1]\nkind = %q\nreserve = { cpu = 1, ram = 1", first, runtime.GOOS)
+	text := fmt.Sprintf("%s\n"+noSpeed+"\n[node.linux-1]\nkind = %q\nreserve = { cpu = 1, ram = 1", first, runtime.GOOS)
 	if runtime.GOOS == "windows" {
 		text += ", commit = 1"
 	}

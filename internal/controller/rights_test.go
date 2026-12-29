@@ -16,22 +16,23 @@ import (
 // Every line is looked at, and a line that is refused does not end the connection.
 func TestWhatEachRoleMaySend(t *testing.T) {
 	commands := []string{"submit", "wait", "leave", "hold", "done", "release", "cancel"}
+	both := []string{"gauge", "gauged"}
 	owners := []string{"drop", "pause", "allow"}
 	agents := []string{"report", "seen", "limited"}
-	never := []string{"gate", "hello", "welcome", "answer", "seat", "bye", "nonsense"}
+	never := []string{"gate", "hello", "welcome", "answer", "seat", "bye", "gauge-stop", "nonsense"}
 	work(t, nil, func(d *desk) {
 		for role, may := range map[wire.Role][]string{
-			wire.Owner: slices.Concat(commands, owners, []string{"read"}),
-			wire.CI:    slices.Concat(commands, []string{"read"}),
+			wire.Owner: slices.Concat(commands, owners, both, []string{"read"}),
+			wire.CI:    slices.Concat(commands, both, []string{"read"}),
 			wire.View:  {"read"},
-			wire.Agent: agents,
+			wire.Agent: slices.Concat(agents, both),
 		} {
 			p := d.enter(wire.Gate{Role: role, Machine: "linux-1"}, hello("linux-1"))
 			if p.expect(wire.KindWelcome); role == wire.Agent {
 				p.expect(wire.KindSeats)
 			}
 			for range 2 { // also after it was refused once
-				for _, kind := range slices.Concat(commands, owners, agents, never, []string{"read"}) {
+				for _, kind := range slices.Concat(commands, owners, agents, both, never, []string{"read"}) {
 					a := p.ask(kind, struct{}{})
 					refused := a.Code == 2 && strings.Contains(a.Reason, "may not send")
 					if refused == slices.Contains(may, kind) {
@@ -268,11 +269,21 @@ func TestVersions(t *testing.T) {
 		older(d.enter(wire.Gate{Role: wire.Owner}, at(wire.Proto+1, "win-1")), false, "update the controller")
 		older(d.enter(wire.Gate{Role: wire.Owner}, at(oldest-1, "win-1")), false, "too old for the controller (0.2.0): update it")
 		older(d.enter(linux, at(wire.Proto+1, "linux-1")), true, "update the controller")
+		if m := d.owner().queue().Machines[2]; m.Agent != "" || m.Update != "" || !m.Lost {
+			t.Errorf("an agent that is too new for the controller is not connected: %+v", m)
+		}
 
 		// An agent that is too old stays, but its machines take no job.
 		a := d.enter(linux, at(oldest-1, "linux-1"))
 		a.expect(wire.KindWelcome)
 		a.expect(wire.KindSeats)
+		needs := func(when string) {
+			t.Helper()
+			if m := d.owner().queue().Machines[2]; m.Agent != "0.1.0" || m.Update != "0.2.0" || !m.Outdated {
+				t.Errorf("%s: %q, %q, %v", when, m.Agent, m.Update, m.Outdated)
+			}
+		}
+		needs("before its first report")
 		r := round("linux-1")
 		r.Troubles = []wire.Trouble{{Machine: "linux-1", Reason: "Docker does not answer"}}
 		if answer := a.ask(wire.KindReport, r); answer.Code != 0 {
@@ -281,6 +292,7 @@ func TestVersions(t *testing.T) {
 		if m := d.owner().queue().Machines[2]; m.Closed == nil || m.Closed.Why != "linux-1: its agent needs an update" {
 			t.Errorf("the machine is closed: %+v", m.Closed)
 		}
+		needs("after a report")
 		a = d.enter(wire.Gate{Role: wire.Agent, Machine: "win-1"}, at(oldest-1, "win-1"))
 		a.expect(wire.KindWelcome)
 		a.expect(wire.KindSeats)
@@ -291,6 +303,25 @@ func TestVersions(t *testing.T) {
 		}
 		time.Sleep(time.Second)
 		synctest.Wait()
+	})
+}
+
+// An older version with a language that the controller speaks is only said: its report counts, and it closes nothing.
+func TestAnOlderAgentWorksOn(t *testing.T) {
+	work(t, nil, func(d *desk) {
+		a := d.enter(wire.Gate{Role: wire.Agent, Machine: "linux-1"}, hello("linux-1"))
+		a.expect(wire.KindWelcome)
+		a.expect(wire.KindSeats)
+		if answer := a.ask(wire.KindReport, round("linux-1")); answer.Code != 0 {
+			t.Error(answer.Reason)
+		}
+		m := d.owner().queue().Machines[2]
+		if m.Agent != "0.1.0" || m.Update != "0.2.0" || m.Outdated {
+			t.Errorf("%q, %q, %v", m.Agent, m.Update, m.Outdated)
+		}
+		if m.Closed != nil && m.Closed.Kind == "trouble" {
+			t.Errorf("closed for its version: %+v", m.Closed)
+		}
 	})
 }
 

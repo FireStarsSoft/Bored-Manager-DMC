@@ -107,8 +107,9 @@ func (m *model) now() Seen {
 	return m.seen
 }
 
-// do is what a line is for, but not Quit. It may take some seconds.
-func (m *model) do(a Action) {
+// do is what a line is for, but not Quit. It may take some seconds. version is that of the line, for Update: the door may have another program by
+// now, and a click is a yes only to what the menu has shown.
+func (m *model) do(a Action, version ...string) {
 	var err error
 	switch a {
 	case PauseHour:
@@ -119,6 +120,8 @@ func (m *model) do(a Action) {
 		err = m.hands.agent("pause", "until-resumed")
 	case Resume:
 		err = m.hands.agent("resume")
+	case Update:
+		err = m.hands.agent(append([]string{"update"}, version...)...)
 	case Overview, Log:
 		err = m.hands.open(a)
 	case Page:
@@ -167,13 +170,17 @@ func command(program string, words ...string) (string, error) {
 	return out.String(), err
 }
 
-// agent gives a function that runs dmc-agent.
+// agent gives a function that runs dmc-agent. Some of its commands say on stdout why they have not done it, and then it is the last line.
 func agent(self []string) func(words ...string) error {
 	return func(words ...string) error {
 		if len(self) == 0 {
 			return errors.New("cannot tell where dmc-agent is")
 		}
-		_, err := command(self[0], append(self[1:len(self):len(self)], words...)...)
+		out, err := command(self[0], append(self[1:len(self):len(self)], words...)...)
+		var silent *exec.ExitError // it has said nothing on stderr, see command
+		if out = strings.TrimSpace(out); errors.As(err, &silent) && out != "" {
+			err = errors.New(strings.TrimSpace(out[strings.LastIndex(out, "\n")+1:]))
+		}
 		return err
 	}
 }

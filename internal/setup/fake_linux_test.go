@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
 )
 
 var asking = []string{"systemctl --user show", "is-enabled", "systemctl show", "show-user", "id -nG", "id -un", "docker version"}
@@ -123,15 +125,21 @@ func (b *bench) system(_ context.Context, name string, args ...string) (string, 
 	case strings.HasPrefix(line, "systemd-run ") && slices.ContainsFunc(args, func(a string) bool { return a == "--wait" || a == "--pipe" || a == "--pty" }):
 		return "", errors.New("systemd-run: exit status 1: Failed to connect to user scope bus via local transport: No such file or directory")
 	case strings.HasPrefix(line, "systemd-run --user --quiet --unit=dmc-agent-update "):
-		if args[len(args)-1] != SwapWord {
+		at := slices.Index(args, SwapWord)
+		if at != len(args)-1 && at != len(args)-3 {
 			b.Errorf("it starts %q", line)
+			return "", errors.New("unknown")
+		}
+		var next conf.Program
+		if words := args[at+1:]; len(words) > 0 {
+			next = conf.Program{Version: words[0], SHA256: words[1]}
 		}
 		update.Lock()
 		defer update.Unlock()
 		if update.state != "" && update.state != "inactive" {
 			return "", errors.New("systemd-run: exit status 1: Unit dmc-agent-update.service was already loaded or has a fragment file.")
 		}
-		self, err := filepath.EvalSymlinks(args[len(args)-2]) // as Linux says it to a program
+		self, err := filepath.EvalSymlinks(args[at-1]) // as Linux says it to a program
 		if err != nil {
 			return "", err
 		}
@@ -164,7 +172,7 @@ func (b *bench) system(_ context.Context, name string, args ...string) (string, 
 			case update.quietly:
 				state, status = "inactive", "15"
 			case !update.dies:
-				n := Swap(ctx, o)
+				n := Swap(ctx, o, next)
 				if code, status = "exited", fmt.Sprint(n); n == OK {
 					state = "inactive"
 				}
@@ -223,6 +231,15 @@ func (b *bench) updateEnds() {
 	if update.ended != nil {
 		<-update.ended
 	}
+}
+
+// locks keeps this account from a file.
+func (b *bench) locks(path string) (release func()) {
+	if os.Geteuid() == 0 {
+		b.Skip("root can read every file")
+	}
+	must(b.T, os.Chmod(path, 0))
+	return func() { os.Chmod(path, 0o700) }
 }
 
 func (b *bench) foreign() {

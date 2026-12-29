@@ -29,7 +29,7 @@ func stopJob(c command, args []string, s streams) int {
 	}
 	d.who = rand.Text() // see mayEnd
 	defer d.close()
-	f, err := find(d, id, "dmc cancel "+id+" takes it out of the queue")
+	f, err := find(d, id, "dmc cancel "+id+" takes it out of the queue", d.onward(s, false)) // a word needs no fast way
 	if err != nil {
 		return s.fail(noStop(err, id))
 	}

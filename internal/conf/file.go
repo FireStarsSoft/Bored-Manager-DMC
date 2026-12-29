@@ -174,6 +174,18 @@ func (t table) text(name string) string {
 	return s
 }
 
+// yes reads true or false. Without the key it is false.
+func (t table) yes(name string) bool {
+	if !t.has(name) {
+		return false
+	}
+	v, ok := t.values[name].(bool)
+	if !ok {
+		t.wrong(name, "true or false")
+	}
+	return v
+}
+
 func (t table) texts(name string) []string {
 	if !t.has(name) {
 		return nil

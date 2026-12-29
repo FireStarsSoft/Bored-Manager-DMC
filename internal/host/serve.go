@@ -35,6 +35,10 @@ type Serving struct {
 	Awake    func() (free func(), err error)
 	// Held gives the commands of dmc run --there on this computer. It is called often and from several goroutines. nil: there can be none.
 	Held func() []Held
+	// Arrives is where a newer program from the door goes. nil: none is loaded.
+	Arrives *Arrives
+	// Update lets a new version take the place of this program. nil: nobody has installed it, and it stays.
+	Update Updater
 }
 
 // Times are how often and how long an agent of its own does what.
@@ -66,6 +70,14 @@ var ErrPlace = errors.New("no agent can work here")
 func Serve(ctx context.Context, o Serving) error {
 	s := &server{o: o, conf: &conf.OwnAgent{}, state: New, since: time.Now(), poke: make(chan struct{}, 1)}
 	defer s.end()
+	s.renewal = renewal{Updater: o.Update, path: o.Files.Update, say: o.Say, most: beginMost, poke: s.new}
+	if o.Update != nil {
+		look, stop := context.WithCancel(ctx)
+		var all sync.WaitGroup
+		all.Go(func() { s.renewal.watch(look) })
+		defer all.Wait()
+		defer stop()
+	}
 	tick := time.NewTicker(o.Times.Look)
 	defer tick.Stop()
 	for ctx.Err() == nil {
@@ -83,18 +95,20 @@ func Serve(ctx context.Context, o Serving) error {
 }
 
 type server struct {
-	o      Serving
-	conf   *conf.OwnAgent
-	wrong  string // what is wrong with the file; then conf is the one before
-	gone   int    // so many looks have found no file where there was one
-	free   func() // gives the place back; nil: it is not claimed
-	line   *line  // nil: no connection is wanted, or key says why there can be none
-	key    string
-	poke   chan struct{} // something is new
-	reader read.Reader   // of this computer, for the time without a controller that says what to read
-	drives []read.Seen   // by that reader
-	mounts read.Mounts   // of the drives, for that reader and those of every line
-	pauses pauses        // for the status and for every line
+	o       Serving
+	conf    *conf.OwnAgent
+	wrong   string // what is wrong with the file; then conf is the one before
+	gone    int    // so many looks have found no file where there was one
+	free    func() // gives the place back; nil: it is not claimed
+	line    *line  // nil: no connection is wanted, or key says why there can be none
+	key     string
+	poke    chan struct{} // something is new
+	reader  read.Reader   // of this computer, for the time without a controller that says what to read
+	drives  []read.Seen   // by that reader
+	mounts  read.Mounts   // of the drives, for that reader and those of every line
+	pauses  pauses        // for the status and for every line
+	fetch   fetch         // of a newer program
+	renewal renewal       // for the status and for every line
 
 	state string
 	since time.Time
@@ -148,6 +162,7 @@ func (s *server) look() error {
 	if s.line != nil {
 		s.line.setConf(c.Reads(s.o.Home), sshPort(c))
 		s.line.perDay.Store(speedPerDay(c))
+		s.line.direct.Store(directPort(c))
 		return nil
 	}
 	if s.free == nil {
@@ -176,6 +191,17 @@ func sshPort(c *conf.OwnAgent) int {
 	return int(*c.SSHPort)
 }
 
+// directPort is the port at which the owner may come to that server without the door; 0: he may not.
+func directPort(c *conf.OwnAgent) int64 {
+	if c.Direct == nil {
+		return 0
+	}
+	return *c.Direct
+}
+
+// isDirect tells whether direct connections are on, as the file says it now. It is what the agent reports; who comes is decided in package far.
+func (l *line) isDirect() bool { return l.direct.Load() != 0 }
+
 // hangUp ends all connections.
 func (s *server) hangUp() {
 	if s.line != nil {
@@ -194,6 +220,7 @@ func (s *server) leave() {
 
 func (s *server) end() {
 	s.hangUp()
+	s.fetch.End()
 	s.leave()
 	s.awake(false)
 	if s.reader != nil {
@@ -214,9 +241,12 @@ type line struct {
 
 	mounts  *read.Mounts  // that of the server
 	pauses  *pauses       // that of the server
+	renewal *renewal      // that of the server
 	carrier *far.Carrier  // of connections to the ssh server for jobs
 	ask     chan struct{} // for it at once
 	perDay  atomic.Int64  // bytes that may be measured
+	direct  atomic.Int64  // see directPort
+	gauge   *agent.Gauge  // outlives every agent of this line
 
 	mu    sync.Mutex   // guards all below
 	conf  conf.Agent   // what is read here
@@ -232,10 +262,13 @@ type line struct {
 
 func (s *server) begin(w far.Way, c conf.Agent, ssh int) *line {
 	ctx, stop := context.WithCancel(context.Background())
-	l := &line{stop: stop, poke: s.poke, key: w.Key.Fingerprint(), held: s.o.Held, mounts: &s.mounts, pauses: &s.pauses, ask: make(chan struct{}, 1), conf: c, ssh: ssh}
+	l := &line{stop: stop, poke: s.poke, key: w.Key.Fingerprint(), held: s.o.Held, mounts: &s.mounts, pauses: &s.pauses, renewal: &s.renewal, ask: make(chan struct{}, 1), conf: c, ssh: ssh}
 	l.carrier = far.NewCarrier(l.port, l.new)
 	l.perDay.Store(speedPerDay(s.conf))
 	l.carrier.Meter = newMeter(s.o.Files, l.perDay.Load)
+	l.direct.Store(directPort(s.conf))
+	l.carrier.Direct = func() int { return int(l.direct.Load()) }
+	l.gauge = gaugeBy(l.carrier.Meter, w)
 	o := s.o
 	l.all.Go(func() { l.report(ctx, w, o) })
 	l.all.Go(func() { w.Stand(ctx, l.carrier, o.Say) })
@@ -247,12 +280,14 @@ func (s *server) begin(w far.Way, c conf.Agent, ssh int) *line {
 // agent with the same key, that one stays for as long as it lives.
 func (l *line) report(ctx context.Context, w far.Way, o Serving) {
 	why := ""
-	trouble := func() []string { return []string{l.pauses.trouble(o.Files.Pause, o.Say), l.trouble()} }
+	trouble := func() []string {
+		return []string{l.pauses.trouble(o.Files.Pause, o.Say), l.renewal.trouble(), l.trouble()}
+	}
 	for yield := false; ctx.Err() == nil; yield = true {
 		// As in Run, the link outlives the agent.
 		k := link.Start(context.Background(), w.Report(yield), wire.Hello{Proto: wire.Proto, Version: Version, Machine: w.Machine})
 		l.set(k, why)
-		err := agent.Run(ctx, agent.Options{Link: k, Open: l.opener(), Log: o.Say, Show: l.show, Trouble: trouble, Held: o.Held})
+		err := agent.Run(ctx, agent.Options{Link: k, Open: l.opener(), Log: o.Say, Show: l.show, Trouble: trouble, Held: o.Held, Direct: l.isDirect, Gauge: l.gauge})
 		k.Close()
 		if ctx.Err() != nil || err == nil {
 			return
@@ -352,9 +387,13 @@ func (l *line) saw(list []read.Seen) {
 	}
 }
 
-func (l *line) new() {
+func (l *line) new() { wake(l.poke) }
+
+func (s *server) new() { wake(s.poke) }
+
+func wake(poke chan struct{}) {
 	select {
-	case l.poke <- struct{}{}:
+	case poke <- struct{}{}:
 	default:
 	}
 }
@@ -364,6 +403,9 @@ const tellFails = 5
 
 // mostText is how long a text in the status may be.
 const mostText = 500
+
+// mostVersion is the same for a version.
+const mostVersion = 100
 
 // tell writes the status when something in it is new or the time has come.
 func (s *server) tell(ctx context.Context) {
@@ -382,6 +424,7 @@ func (s *server) tell(ctx context.Context) {
 	busy := false
 	if s.line != nil {
 		rep, conn, used = s.line.into(&n)
+		n.Speed = speedOf(s.line.gauge, s.conf.Machine)
 		n.Carried = s.line.carrier.Count()
 		busy = s.line.busy(s.o.Times.Alone)
 	}
@@ -392,6 +435,12 @@ func (s *server) tell(ctx context.Context) {
 	}
 	n.Drives = stored(seen)
 	n.Why = view.Clean(n.Why, mostText)
+	s.load(ctx, &n)
+	is := present{status: &n, report: rep, conn: conn, used: used}
+	if s.o.Held != nil && s.o.Update != nil {
+		is.held = s.o.Held()
+	}
+	s.renewal.look(ctx, is)
 
 	if n.State != s.state || conn != s.conn {
 		s.since = now
@@ -519,6 +568,10 @@ func (l *line) into(n *Status) (rep *wire.Report, conn, used time.Time) {
 		return nil, conn, used
 	}
 	n.State, n.Why, n.Ping = Up, a.Refused, a.Ping.Microseconds()
+	if o := offered(a.Offer, Version, runtime.GOARCH); o != nil {
+		n.Offer = &Offer{Offer: *o}
+	}
+	n.ControllerVersion, n.ControllerProto = view.Clean(st.Welcome.Version, mostVersion), st.Welcome.Proto
 	return a.Report, st.Since, a.Used
 }
 

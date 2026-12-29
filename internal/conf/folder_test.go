@@ -160,6 +160,7 @@ func TestRefusedFolders(t *testing.T) {
 		"an unknown key":                 {small, strings.Replace(win2, "ssh ", "shh ", 1), linux2, `WIN: runner.win-2.shh: unknown key; did you mean ssh?`},
 		"an unknown table":               {small, win2 + "[nodes.x]", linux2, `WIN: nodes: unknown key; did you mean node?`},
 		"what is for all machines":       {small, win2 + "[times]\nidle = \"1h\"", linux2, `WIN: times: this belongs in MAIN: here are only node and runner`},
+		"the same for measure_speed":     {small, "measure_speed = false\n" + win2, linux2, `WIN: measure_speed: this belongs in MAIN: here are only node and runner`},
 		"the same for here":              {small, "here = \"win-2\"\n" + win2, linux2, `WIN: here: this belongs in MAIN: here are only node and runner`},
 		"nothing in it":                  {small, "# win-2 comes later\n", linux2, `WIN: the file has no node and no runner`},
 		"a wrong value":                  {small, strings.Replace(win2, `"windows"`, `"win"`, 1), linux2, `WIN: node.win-2.kind: "win" is not a kind of machine: "linux", "windows" or "wsl-vm"`},

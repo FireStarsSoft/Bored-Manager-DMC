@@ -278,6 +278,20 @@ func TestTheComputerIsSaid(t *testing.T) {
 	})
 }
 
+// Whether direct connections are on is asked anew for every report: somebody may turn them on or off while the agent works.
+func TestDirectIsSaid(t *testing.T) {
+	inBubble(t, func(t *testing.T, d *desk) {
+		d.start()
+		for i, on := range []bool{false, true, true, false} {
+			d.direct = on
+			pass(1)
+			if r := d.reports(1)[0]; r.Direct != on {
+				t.Errorf("report %d: %+v, want direct %v", i+1, r, on)
+			}
+		}
+	})
+}
+
 func TestWhichAddressesCount(t *testing.T) {
 	for text, want := range map[string]string{
 		"192.0.2.13/24": "192.0.2.13", "127.0.0.1/8": "", "169.254.3.4/16": "", "2001:db8::1/64": "", "fe80::1/64": "", "0.0.0.0/0": "",

@@ -52,6 +52,10 @@ type runner struct {
 	ended <-chan struct{} // of the ctx of Run
 	exit  chan int64      // of the work
 
+	measured <-chan measured    // see gauge; nil while nothing is measured
+	cut      context.CancelFunc // ends that
+	halted   bool               // the controller has said to end it before it has begun here
+
 	nested  bool   // the seat is that of DMC_JOB
 	quiet   bool   // the work runs: stderr is its own
 	trouble string // why the controller cannot do it now; empty after an answer
@@ -93,6 +97,7 @@ const (
 	late                 // the time that until gave is over
 	stopped              // sig, nil when it was the ctx
 	exited               // exit
+	gauged               // gauge
 )
 
 type event struct {
@@ -101,6 +106,7 @@ type event struct {
 	err    error
 	sig    os.Signal
 	exit   int64
+	gauge  measured
 }
 
 // say makes this the request, after a while. What came before is forgotten, also when its answer is still on its way.
@@ -219,6 +225,9 @@ func (r *runner) next() event {
 			return event{what: stopped}
 		case n := <-r.exit:
 			return event{what: exited, exit: n}
+		case m := <-r.measured:
+			r.measured = nil
+			return event{what: gauged, gauge: m}
 		}
 	}
 }
@@ -227,6 +236,13 @@ func (r *runner) next() event {
 // believed. true: the work may start.
 func (r *runner) hear(l wire.Line) bool {
 	switch l.Kind {
+	case wire.KindGaugeStop:
+		if r.cut != nil {
+			r.cut()
+		} else { // its yes has come too late or is still on its way, so this side has not begun, and never does
+			r.halted = true
+			r.placeFree("", tooSlow)
+		}
 	case wire.KindQueue:
 		var q wire.Queue
 		if json.Unmarshal(l.Body, &q) == nil && q.Job.ID == r.id && r.seat == nil {

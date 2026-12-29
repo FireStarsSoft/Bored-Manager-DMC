@@ -37,6 +37,12 @@ type Options struct {
 	Stop   <-chan os.Signal // from Signals
 	Out    io.Writer        // JOB=, the seat, DMC_RESULT
 	Err    io.Writer        // everything else; one that nobody reads holds nothing up
+
+	// Gauge measures the way to the machine of a seat before the work begins, in bits in a second there and back. nil: that is not done.
+	// there is what the controller says about the other end, see wire.ThereDmc. An error is a fixed sentence of at most 25 characters. The
+	// end of ctx has to end at once whatever it has started.
+	Gauge func(ctx context.Context, s wire.Seat, there string) (to, back int64, err error)
+	From  string // this computer, for the words about that
 }
 
 // Run does one command and returns the exit code of the program. With a Child that is the one of the work, or, when it was not
@@ -63,6 +69,9 @@ func Run(ctx context.Context, o Options) int {
 				return 1
 			}
 			return 0
+		}
+		if out := r.gauge(); out != nil {
+			return r.finish(*out)
 		}
 	}
 	if out := r.enter(); out != nil {

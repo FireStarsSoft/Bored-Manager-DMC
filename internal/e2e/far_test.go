@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -40,15 +41,21 @@ func standAgent(args []string) int {
 
 // quick is the setup of that agent.
 func quick() agentcli.Setup {
+	host.Version = cmp.Or(os.Getenv("DMC_TEST_VERSION"), host.Version)
 	s := agentcli.Usual()
 	s.Place = func() (func(), error) { return func() {}, nil }
 	s.Times = host.Times{Look: 200 * time.Millisecond, Write: 500 * time.Millisecond, Rest: 2 * time.Second, SSH: 500 * time.Millisecond, Alone: time.Minute,
 		Door: far.Times{Dial: 3 * time.Second, Ping: 500 * time.Millisecond, Silent: 3 * time.Second, Stuck: 3 * time.Second, End: time.Minute}}
-	s.Self = append(s.Self, "stand-agent")
+	if version, _ := marks(); version == "" {
+		s.Self = append(s.Self, "stand-agent")
+	}
 	// These say what they would do. The real ones are those of this computer.
 	say := func(text string) { fmt.Fprintln(os.Stderr, text) }
 	s.StartSSH = func(context.Context) error { say(startsSSH); return nil }
 	s.Awake = func() (func(), error) { say(staysAwake); return func() { say(maySleep) }, nil }
+	if dir := os.Getenv("DMC_TEST_SYSTEM"); dir != "" { // it is installed there
+		s.Installing = standInstalling(dir)
+	}
 	return s
 }
 
@@ -94,7 +101,7 @@ func (c *computer) file(name string) string {
 	if runtime.GOOS == "windows" {
 		return filepath.Join(c.dir, "dmc-agent", name)
 	}
-	return filepath.Join(c.dir, map[string]string{"agent.toml": "config", "pause.json": "config", "key": filepath.Join("home", ".local", "share"), "status.json": "run"}[name], "dmc-agent", name)
+	return filepath.Join(c.dir, map[string]string{"agent.toml": "config", "pause.json": "config", "update.json": "config", "key": filepath.Join("home", ".local", "share"), "status.json": "run"}[name], "dmc-agent", name)
 }
 
 func (c *computer) command(ctx context.Context, args ...string) *exec.Cmd {

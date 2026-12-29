@@ -13,21 +13,22 @@ import (
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
-// thereUntil finds out, before anything is queued, whether the command can run on the machine of its runner. It gives t the way there.
-func thereUntil(stop <-chan os.Signal, d *desk, r request, t *run.There) (err error) {
-	if !untilStopped(stop, d, func() { err = aim(d, r, t) }) {
+// thereUntil finds out, before anything is queued, whether the command can run on the machine of its runner. It gives t the way there:
+// there goes to an alias, see [desk.onward].
+func thereUntil(stop <-chan os.Signal, d *desk, r request, t *run.There, there onto) (err error) {
+	if !untilStopped(stop, d, func() { err = aim(d, r, t, there) }) {
 		return &failure{codeAway, errors.New("stopped before the controller had said what the machine of the runner can do")}
 	}
 	return err
 }
 
-func aim(d *desk, r request, t *run.There) error {
+func aim(d *desk, r request, t *run.There, there onto) error {
 	a, err := d.look(wire.Read{What: "machines"})
 	if err != nil {
 		return err
 	}
 	way := func(runner string) (link.Dialer, error) {
-		dial, m, err := wayTo(a, runner)
+		dial, m, err := wayTo(a, runner, there)
 		if err != nil {
 			return nil, err
 		}
@@ -64,7 +65,7 @@ func aim(d *desk, r request, t *run.There) error {
 }
 
 // wayTo is the way to dmc-agent on the computer of a runner, and that computer. Of a runner in WSL that is the Windows around it.
-func wayTo(a *view.Answer, runner string) (link.Dialer, *view.Machine, error) {
+func wayTo(a *view.Answer, runner string, there onto) (link.Dialer, *view.Machine, error) {
 	i := slices.IndexFunc(a.Runners, func(r view.Runner) bool { return r.Name == runner })
 	if i < 0 {
 		return nil, nil, &failure{codeNever, fmt.Errorf("--there: nothing is known of the runner %s", runner)}
@@ -79,7 +80,7 @@ func wayTo(a *view.Answer, runner string) (link.Dialer, *view.Machine, error) {
 	case r.SSH == "" || r.SSH == "local":
 		return nil, nil, &failure{codeNever, fmt.Errorf("--there: the runner %s has no ssh in the configuration of the controller, so there is no way to it", runner)}
 	}
-	return link.There(r.SSH, m.Kind == view.KindWindows), m, nil
+	return there(r.SSH, m), m, nil
 }
 
 // outermost is the computer around a machine.

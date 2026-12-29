@@ -138,8 +138,11 @@ func status(p *program, args []string) int {
 		}
 		p.say("%s", text)
 	}
+	p.speed(s.Speed, now)
 	p.paused(s, now)
 	p.untested(s)
+	p.offered(s, now)
+	p.renewing(s, now)
 	if s.Carried > 0 {
 		p.say("SSH connections through this agent: %d. They end when it does.", s.Carried)
 	}
@@ -151,6 +154,28 @@ func status(p *program, args []string) int {
 		p.say("The file is wrong, and the one before counts: %s", s.Wrong)
 	}
 	return codeOK
+}
+
+// speed says how fast bytes get to the controller and back.
+func (p *program) speed(last *view.Speed, now time.Time) {
+	if last == nil {
+		return
+	}
+	s := last.Aged(now)
+	why := strings.TrimSuffix(view.Clean(s.Why, 200), ".")
+	switch {
+	case !s.Known() && why == "":
+		p.say("The speed to the controller is not known.")
+	case !s.Known():
+		p.say("The speed to the controller is not known: %s.", why)
+	default:
+		s.Why = "" // here is room for all of it
+		text := fmt.Sprintf("To the controller %s, measured %s.", s.Rate(), s.Measured(now))
+		if why != "" {
+			text += " The last try failed: " + why + "."
+		}
+		p.say("%s", text)
+	}
 }
 
 // untested says that the controller sends no job yet, and what ends that. What it said before the connection was lost may be old.

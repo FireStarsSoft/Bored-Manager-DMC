@@ -45,6 +45,7 @@ type holder struct {
 
 	disk    sync.Mutex // held while the record is written, which can take for ever: nobody waits for it who has mu
 	retired bool       // under disk: only Hold writes the record from now on
+	settled bool       // the output is on the disk, so the end may go there. Under mu
 
 	mu     sync.Mutex
 	news   chan struct{} // closed and made anew with every change below
@@ -472,8 +473,11 @@ func (h *holder) save() error {
 		return nil
 	}
 	h.mu.Lock()
-	r := h.rec
+	r, early := h.rec, h.rec.State == Ended && !h.settled
 	h.mu.Unlock()
+	if early { // something else has changed just before the end. finish writes both
+		return nil
+	}
 	err := r.write(h.dir)
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -561,6 +565,9 @@ func (h *holder) finish(s State) {
 			close(h.cleared)
 		}
 		h.settles()
+		h.mu.Lock()
+		h.settled = true
+		h.mu.Unlock()
 		err := h.save()
 		if first <- err; err == nil {
 			go clear()

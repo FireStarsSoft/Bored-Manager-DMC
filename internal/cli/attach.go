@@ -25,7 +25,7 @@ type afar struct {
 }
 
 // find asks the controller about a job that may have left something on another computer. waits is what to do with one that has not started.
-func find(d *desk, id, waits string) (*afar, error) {
+func find(d *desk, id, waits string, there onto) (*afar, error) {
 	b, err := d.look(wire.Read{What: "job", ID: id})
 	if err != nil {
 		return nil, err
@@ -47,7 +47,7 @@ func find(d *desk, id, waits string) (*afar, error) {
 	if f.quiet <= 0 {
 		f.quiet = 90 * time.Second
 	}
-	f.dial, f.where, err = wayBack(a, j)
+	f.dial, f.where, err = wayBack(a, j, there)
 	return f, err
 }
 
@@ -60,7 +60,7 @@ func computer(a *view.Answer, name string) string {
 }
 
 // wayBack is wayTo for a job that was there.
-func wayBack(a *view.Answer, j *view.Job) (link.Dialer, string, error) {
+func wayBack(a *view.Answer, j *view.Job, there onto) (link.Dialer, string, error) {
 	i := slices.IndexFunc(a.Runners, func(r view.Runner) bool { return r.Name == j.Runner })
 	if i < 0 || a.Runners[i].SSH == "" {
 		return nil, "", &failure{codeNever, fmt.Errorf("the configuration of the controller has no way to the runner %s of %s any more", j.Runner, j.ID)}
@@ -70,10 +70,10 @@ func wayBack(a *view.Answer, j *view.Job) (link.Dialer, string, error) {
 	if m == nil || r.SSH == "local" || withoutAgent(m) {
 		return nil, "", &failure{codeNever, fmt.Errorf("%s was not sent with --there: its command runs where its dmc run was typed, and %s has nothing of it", j.ID, j.Machine)}
 	}
-	return thereBy(r.SSH, m.Kind == view.KindWindows), r.SSH, nil
+	return there(r.SSH, m), r.SSH, nil
 }
 
-// thereBy is link.There. Tests put another one in its place.
+// thereBy is link.There, the usual way. Tests put another one in its place.
 var thereBy = link.There
 
 func attach(c command, args []string, s streams) int {
@@ -95,7 +95,7 @@ func attach(c command, args []string, s streams) int {
 	defer d.close()
 	stop := signals() // before the first question, as in seat
 	var f *afar
-	if sig := untilSignal(stop, d, func() { f, err = find(d, id, "dmc run --ticket "+id+" -- <command>") }); sig != nil {
+	if sig := untilSignal(stop, d, func() { f, err = find(d, id, "dmc run --ticket "+id+" -- <command>", d.onward(s, true)) }); sig != nil {
 		return run.StopBack(s.out, s.errs, id, sig)
 	}
 	if err != nil {

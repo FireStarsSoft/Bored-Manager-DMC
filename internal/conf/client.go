@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
+	"unicode"
 )
 
 // LoadClient reads the file that $DMC_CONFIG names, or dmc/client.toml in the folder for configuration of this user.
@@ -31,10 +33,15 @@ program    = "~/.local/bin/dmc"`, err)
 		return nil, err
 	}
 
-	t.only("machine", "controller", "program", "connect", "agent")
-	c := &Client{Machine: t.text("machine")}
+	t.only("machine", "controller", "program", "connect", "agent", "ssh_for_jobs")
+	c := &Client{Machine: t.text("machine"), JobSSH: t.text("ssh_for_jobs")}
 	if c.Machine == "" {
 		t.fail("machine", "missing: the name of this computer in the configuration of the controller")
+	}
+	// Where it is not there, the usual ssh takes its place, see package cli. A name without a path would be looked for in the folder where
+	// somebody types dmc, and what lies there would get his keys to use.
+	if t.has("ssh_for_jobs") && (!filepath.IsAbs(c.JobSSH) || strings.ContainsFunc(c.JobSSH, unicode.IsControl)) {
+		t.fail("ssh_for_jobs", "%q is not the whole path of a program. "+singleQuotes, c.JobSSH)
 	}
 	c.Command = link(t, "")
 

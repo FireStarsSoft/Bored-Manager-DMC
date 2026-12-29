@@ -17,15 +17,19 @@ import (
 // Run reads and reports until ctx ends, which is no error, or until the controller does not want this agent. The caller closes the
 // Link.
 //
-// This goroutine owns the agent and its readers. The only other one sends one batch at a time and touches nothing but that batch,
-// so a slow answer never holds up the readings.
+// This goroutine owns the agent and its readers. Another one sends one batch at a time and touches nothing but that batch, so a slow answer
+// never holds up the readings. A third one measures the line now and then, see [Gauge].
 func Run(ctx context.Context, o Options) error {
 	ctx, stop := context.WithCancel(ctx)
 	a := &agent{o: o, sent: make(chan batch, 1), memory: map[string]*memory{}, every: defaultRound, patience: defaultAnswer}
+	a.gauges.over = make(chan gaugeEnd, 1)
 	defer func() {
 		stop()
 		if a.sending {
 			<-a.sent
+		}
+		if a.gauges.on {
+			<-a.gauges.over
 		}
 		for _, m := range a.machines {
 			m.close()
@@ -48,6 +52,8 @@ func Run(ctx context.Context, o Options) error {
 			a.line(l, ok)
 		case b := <-a.sent:
 			a.answered(b)
+		case e := <-a.gauges.over:
+			a.gauged(e)
 		case <-tick.C:
 			if err := o.Link.State().Err; errors.Is(err, link.ErrBye) {
 				a.end = err
@@ -64,6 +70,9 @@ func Run(ctx context.Context, o Options) error {
 			a.begin = false
 			tick.Reset(a.every)
 			a.round(ctx)
+		}
+		if ctx.Err() == nil && a.end == nil {
+			a.gauge(ctx)
 		}
 	}
 	return a.end
@@ -101,6 +110,7 @@ type agent struct {
 	sent    chan batch
 	refused string // why the last report was not used
 	shown   Shown
+	gauges  gauging
 	fresh   bool // no report over the connection that is there now has been answered
 	end     error
 }
@@ -144,6 +154,7 @@ type batch struct {
 	ping    time.Duration
 	refused string // the report was not used: why
 	here    []wire.Here
+	offer   *wire.Offer
 	err     error
 }
 
@@ -154,6 +165,7 @@ func (a *agent) up(w wire.Welcome, ok bool) {
 		return
 	}
 	a.known, a.ping, a.fresh = false, 0, true
+	a.gauges.tells, a.gauges.waits, a.gauges.strange, a.gauges.next = true, false, false, time.Time{}
 	a.changes++
 	a.patience = millis(w.Answer, defaultAnswer)
 	if every := millis(w.Refresh, millis(w.Round, defaultRound)); every != a.every {
@@ -223,6 +235,9 @@ func (a *agent) line(l wire.Line, ok bool) {
 func (a *agent) take(list []wire.Watch) {
 	next := make([]*seat, 0, len(list))
 	for _, w := range list {
+		if w.Gauge && !slices.ContainsFunc(a.shown.Seats, func(old wire.Watch) bool { return old.ID == w.ID && old.Gauge }) {
+			a.gauges.waits = true
+		}
 		s := &seat{Watch: w, waits: true}
 		if i := slices.IndexFunc(a.seats, func(old *seat) bool { return same(old.Watch, w) }); i >= 0 {
 			old := a.seats[i]
@@ -297,6 +312,7 @@ func (a *agent) round(ctx context.Context) {
 	}
 
 	rep := &wire.Report{Computer: a.home.get(a.o.Computer, time.Now()), Ping: a.ping.Microseconds(), Works: []wire.Work{}, Strays: []view.Stray{}}
+	rep.Direct = a.o.Direct != nil && a.o.Direct()
 	type task struct {
 		m       *machine
 		r       read.Round
@@ -496,7 +512,7 @@ func deliver(ctx context.Context, l link.Link, clock func() time.Duration, patie
 		if took := time.Duration(ans.Took) * time.Microsecond; took > 0 { // else there was no answer, or an old controller does not say it
 			b.ping = max(clock()-began-took, time.Microsecond)
 		}
-		b.here = ans.Here
+		b.here, b.offer = ans.Here, ans.Offer
 		switch {
 		case errors.Is(err, link.ErrLong):
 			b.refused = err.Error()
@@ -548,12 +564,16 @@ func (a *agent) answered(b batch) {
 	if b.err == nil && b.report != nil {
 		a.refused = b.refused
 		if a.shown.Refused = b.refused; b.used {
+			if a.gauges.next.IsZero() {
+				a.gauges.next = time.Now().Add(gaugeSoon)
+			}
 			a.shown.Report, a.shown.Used, a.shown.Ping = b.report, time.Now(), b.ping
 		}
 		// The first answer of a connection has it. Without it what an earlier controller has said does not count any more.
 		if b.here != nil || a.fresh {
 			a.shown.Here, a.fresh = b.here, false
 		}
+		a.shown.Offer = b.offer // each answer says it anew
 		a.show()
 	}
 }

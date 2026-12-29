@@ -223,5 +223,21 @@
   ]
  },
  "works": null,
- "load": null
+ "load": null,
+ "speeds": [
+  {
+   "from": "linux-1",
+   "bits_per_s": 938000000,
+   "back_bits_per_s": 941000000,
+   "at": "2026-12-27T01:42:09Z"
+  },
+  {
+   "from": "win-1",
+   "to": "linux-1",
+   "bits_per_s": 217000000,
+   "back_bits_per_s": 934000000,
+   "at": "2026-12-27T01:42:10Z",
+   "job": "j150"
+  }
+ ]
 }

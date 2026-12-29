@@ -157,6 +157,7 @@ func (c *Controller) hold(k *conn, l wire.Line) wire.Answer {
 	if k.job, k.waits = "", false; a.Code != 0 || a.Job == nil {
 		return a
 	}
+	c.starts(h.ID)
 	return c.enter(k, res, a)
 }
 

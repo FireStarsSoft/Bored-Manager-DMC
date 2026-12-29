@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/far"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/host"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
@@ -153,6 +154,10 @@ func (s *setup) put(ctx context.Context) (how string, undo func() (left []string
 			}
 		}
 	}
+	mine, err := sum(s.Self) // its file can have another content at the end: aside gives the name of one that goes back to the version after it
+	if err != nil {
+		return "", nil, err
+	}
 	how = installed
 	if _, err := os.Lstat(target); err == nil {
 		how = map[bool]string{true: "Repaired", false: "Updated"}[same]
@@ -167,8 +172,8 @@ func (s *setup) put(ctx context.Context) (how string, undo func() (left []string
 	}
 	s.wasUp = s.trial(staged, false).up
 	if runs && inOwnUnit { // whatever its connection is: a session goes through it without the controller too
-		err := s.swapApart(ctx, staged)
-		if err == nil && !alike(s.Self, target) { // it was done by another program, so its word is not enough
+		err := s.swapApart(ctx, staged, mine)
+		if err == nil && !has(target, mine) { // it was done by another program, so its word is not enough
 			err = fmt.Errorf("the update has ended, and %s is still another program. That one goes on", target)
 		}
 		return how, nil, err
@@ -232,13 +237,34 @@ func (s *setup) awaits(t trial, staged string) string {
 func (s *setup) swap(ctx context.Context, staged string, off []string) (undo func() (left []string), err error) {
 	still := context.WithoutCancel(ctx) // what is undone after a Ctrl-C has to work
 	target := s.target()
+	var icon func() error // starts the icon again; nil: none was shown
 	was, err := s.before(ctx)
 	if err != nil {
 		os.Remove(staged)
 		return nil, err
 	}
+	if s.next != nil { // the agent looked too, some seconds ago. It counts them itself, and it is not stopped yet
+		if st, _ := s.status(); st != nil && st.Carried > 0 {
+			return nil, errConnected
+		}
+	}
 	var back steps
 	defer func() {
+		if err != nil && s.next != nil {
+			why := s.comesBack(still)
+			if os.Remove(staged); icon != nil {
+				icon()
+			}
+			if ctx.Err() != nil {
+				err = errStopped
+			}
+			if why != "" {
+				err = fmt.Errorf("%w. The one before could not be brought back within %s: %s", err, view.Ago(backMost), why)
+				return
+			}
+			err = fmt.Errorf("%w. The one before is back, and runs", err)
+			return
+		}
 		if err != nil {
 			left := back.take()
 			os.Remove(staged)
@@ -262,7 +288,7 @@ func (s *setup) swap(ctx context.Context, staged string, off []string) (undo fun
 	s.gone = func() bool { return errors.Is(context.Cause(ctx), ErrGone) }
 	t := s.trial(staged, s.Join != nil && !s.again())
 	s.stop(still, agentName)
-	icon := s.endIcon()
+	icon = s.endIcon()
 	if was.there {
 		back = append(back, func() error {
 			if err := s.start(still, agentName); err != nil {
@@ -276,30 +302,29 @@ func (s *setup) swap(ctx context.Context, staged string, off []string) (undo fun
 	}
 	if staged != "" {
 		before := ""
-		if _, err := os.Lstat(target); err == nil {
+		if _, err := os.Lstat(target); err == nil && s.next == nil { // else it is this program, see comesBack
 			if before, err = aside(target); err != nil {
-				return nil, fmt.Errorf("the program that is there cannot be moved: %w", err)
+				return nil, fmt.Errorf("the program that is there cannot be kept: %w", err)
 			}
 		}
 		back = append(back, func() error {
-			err := os.Remove(target)
-			if before != "" {
-				if err != nil && !errors.Is(err, os.ErrNotExist) { // a job that has begun since then uses it, and goes on with it under another name
-					moveAway(target)
+			if before == "" {
+				if err := os.Remove(target); err != nil && !errors.Is(err, os.ErrNotExist) {
+					return fmt.Errorf("the new program is still there: %w. Delete %s", err, target)
 				}
-				if err := os.Rename(before, target); err != nil {
-					return fmt.Errorf("the program of before cannot go back to its place: %w. Give the file %s the name %s", err, before, target)
-				}
-			} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-				return fmt.Errorf("the new program is still there: %w. Delete %s", err, target)
+				return nil
 			}
+			if err := bringBack(before, target); err != nil {
+				return fmt.Errorf("the program of before cannot go back to its place: %w. Give the file %s the name %s", err, before, target)
+			}
+			os.Remove(before)
 			return nil
 		})
-		if err := os.Rename(staged, target); err != nil {
+		if err := over(staged, target); err != nil {
 			return nil, err
 		}
 	}
-	if !was.right {
+	if !was.right && s.next == nil { // an agent that is at work was started by what is there. The new one says what it would write
 		back = append(back, func() error { return s.restore(still, agentName, was) })
 		if err := s.define(ctx, agentName, s.wanted(agentName)); err != nil {
 			return nil, err
@@ -328,7 +353,13 @@ func (s *setup) swap(ctx context.Context, staged string, off []string) (undo fun
 	if text := s.awaits(t, staged); text != "" && !s.apart {
 		s.say("%s Keep this window open.", text)
 	}
-	if err := s.shows(ctx, t); err != nil {
+	if s.next != nil {
+		s.version = s.next.Version
+		err = s.proves(ctx)
+	} else {
+		err = s.shows(ctx, t)
+	}
+	if err != nil {
 		return nil, err
 	}
 	if icon != nil {
@@ -404,9 +435,13 @@ func wordsName(target string) string { return stagedName(target) + ".said" }
 // swapped is the first line of that file when the update is done. Without it, the line is empty.
 const swapped = "done"
 
-// Swap is what the new program does in a unit of its own: it takes the place of the one at work, and gives it back when the door does not let
-// the new one in. The session that has asked for the update may be gone by then.
-func Swap(ctx context.Context, o Options) int {
+// Swap changes the program apart from who has asked for it, whose session may be gone by then. There are two ways. Without p this is the new
+// program: it takes the place of the one at work, and gives it back when the door does not let the new one in. With p this is the one before,
+// under another name, and p is what takes its place: see change.
+func Swap(ctx context.Context, o Options, p conf.Program) int {
+	if p != (conf.Program{}) {
+		return change(ctx, o, p)
+	}
 	if o.turn = new(turn); !o.take(unitMost) { // the file with its words would be in the way of the other one
 		o.Say(takenNow)
 		return Failed
@@ -480,6 +515,8 @@ func (s *setup) wait(ctx context.Context, up bool, most time.Duration) (why stri
 	for end := time.Now().Add(most); ; {
 		st, _, err := host.ReadStatus(s.Files.Status)
 		switch {
+		case err == nil && s.version != "" && st.Version != s.version:
+			why = "it does not run"
 		case err == nil && (!up || st.State == host.Up):
 			return ""
 		case err == nil && st.Why != "":
@@ -502,7 +539,8 @@ func (s *setup) wait(ctx context.Context, up bool, most time.Duration) (why stri
 // mostBefore is how many former programs can still be in use: a job goes on with the one that has started it.
 const mostBefore = 20
 
-// aside renames the program that is there. Those from earlier that nobody uses any more are removed; Windows refuses that for the others.
+// aside gives the program that is there one more name, so that it is still there when another one has taken its place. Those from earlier that
+// nobody uses any more are removed; Windows refuses that for the others.
 func aside(target string) (before string, err error) {
 	for n := range mostBefore {
 		name := beforeName(target, n)
@@ -516,18 +554,76 @@ func aside(target string) (before string, err error) {
 	if before == "" {
 		return "", fmt.Errorf("%d former programs are in use beside it", mostBefore)
 	}
-	return before, os.Rename(target, before)
+	return before, twice(target, before)
 }
 
-// moveAway gives the program that is there the first of those names that is free. Windows does that also while it is at work.
-func moveAway(target string) {
-	for n := range mostBefore {
-		if name := beforeName(target, n); !there(name) {
-			os.Rename(target, name)
-			return
+// twice makes the program at a place be at another one too: with a second name, or as a copy where the drive knows no second names.
+func twice(from, to string) error {
+	if os.Link(from, to) == nil {
+		return nil
+	}
+	err := copyFile(from, to)
+	if err != nil {
+		os.Remove(to)
+	}
+	return err
+}
+
+// over puts a file into the place of a program with one rename. So there is a program at that place at every moment, and one that can be
+// started: whoever is ended in the middle, or a power cut, leaves either the one before or the new one.
+func over(from, target string) (err error) {
+	for n := range 5 { // something may read a file that is new, for a moment
+		if n > 0 {
+			time.Sleep(lookAgain)
+		}
+		if err = os.Rename(from, target); err == nil {
+			syncFolder(filepath.Dir(target))
+			return nil
+		}
+		if !there(from) || !there(target) {
+			continue
+		}
+		// Windows does not replace a program at work that has no other name: a job that has begun since then may use it, and goes on with it.
+		for n := range mostBefore {
+			name := beforeName(target, n)
+			if there(name) {
+				continue
+			}
+			if os.Link(target, name) == nil {
+				if err = os.Rename(from, target); err != nil {
+					os.Remove(name)
+				}
+			} else if os.Rename(target, name) == nil { // this drive knows no second names, so for a moment nothing is at that place
+				if err = os.Rename(from, target); err != nil {
+					os.Rename(name, target)
+				}
+			}
+			break
+		}
+		if err == nil {
+			syncFolder(filepath.Dir(target))
+			return nil
 		}
 	}
+	return err
 }
+
+// bringBack puts the program of before into its place again. Its other name stays.
+func bringBack(before, target string) error {
+	again := backName(target)
+	os.Remove(again)
+	if twice(before, again) != nil { // no second names, and no room for a copy
+		return over(before, target)
+	}
+	err := over(again, target)
+	if err != nil {
+		os.Remove(again)
+	}
+	return err
+}
+
+// backName is what the one before is called on its way back.
+func backName(target string) string { return target + ".back" }
 
 // there tells whether something has this name.
 func there(path string) bool { _, err := os.Lstat(path); return err == nil }
@@ -549,6 +645,12 @@ func alike(a, b string) bool {
 	}
 	y, err := sum(b)
 	return err == nil && bytes.Equal(x, y)
+}
+
+// has tells whether a file has the content with this hash.
+func has(path string, hash []byte) bool {
+	is, err := sum(path)
+	return err == nil && bytes.Equal(is, hash)
 }
 
 func sum(path string) ([]byte, error) {

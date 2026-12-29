@@ -31,7 +31,7 @@ After a restart, or in a new session: dmc mine --project shop
 
 Commands:
   jobs      run, lease, wait, attach, stop, release, cancel
-  look      queue, machines, job, mine, history, screen, probe
+  look      queue, machines, job, mine, history, screen, probe, test
   owner     pause, resume, allow, drop, speedtest
   services  controller, door, agent, gateway
   other     connect, help, version
@@ -121,6 +121,32 @@ computer; 75: it has not ended yet. The one who sits at that computer types
 dmc-agent stop <id>.
 `
 
+const moreTest = `A machine is named by its ID or its name, as in dmc machines, and those inside
+it are tested too. Without a name it is every runner that can be reached from
+here. The job is one of the project dmc with 0.5 threads and 128 MiB: seat
+(20 s), way (the usual ssh signs in, for another computer), command (stdin,
+stdout, stderr, DMC_* and the exit code), back (the seat is free again). It
+starts no WSL, and opens no machine that is closed. Where dmc-agent is, the
+commands go as those of dmc run --there: over a direct connection when that is
+on there, and with ssh_for_jobs of client.toml. When one of these does not work,
+the next one is taken, and the result says why.
+
+--full then waits up to 2 minutes for a second seat, and does what the machine
+has: data (64 MiB there and back), load (what dmc job measures of 2 threads and
+512 MiB in 30 s), cut (its line breaks once), stop (a command is told to end),
+container (it gets the limits of the seat, and who asks for more is killed),
+clean (nothing is left). data, cut and stop need dmc-agent there, container the
+label docker. container needs --image too: without it such a machine counts as
+not tested. It removes nothing by itself: all of it ends within minutes.
+
+Exit code 0: every runner is ok; 1: one has failed; 2: a wrong request, or typed
+inside a dmc run; 3: a named machine is not there, has no runner, is too small,
+does not let the project dmc in, or cannot be reached from here; 69: no answer
+from the controller; 75: nothing has failed, but a runner is busy, or was not
+tested or not with all steps; 130: stopped by Ctrl-C. Of several the first
+counts of 130, 69, 1, 3, 75.
+`
+
 const moreMachine = `<machine> is its ID or its name, as in dmc machines.
 `
 
@@ -140,15 +166,19 @@ does not answer; 75: too many connections, try again later; 255 and 127: ssh
 did not get to the controller.
 `
 
-const moreSpeed = `It takes some 20 seconds, and at most 1 GB each way: first to the agent, then
-from it, over one encrypted TCP connection through the door. The first 2 seconds
-of each way are left out and the next 6 are counted, where the bytes arrive. A
-job over there would lose speed by it, and disturb it.
+const moreSpeed = `A machine behind the door is measured twice: the door measures its line to the
+agent there, in some 20 seconds, with at most 1 GB each way, of which the first
+2 seconds are left out; then this computer measures its own way to it, over the
+ssh that the data of a job takes. A machine whose agent comes over SSH has only
+the second one. The name of this computer measures its line to the controller;
+from WSL that is another ssh, and its figure is not put into the tables.
+A job on one of the two computers would lose speed by it, and disturb it.
+dmc machines and dmc job show the results. measure_speed does not stop this.
 speed_gb_per_day in agent.toml there says how much may be measured in a day.
-Exit code 3: no such machine at the door, such as one that comes over SSH, or it
-does not allow it; 69: no door, no agent of that machine, or it is too old; 75:
-not now: a job has a seat there (see --force), the door has measured within the
-last minute, or the machine has done enough for today.
+Exit code 3: no such machine, no way to it, or it does not allow it; 69: no
+controller, door or agent, or one that is too old, or only one half was
+measured; 75: not now: a job has a seat there or here (see --force), something
+else is measured, the door rests for a minute, or it is enough for today.
 `
 
 const moreDoor = `It listens on one port, for agents that do not come over ssh. Each has a key of
@@ -175,9 +205,29 @@ machines.toml, or in a file with others, is taken out by hand: this command
 says how, and asks before it does the rest.
 `
 
-const moreAgent = `dmc agent add <name>, dmc agent line <kind> and dmc agent remove <name> are for
-the owner, on his own computer: they let other computers in, which then run
-dmc-agent. Each has its own --help. Without such a word:
+const moreUpdate = `Without a machine it lists those whose agent is older than the controller. With
+some it takes one after the other, and stops at the first that goes wrong.
+
+It copies the new program over the ssh of jobs, starts it there to see what it
+is, and asks you. The agent there then waits until no job runs and no ssh
+session goes through it, and puts the new one in its place. It never stops a
+job: a machine that is always busy needs dmc pause <machine> first. When the new
+one does not connect within 3 minutes, the one before comes back. Ctrl+C takes
+your yes back; without that it counts for 24 hours. When a yes to the same
+program is there already, dmc only follows it, and does not make it longer.
+
+For a machine that is only measured it prints a line to type there, but only
+when the controller gives away the same file as the one here.
+
+Exit code 0: each has the new version; 1: you have said no; 2: the files here
+are not right, or nobody is here to answer; 3: it has to be done by hand, there;
+69: it keeps the old one, or cannot be asked; 130: Ctrl+C.
+`
+
+const moreAgent = `dmc agent add <name>, dmc agent line <kind>, dmc agent update <machine> and
+dmc agent remove <name> are for the owner, on his own computer: they let other
+computers in, which then run dmc-agent. Each has its own --help. Without such a
+word:
 
 It reads the part [agent] of client.toml. On Windows it also measures WSL, and
 never starts it; inside WSL there is no agent. Run it as a normal user in the

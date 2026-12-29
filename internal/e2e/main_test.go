@@ -21,11 +21,11 @@ import (
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
 
-// dmc is the program that is tested. $DMC_TEST_PROGRAM names one that was built before, for a system without Go.
+// dmc is the program that is tested. $DMC_TEST_PROGRAM names one that was built before, for a system without Go. As an agent, the one from here
+// looks for another of the tests, and not for the one that this computer may have.
 var dmc string
 
-// agent is dmc-agent, and $DMC_TEST_AGENT one that was built before. The one from here looks for another agent of the tests, and not for the
-// one that this computer may have.
+// agent is dmc-agent, and $DMC_TEST_AGENT one that was built before. The one from here looks for others as dmc does.
 var agent string
 
 // testName is what the name of such an agent begins with. On Windows only a program with it is started as an agent: another one has an icon.
@@ -41,6 +41,14 @@ func TestMain(m *testing.M) {
 		}
 		if os.Args[1] == "install" && os.Getenv("DMC_TEST_SYSTEM") != "" { // the line that somebody pastes knows nothing of stands
 			os.Exit(standSetup(os.Args[1:]))
+		}
+		switch filepath.Base(os.Args[0]) {
+		case "wsl.exe":
+			os.Exit(standWSL())
+		case ownShell:
+			os.Exit(standShellHere())
+		case "docker", "docker.exe", "systemd-run", "systemctl":
+			os.Exit(standFull(os.Args))
 		}
 		if filepath.Base(os.Args[0]) == "curl" {
 			os.Exit(standCurl(os.Args[1:]))
@@ -73,7 +81,7 @@ func TestMain(m *testing.M) {
 			return 1
 		}
 		flags := "-X " + module + "internal/host.Version=" + release
-		for path, more := range map[string]string{dmc: fmt.Sprintf(" -X '%sinternal/link.sshProgram=%s'", module, self), agent: fmt.Sprintf(` -X %sinternal/host.agentName=%s%d`, module, testName, os.Getpid())} {
+		for path, more := range map[string]string{dmc: fmt.Sprintf(" -X '%sinternal/link.sshProgram=%s' -X %sinternal/cli.ownAddress=127.0.0.1 -X %sinternal/host.agentName=%s%d-dmc", module, self, module, module, testName, os.Getpid()), agent: fmt.Sprintf(` -X %sinternal/host.agentName=%s%d`, module, testName, os.Getpid())} {
 			name := strings.TrimSuffix(filepath.Base(path), ".exe")
 			if out, err := exec.Command("go", "build", "-ldflags", flags+more, "-o", path, module+"cmd/"+name).CombinedOutput(); err != nil {
 				fmt.Fprintf(os.Stderr, "go build: %v\n%s", err, out)
@@ -84,11 +92,15 @@ func TestMain(m *testing.M) {
 	}())
 }
 
+// noSpeed: a measurement that begins by itself would be in the way of what a test looks at. Those of gauge_test.go take it out.
+const noSpeed = "measure_speed = false\n"
+
 // machines is the configuration of every test. The times are short, but each that means "gone" is several times as long as the signs
 // that it waits for: a busy computer must not make a test fail.
 const machines = `
 utc_offset = "+07:00"
 refresh_ms = 200
+` + noSpeed + `
 
 [node.win-1]
 kind    = "windows"
@@ -265,9 +277,9 @@ func (d *desk) serve(more ...string) []string {
 }
 
 // controller starts one and waits until it listens.
-func (d *desk) controller() *process {
+func (d *desk) controller(more ...string) *process {
 	d.Helper()
-	p := d.start(d.serve()...)
+	p := d.start(d.serve(more...)...)
 	d.until("the controller listens", func() string {
 		if strings.Contains(p.text(), "listens on") {
 			return ""

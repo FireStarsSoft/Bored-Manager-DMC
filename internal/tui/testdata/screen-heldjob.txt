@@ -10,6 +10,7 @@ dmc attach j151 connects again and it goes on. dmc stop j151 ends it now. Otherw
 Project           game
 Asked From        win-1. No command is with it
 Chosen Because    linux-1 fits
+Speed             win-1 to linux-1 220 Mbit/s, back 930, measured 1 h ago
 
 Used ─────────────────────────────────────────────────────────────────────────────────────────── | is the highest so far
 Resource          Now  Highest   Held
@@ -24,7 +25,6 @@ What Happened ──────────────────────
 08:50:09    Asked, and got its seat on linux-1 at once
 08:50:11    Started
 09:02:37    Its command was gone
-
 
 
 Esc Back   ↑ ↓ Other Jobs   ? Help   q Quit

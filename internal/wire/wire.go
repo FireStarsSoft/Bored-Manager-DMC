@@ -25,6 +25,7 @@ package wire
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
@@ -115,6 +116,7 @@ const (
 type Gate struct {
 	Role    Role   `json:"role"`
 	Machine string `json:"machine,omitempty"` // of an agent and of CI: no other name is taken in Hello
+	Door    bool   `json:"door,omitempty"`    // the door writes it: the agent is a dmc-agent
 }
 
 // Hello is the second line, from the program itself.
@@ -236,7 +238,27 @@ type Answer struct {
 	Choices     []view.Choice   `json:"choices,omitempty"`      // a submit that no runner could ever take: why, for each
 	Left        []view.Job      `json:"left,omitempty"`         // pause: the jobs still there
 	View        json.RawMessage `json:"view,omitempty"`         // read: a view.Answer, given on by --json as it came
+	Key         string          `json:"key,omitempty"`          // to a gauge of an agent
+	There       string          `json:"there,omitempty"`        // to a gauge of a command: see ThereDmc
+	To          string          `json:"to,omitempty"`           // likewise: the outermost machine at the other end. Absent: the controller
 	Here        []Here          `json:"here,omitempty"`         // to a report: all machines of the agent, with the first one of a connection and whenever this changes
+	Offer       *Offer          `json:"offer,omitempty"`        // to a report, each time for as long as there is one
+}
+
+// Offer says that the door has a newer dmc-agent for the system of that computer, and which file it is. It says nothing of where that lies or
+// what to do with it: the agent knows its door, and loads nothing before a person there has said yes.
+type Offer struct {
+	Version string `json:"version"`
+	Size    int64  `json:"size"`   // in bytes, at most MostProgram
+	Sum     string `json:"sha256"` // 64 digits, with small letters
+}
+
+// MostProgram is how large a dmc-agent may be that is offered. A real one has some 15 MB.
+const MostProgram = 64 << 20
+
+// Right tells whether an offer can be one. Whether its version is newer, only the agent knows.
+func (o *Offer) Right() bool {
+	return o.Size > 0 && o.Size <= MostProgram && len(o.Sum) == 64 && strings.Trim(o.Sum, "0123456789abcdef") == ""
 }
 
 // Here is what the controller thinks of a machine, for whoever looks at that computer. The agent itself does nothing with it.
@@ -303,6 +325,8 @@ type Watch struct {
 	// belongs to the job by such a name.
 	Look bool     `json:"look,omitempty"`
 	Old  []string `json:"old,omitempty"` // IDs of those: they are never of this job
+	// Gauge: the job waits until the line to the controller is measured. An agent asks for that at once, unless it has done it lately.
+	Gauge bool `json:"gauge,omitempty"`
 	// These two are only for whoever looks at that computer. An older controller does not say them.
 	Name    string    `json:"name,omitempty"`   // of the job
 	Started time.Time `json:"started,omitzero"` // absent: it has the seat and has not begun
@@ -319,6 +343,9 @@ type (
 		NotRunning []string     `json:"not_running,omitempty"` // seen to be off, not guessed
 		Works      []Work       `json:"works"`
 		Strays     []view.Stray `json:"strays"`
+		// Direct: direct connections are on there now, so it is worth asking for one. It is said anew each time. Absent: they are off, or an
+		// agent that does not say it. It opens nothing: see view.Machine.
+		Direct bool `json:"direct,omitempty"`
 	}
 
 	// Computer is the one that the agent runs on, by which people know it. It is looked up about once a minute.

@@ -62,3 +62,57 @@ func TestThePageCannotBeOpened(t *testing.T) {
 		}
 	}
 }
+
+// A click is a yes to the version that stood in the line. By then the door may have another one, or none. Windows closes a menu before anything
+// else happens; the desktop of Linux keeps one that is open, while this side looks again every two seconds.
+func TestTheYesIsForWhatTheMenuHasShown(t *testing.T) {
+	files, write := place(t)
+	h := still()
+	var did []string
+	h.agent = func(words ...string) error { did = append(did, strings.Join(words, " ")); return nil }
+	m := newModel(Options{Files: files, Say: func(string) {}}, h)
+	menu := func(system, version string) []Line {
+		t.Helper()
+		more := ""
+		if version != "" {
+			more = `,"offer":{"version":"` + version + `","size":5,"sha256":"ab"}`
+		}
+		write("up", more)
+		m.look()
+		return Lines(m.now(), system, now)
+	}
+	shown := menu(Windows, "0.4.0")
+	menu(Windows, "0.4.1")
+	if m.do(Update, chosen(shown, Update)); len(did) != 1 || did[0] != "update 0.4.0" {
+		t.Errorf("Windows: %q", did)
+	}
+	if v := chosen(menu(Windows, ""), Update); v != "" {
+		t.Errorf("nothing is offered, and the menu has %q", v)
+	}
+
+	var o offers
+	number := func(version string) (n int32) {
+		t.Helper()
+		list := menu(Linux, version)
+		o.number(list)
+		for _, l := range list {
+			for _, l := range append(l.More, l) {
+				if l.Do == Update {
+					n = l.Number
+				} else if l.Number != 0 {
+					t.Errorf("%q has the number %d", l.Text, l.Number)
+				}
+			}
+		}
+		return n
+	}
+	first, next := number("0.4.0"), number("0.5.0")
+	if number(""); o.version(first) != "0.4.0" || o.version(next) != "0.5.0" || number("0.4.0") != first {
+		t.Errorf("%d is %q, and %d is %q", first, o.version(first), next, o.version(next))
+	}
+	for _, n := range []int32{-1, 0, int32(Update), int32(Quit), 100, first - 1, next + 1} {
+		if v := o.version(n); v != "" {
+			t.Errorf("%d is a yes to %q", n, v)
+		}
+	}
+}

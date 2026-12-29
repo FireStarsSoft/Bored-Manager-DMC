@@ -114,14 +114,15 @@ func TestWSLIsNeverStarted(t *testing.T) {
 		broken  bool
 		off     bool
 		say     string
+		only    bool // the reason says that something is only off
 	}{
 		"nothing runs":           {running: "There is no distribution that runs.\r\n", off: true},
 		"nothing, in no words":   {running: "", off: true},
-		"it is only going down":  {running: "There is no distribution that runs.\r\n", up: true, say: "still is"},
+		"it is only going down":  {running: "There is no distribution that runs.\r\n", up: true, say: "still is", only: true},
 		"wsl.exe is broken":      {running: "Some words.\r\nCode: Wsl/Service/E_FAIL\r\n", say: "E_FAIL"},
-		"another one runs":       {running: "demo\r\n", up: true, say: "docker-desktop is not running, only demo"},
+		"another one runs":       {running: "demo\r\n", up: true, say: "docker-desktop is not running, only demo", only: true},
 		"two in UTF-16":          {running: "d\x00e\x00m\x00o\x00\r\x00\n\x00", say: "cannot understand"},
-		"one with a longer name": {running: "docker-desktop-data\r\n", up: true, say: "is not running"},
+		"one with a longer name": {running: "docker-desktop-data\r\n", up: true, say: "is not running", only: true},
 		"Docker does not answer": {running: "docker-desktop\r\n", up: true, broken: true, say: "Docker does not answer"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -132,6 +133,8 @@ func TestWSLIsNeverStarted(t *testing.T) {
 				_, err := w.Read(t.Context(), true)
 				if err == nil || errors.Is(err, ErrFirst) || errors.Is(err, ErrOff) != x.off || !strings.Contains(err.Error(), x.say) {
 					t.Errorf("got %v", err)
+				} else if !x.off && SaysOff("win-1/wsl: cannot be read: "+err.Error()) != x.only {
+					t.Errorf("%v: is it only off? want %v", err, x.only)
 				}
 				if calls := w.calls(); len(calls) != 1 || calls[0] != list {
 					t.Errorf("calls: %q", calls)

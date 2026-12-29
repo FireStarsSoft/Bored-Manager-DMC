@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/base64"
 	"encoding/binary"
@@ -99,6 +100,11 @@ func publicKey(path string) (string, error) {
 	b, err := io.ReadAll(io.LimitReader(f, 16<<10))
 	if err != nil {
 		return "", err
+	}
+	for _, mark := range []string{"\xff\xfe", "\xfe\xff", "\xef\xbb\xbf"} { // Windows PowerShell begins a file with one, also for >
+		if bytes.HasPrefix(b, []byte(mark)) {
+			return "", fmt.Errorf("%s is not plain text: it begins with a mark of UTF-8 or UTF-16, and ssh cannot read that. In PowerShell, Out-File -Encoding ascii writes it without one", path)
+		}
 	}
 	words := strings.Fields(string(b))
 	if len(words) >= 2 && goodKey.MatchString(words[1]) {
@@ -200,9 +206,42 @@ func hasEntry(alias, says string) bool {
 	return proxied || name != "" && !strings.EqualFold(name, alias)
 }
 
+// first is the value that counts for ssh, from what ssh -G says. It has the names in small letters.
+func first(says, name string) string {
+	for line := range strings.Lines(says) {
+		if key, value, _ := strings.Cut(strings.TrimSpace(line), " "); key == name {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
+// sameAccount tells whether two names can mean one account of a machine. Windows does not look at the size of the letters, and takes a name with its
+// computer or its domain, and also without.
+func sameAccount(kind, one, other string) bool {
+	if kind != view.KindWindows {
+		return one == other
+	}
+	parts := func(text string) (domain, name string) {
+		if domain, name, ok := strings.Cut(text, `\`); ok {
+			return domain, name
+		}
+		name, _, _ = strings.Cut(text, "@") // that domain has another form, so it is not compared
+		return "", name
+	}
+	d1, n1 := parts(one)
+	d2, n2 := parts(other)
+	return strings.EqualFold(n1, n2) && (d1 == "" || d2 == "" || strings.EqualFold(d1, d2))
+}
+
 // leads tells from what ssh -G says whether ssh goes to a machine through its agent: with dmc connect and the name of that machine. Only then the
 // computer that a test gets to is the one that has joined. self is the path of this program, which can have another name than dmc.
 func leads(alias, machine, self, says string) bool {
+	return machine != "" && ledTo(alias, self, says) == machine
+}
+
+// ledTo is the machine to which ssh goes through its agent, in the same way; empty: it goes elsewhere.
+func ledTo(alias, self, says string) string {
 	of := map[string]string{}
 	for line := range strings.Lines(says) {
 		if key, value, ok := strings.Cut(strings.TrimSpace(line), " "); ok && of[key] == "" {
@@ -216,11 +255,14 @@ func leads(alias, machine, self, says string) bool {
 	program = strings.ReplaceAll(strings.ReplaceAll(program, "%%", "%"), `\`, "/")
 	words := strings.Fields(rest)
 	if len(words) != 2 || words[0] != "connect" {
-		return false
+		return ""
 	}
 	name := strings.NewReplacer("%h", of["hostname"], "%n", alias, "%k", of["hostkeyalias"]).Replace(strings.Trim(words[1], `"`))
 	base := strings.TrimSuffix(strings.ToLower(program[strings.LastIndex(program, "/")+1:]), ".exe")
-	return name == machine && (base == "dmc" || strings.EqualFold(program, filepath.ToSlash(self)))
+	if base != "dmc" && !strings.EqualFold(program, filepath.ToSlash(self)) {
+		return ""
+	}
+	return name
 }
 
 // projects reads names with commas.

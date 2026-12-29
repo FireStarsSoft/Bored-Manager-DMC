@@ -310,6 +310,63 @@ lab-1      -          -           -       0.1.0, connected
 `)
 }
 
+func TestTheVersionsOfTheAgents(t *testing.T) {
+	for _, c := range []struct {
+		name, controller, agent, update string
+		outdated, lost                  bool
+		says, below                     string
+	}{
+		{"the same", "0.4.0", "0.4.0", "", false, false, "0.4.0, connected", ""},
+		{"older", "0.4.0", "0.3.1", "0.4.0", false, false, "0.3.1, connected, update to 0.4.0", "Agents to update: linux-1 (0.3.1). By hand, once: dmc agent line linux"},
+		{"with a language that is too old", "0.4.0", "0.2.0", "0.4.0", true, false, "0.2.0, connected, needs 0.4.0", "Agents to update: linux-1 (0.2.0). By hand, once: dmc agent line linux"},
+		{"one that can be updated from here", "0.4.1", "0.4.0", "0.4.1", false, false, "0.4.0, connected, update to 0.4.1", "Agents to update: linux-1 (0.4.0). Type: dmc agent update linux-1"},
+		{"newer", "0.4.0", "0.4.1", "", false, false, "0.4.1, connected, newer than the controller", ""},
+		{"not connected", "0.4.0", "", "", false, true, "not connected", ""},
+		{"before a release", "0.4.0-pre", "0.4.0", "", false, false, "0.4.0, connected, newer than the controller", ""},
+		{"to one before a release", "0.4.0-pre", "0.3.1", "0.4.0-pre", false, false, "0.3.1, connected, update to 0.4.0-pre", "Agents to update: linux-1 (0.3.1). By hand, once: dmc agent line linux"},
+		{"built by hand", "0.4.0", "dev", "", false, false, "dev, connected", ""},
+		{"a controller built by hand", "dev", "0.3.1", "", false, false, "0.3.1, connected", ""},
+		{"silent", "0.4.0", "0.3.1", "0.4.0", false, true, "0.3.1, silent, update to 0.4.0", "Agents to update: linux-1 (0.3.1). By hand, once: dmc agent line linux"},
+		{"what a terminal would obey", "0.4.0", "0.3.1", "0.4.0\x1b[2J", false, false, "0.3.1, connected, update to 0.4.0", "Agents to update: linux-1 (0.3.1). By hand, once: dmc agent line linux"},
+	} {
+		_, a := example(t, "job.json")
+		a.Controller.Version, a.Machines[0].Agent, a.Machines[3].Agent = c.controller, c.controller, c.controller
+		m := &a.Machines[2]
+		m.Agent, m.Update, m.Outdated, m.Lost, m.Drives = c.agent, c.update, c.outdated, c.lost, []view.Drive{{Name: "d"}}
+		got := machinesText(a, 0)
+		row := "\nm3  linux-1 "
+		_, rest, _ := strings.Cut(got, row)
+		line, _, _ := strings.Cut(rest, "\n")
+		if !strings.HasSuffix(line, "  "+c.says) {
+			t.Errorf("%s: %q, want %q", c.name, line, c.says)
+		}
+		// The line stands right below the table of the computers.
+		_, below, _ := strings.Cut(got, "\nm4  lab-1 ")
+		_, below, _ = strings.Cut(below, "\n")
+		below, _, _ = strings.Cut(below, "\nMachine ")
+		if strings.TrimSuffix(below, "\n") != c.below {
+			t.Errorf("%s: below the table %q, want %q\n%s", c.name, below, c.below, got)
+		}
+		if strings.Contains(got, "\x1b") {
+			t.Errorf("%s: %q", c.name, got)
+		}
+	}
+	_, a := example(t, "job.json")
+	a.Controller.Version = "0.4.1"
+	for i, agent := range map[int]string{0: "0.4.0", 2: "0.3.1", 3: "0.4.0-pre"} {
+		a.Machines[i].Agent, a.Machines[i].Update, a.Machines[i].Drives = agent, "0.4.1", []view.Drive{{Name: "d"}}
+	}
+	// One command takes several machines. Those that it cannot update have a line of their own.
+	const both = "\nAgents to update: win-1 (0.4.0), lab-1 (0.4.0-pre). Type: dmc agent update win-1 lab-1\n"
+	if got := machinesText(a, 0); !strings.Contains(got, both+"Agents to update: linux-1 (0.3.1). By hand, once: dmc agent line linux\n\nMachine ") {
+		t.Errorf("three of them:\n%s", got)
+	}
+	a.Machines[2].Drives = nil // that is dmc agent
+	if got := machinesText(a, 0); !strings.Contains(got, both+"Agents to update: linux-1 (0.3.1). It runs dmc agent: replace dmc there by hand\n\nMachine ") {
+		t.Errorf("one of them is dmc agent:\n%s", got)
+	}
+}
+
 func TestAnAddressThatAMachineNoLongerHas(t *testing.T) {
 	for _, c := range []struct {
 		address, agent string

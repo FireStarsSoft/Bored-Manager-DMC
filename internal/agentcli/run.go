@@ -37,7 +37,12 @@ func serve(p *program) int {
 	}
 	go sweep(ctx, o)
 	gone := p.beside(ctx, stop, files, say)
-	err = host.Serve(ctx, host.Serving{Files: files, Home: home, Place: p.Place, Times: p.Times, Say: say, StartSSH: p.StartSSH, Awake: p.Awake, Held: held(o, say)})
+	var arrives *host.Arrives
+	var renews host.Updater
+	if o, err := p.setup(); err == nil {
+		arrives, renews = setup.NewArrives(o), setup.NewUpdater(o)
+	}
+	err = host.Serve(ctx, host.Serving{Files: files, Home: home, Place: p.Place, Times: p.Times, Say: say, StartSSH: p.StartSSH, Awake: p.Awake, Held: held(o, say), Arrives: arrives, Update: renews})
 	stop()
 	gone()
 	switch {

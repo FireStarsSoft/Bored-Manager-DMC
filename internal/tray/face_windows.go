@@ -205,7 +205,8 @@ func (f *face) menu(x, y int32) {
 	}
 	f.busy = true
 	defer func() { f.busy = false }()
-	menu, err := newMenu(Lines(f.m.now(), Windows, time.Now()))
+	lines := Lines(f.m.now(), Windows, time.Now())
+	menu, err := newMenu(lines)
 	if err != nil {
 		f.m.o.Say(err.Error())
 		return
@@ -224,7 +225,7 @@ func (f *face) menu(x, y int32) {
 	default:
 		window := f.window
 		go func() {
-			f.m.do(a)
+			f.m.do(a, chosen(lines, a))
 			procPostMessage.Call(uintptr(window), msgLook, 0, 0)
 		}()
 	}

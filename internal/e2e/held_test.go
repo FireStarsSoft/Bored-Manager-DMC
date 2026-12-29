@@ -102,6 +102,12 @@ func (d *desk) realThere(more string, drives ...string) *place {
 	d.Helper()
 	d.sshThere()
 	d.patient()
+	return d.thereAt(more, d.realDoor, drives...)
+}
+
+// thereAt is that after its first half: the configuration of the controller is there. door starts one.
+func (d *desk) thereAt(more string, door func(*way) *process, drives ...string) *place {
+	d.Helper()
 	b, err := os.ReadFile(filepath.Join(d.dir, "cluster.toml"))
 	if err != nil {
 		d.Fatal(err)
@@ -110,7 +116,7 @@ func (d *desk) realThere(more string, drives ...string) *place {
 	c := &place{d.computer("there"), "test-" + strings.ToLower(rand.Text()[:8]), nil}
 	w := d.knows(c.key())
 	d.controller()
-	d.realDoor(w)
+	door(w)
 	c.joined("linux-1", w.address, w.door)
 	if b, err = os.ReadFile(c.file("agent.toml")); err != nil {
 		d.Fatal(err)

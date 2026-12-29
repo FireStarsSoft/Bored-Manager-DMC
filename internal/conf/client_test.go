@@ -2,6 +2,7 @@ package conf
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -44,6 +45,8 @@ func TestClient(t *testing.T) {
 		"connect": {"machine = \"win-1/wsl\"\nconnect = [\"dmc\", \"gateway\"]\n[agent]\nconnect = [\"other\"]", Client{Machine: "win-1/wsl",
 			Command: Link{Connect: []string{"dmc", "gateway"}},
 			Agent:   Agent{Link: Link{Connect: []string{"other"}}, Disk: root(), Distro: "docker-desktop"}}},
+		"another ssh for jobs": {fmt.Sprintf("ssh_for_jobs = '%s'\n", whole("a b")) + desk, Client{Machine: "win-1", Command: ssh, JobSSH: whole("a b"),
+			Agent: Agent{Link: Link{Controller: "lab-1-agent", Program: ssh.Program}, Disk: root(), Distro: "docker-desktop"}}},
 	} {
 		t.Setenv("DMC_CONFIG", write(t, c.text))
 		got, err := LoadClient()
@@ -65,6 +68,9 @@ func TestRefusedClient(t *testing.T) {
 		{`controller = "lab-1-agent"`, `Distro = "x"`, `agent.Distro: unknown key; did you mean distro?`},
 		{`program  `, `programm  `, `programm: unknown key; did you mean program?`},
 		{`"/usr/local/bin/dmc"`, `["dmc"]`, `program: expected text in quotes, found a list`},
+		{`controller = "lab-1"`, "controller = \"lab-1\"\nssh_for_jobs = \"ssh\"", `ssh_for_jobs: "ssh" is not the whole path of a program. ` + singleQuotes},
+		{`controller = "lab-1"`, "controller = \"lab-1\"\nssh_for_jobs = \"\"", `ssh_for_jobs: "" is not the whole path of a program. ` + singleQuotes},
+		{`controller = "lab-1"`, fmt.Sprintf("controller = \"lab-1\"\nssh_for_jobs = %q", root()+"a\nb"), fmt.Sprintf("ssh_for_jobs: %q is not the whole path of a program. ", root()+"a\nb") + singleQuotes},
 	} {
 		if !strings.Contains(desk, c.old) {
 			t.Fatalf("%q is not in the file", c.old)

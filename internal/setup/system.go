@@ -18,7 +18,9 @@ import (
 )
 
 // RealSystem is the one of this computer.
-func RealSystem() System { return System{Refuse: RefuseRights, Run: run, Show: show, Get: get} }
+func RealSystem() System {
+	return System{Refuse: RefuseRights, Run: run, Show: show, Get: get, Start: startApart}
+}
 
 // runMost is how long a command that only asks or switches something may take. An update waits for the door in it.
 const runMost = 10 * time.Minute

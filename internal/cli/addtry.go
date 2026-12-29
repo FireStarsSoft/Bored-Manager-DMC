@@ -152,6 +152,18 @@ func sshSays(ctx context.Context, args ...string) (string, error) {
 		return "", err
 	}
 	out, err := exec.CommandContext(ctx, ssh, args...).Output()
+	var e *exec.ExitError
+	if errors.As(err, &e) { // it names the line that it does not understand
+		var why []string
+		for line := range strings.Lines(string(e.Stderr)) {
+			if line = strings.TrimSpace(line); line != "" {
+				why = append(why, line)
+			}
+		}
+		if len(why) > 0 {
+			err = fmt.Errorf("%w: %s", err, view.Clean(strings.Join(why, "; "), 1000))
+		}
+	}
 	return string(out), err
 }
 
@@ -192,21 +204,42 @@ const (
 	noHost = "Host key verification failed"
 )
 
+const silentWithin = 40 * time.Second
+
+// errSlow is the end of a sign-in that has taken all its time. Nobody knows then whether it would have worked.
+var errSlow = fmt.Errorf("has not ended within %v", silentWithin)
+
 // signInSilently says nothing of what fails there after the sign-in: that is not its question.
 func signInSilently(ctx context.Context, alias string) error {
-	ctx, stop := context.WithTimeout(ctx, 40*time.Second)
+	ctx, stop := context.WithTimeout(ctx, silentWithin)
 	defer stop()
 	cmd, err := silently(ctx, alias)
 	if err != nil {
 		return err
 	}
+	return signsIn(ctx, cmd)
+}
+
+// signsIn runs that ssh, and returns why it has not signed in.
+func signsIn(ctx context.Context, cmd *exec.Cmd) error {
 	var errs bytes.Buffer
 	cmd.Stderr = &errs
 	cmd.WaitDelay = 2 * time.Second
-	if err = cmd.Run(); !refusedBySSH(err) {
+	err := cmd.Run()
+	var e *exec.ExitError
+	switch {
+	case err == nil, errors.Is(err, exec.ErrWaitDelay):
+		return nil
+	case errors.Is(ctx.Err(), context.DeadlineExceeded): // it was ended for that, and on Windows its exit code does not say so
+		return errSlow
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case refusedBySSH(err):
+		return errors.New(cmp.Or(reason(errs.String()), err.Error()))
+	case errors.As(err, &e) && e.Exited(): // that is the code of whoami
 		return nil
 	}
-	return errors.New(cmp.Or(reason(errs.String()), err.Error()))
+	return err
 }
 
 // reason is the line that says why ssh has failed: the last one, but dmc connect can say something after it.

@@ -23,7 +23,7 @@ func TestAFrozenUnit(t *testing.T) {
 			t.Fatalf("%q: %v: %s", args, err, out)
 		}
 	}
-	run("systemd-run", "--user", "--quiet", "--collect", "--unit="+name, "--", "sh", "-c", "while :; do :; done")
+	run("systemd-run", "--user", "--quiet", "--collect", "--unit="+name, "--property=RuntimeMaxSec=2min", "--", "sh", "-c", "while :; do :; done")
 	defer run("systemctl", "--user", "stop", name)
 	group, err := exec.Command("systemctl", "--user", "show", "--property=ControlGroup", "--value", name).Output()
 	if err != nil {

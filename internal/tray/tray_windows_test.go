@@ -352,6 +352,13 @@ func TestMenuOfWindows(t *testing.T) {
 		t.Errorf("turned off: %q", got)
 	}
 
+	write("up", `,"jobs":[{"id":"j1","project":"R&D","machine":"win-2"}],"offer":{"version":"9.10.0","size":5,"sha256":"ab"}`)
+	f.m.look()
+	if got := click(Update, ninSelect); !slices.Contains(got, "-1 Update to 9.10.0") {
+		t.Errorf("a newer program: %q", got)
+	}
+	happens("update 9.10.0")
+
 	const question = "? A job runs here. It goes on, but nobody measures it, and this computer takes no new job."
 	click(Quit, ninSelect)
 	if !b.has(question) || f.quit || b.has("delete") {

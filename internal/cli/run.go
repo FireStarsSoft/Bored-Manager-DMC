@@ -205,16 +205,21 @@ func seat(s streams, r request, child run.Child, refuse func(error) int) int {
 			return refuse(err)
 		}
 	}
-	if t, ok := child.(*run.There); ok {
-		if err := thereUntil(stop, d, r, t); err != nil {
+	t, there := child.(*run.There)
+	out := d.outward(s, there)
+	if there {
+		if err := thereUntil(stop, d, r, t, out.to); err != nil {
 			if passes(err) {
 				err = &failure{codeAway, err}
 			}
 			return refuse(err)
 		}
 	}
-	return run.Run(context.Background(), run.Options{Link: d.link(), Submit: r.Submit, Ticket: r.ticket, Lease: r.lease, Child: child, Most: r.most,
-		Stop: stop, Out: s.out, Err: s.errs})
+	o := run.Options{Link: d.link(), Submit: r.Submit, Ticket: r.ticket, Lease: r.lease, Child: child, Most: r.most, Stop: stop, Out: s.out, Err: s.errs}
+	if child != nil && d.conf.Command.Controller != "local" { // the computer of the controller has no way to another one
+		o.From, o.Gauge = d.conf.Machine, out.before
+	}
+	return run.Run(context.Background(), o)
 }
 
 // signals is run.Signals. Tests put another one in its place.

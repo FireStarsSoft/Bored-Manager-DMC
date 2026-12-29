@@ -26,6 +26,7 @@ import (
 var agentCommands = []command{
 	{"agent add", "<name>", "for the owner: let a machine in, or go on with one that is not finished", moreAdd, agentAdd},
 	{"agent line", "<kind>", "for the owner: the line that only installs dmc-agent, for linux or windows", "", agentLine},
+	{"agent update", "[<machine> ...]", "for the owner: bring a newer dmc-agent to machines that take jobs", moreUpdate, agentUpdate},
 	{"agent remove", "<name>", "for the owner: cut a machine off and take it out", moreRemove, agentRemove},
 	{"agent there", "", "the part of dmc agent add at the controller; dmc starts it by itself", "", siteMain},
 }
@@ -756,7 +757,7 @@ func (a *adding) test(ctx context.Context) (ways []string, err error) {
 	if err != nil {
 		return nil, err
 	}
-	dial, around, err := wayTo(v, a.job)
+	dial, around, err := wayTo(v, a.job, a.d.onward(streams{errs: a.errs}, false))
 	if err != nil {
 		return nil, err
 	}
@@ -803,6 +804,9 @@ func (a *adding) test(ctx context.Context) (ways []string, err error) {
 		a.tell("Jobs cannot answer a question. Without one ssh %s says: %v", a.alias, why)
 		a.tell("%s %s Then type dmc agent add %s to go on.", advice, a.says(), a.name)
 		return nil, errShut
+	}
+	if errors.Is(why, errSlow) { // that one has more time, and tries again when the connection was cut
+		a.tell("Without a question ssh %s %v. The test command tells whether jobs get there.", a.alias, why)
 	}
 	drive, err := way.start(ctx, dial, around, a.project(v), func(text string) { // it tries again by itself when the connection was only cut
 		for line := range strings.Lines(text) {
@@ -864,12 +868,47 @@ func (a *adding) show(ctx context.Context, r site.Runner, format string, args ..
 	return part, nil
 }
 
+// unlike names what an entry that leads to the machine sets in another way than the one of dmc. Whether it does all the same, the sign-in tells.
+func (a *adding) unlike(alias, says string) (what []string) {
+	config := a.configFile()
+	if a.key != "" && !a.uses(says) { // the entry is older than the line
+		key := filepath.ToSlash(a.atHome(private(a.key)))
+		if quoted, err := quote("the path of the key", key); err == nil {
+			key = quoted
+		}
+		what = append(what, fmt.Sprintf("ssh %s is not set to use the key that is in the line. In %s, set IdentityFile %s for %s.", alias, config, key, alias))
+	}
+	return append(what, a.otherAccount(alias, says)...)
+}
+
+// otherAccount says that ssh signs in with another account than the one that the agent runs as, when both are known.
+func (a *adding) otherAccount(alias, says string) []string {
+	user := first(says, "user")
+	if a.k.Door == nil || a.k.Door.User == "" || user == "" || sameAccount(a.kind, user, a.k.Door.User) {
+		return nil
+	}
+	right := a.k.Door.User
+	if quoted, err := quote("the account", right); err == nil {
+		right = quoted
+	}
+	return []string{fmt.Sprintf("ssh %s signs in as %s, and dmc-agent there runs as %s. In %s, set User %s for %s: ssh takes the first User that it finds.", alias, user, a.k.Door.User, a.configFile(), right, alias)}
+}
+
+// lends says that ssh takes the keys of this computer along to the machine, although the part of dmc says no: a line above that part counts.
+func (a *adding) lends(alias, says string) {
+	if value := first(says, "forwardagent"); value != "" && value != "no" {
+		a.tell("ssh %s lets %s use your ssh-agent while you are signed in, because ForwardAgent is %s. A line above its part in %s, or an included file, can have set that. dmc run --there never does it, but a job that calls ssh %s by itself does. To end it, put the part at the top of the file, with the line Host * under it.", alias, a.name, value, a.configFile(), alias)
+	}
+}
+
 // leads looks whether the alias of a runner goes to the machine through its agent, and says what belongs into the configuration of ssh when it does
 // not. entered: it did not at first.
 func (a *adding) leads(ctx context.Context, r site.Runner) (entered bool, err error) {
 	config := a.configFile()
+	last := ""
 	ssh := func() (says string, right bool, err error) {
 		says, err = way.config(ctx, r.SSH)
+		last = says
 		if ctx.Err() != nil {
 			return "", false, ctx.Err()
 		}
@@ -878,20 +917,28 @@ func (a *adding) leads(ctx context.Context, r site.Runner) (entered bool, err er
 		}
 		return says, leads(r.SSH, a.name, a.self, says), nil
 	}
-	says, right, err := ssh()
-	if err == nil && right && a.key != "" && !a.uses(says) { // the entry is older than the line. Whether it does all the same, the sign-in tells
-		key := filepath.ToSlash(a.atHome(private(a.key)))
-		if quoted, err := quote("the path of the key", key); err == nil {
-			key = quoted
+	// change lets the person put right what is said, and looks once more: ssh can lead to another computer after that.
+	change := func(what []string) (says string, right bool, err error) {
+		for _, text := range what {
+			a.tell("%s", text)
 		}
-		a.tell("ssh %s is not set to use the key that is in the line. In %s, set IdentityFile %s for %s.", r.SSH, config, key, r.SSH)
 		if _, err := a.ask(ctx, "Then press Enter:"); err != nil {
-			return false, err
+			return "", false, err
 		}
-		says, right, err = ssh() // it can lead to another computer now
+		return ssh()
 	}
-	if err != nil || right {
+	says, right, err := ssh()
+	if err == nil && right {
+		if what := a.unlike(r.SSH, says); len(what) > 0 {
+			says, right, err = change(what)
+		}
+	}
+	if err != nil {
 		return false, err
+	}
+	if right {
+		a.lends(r.SSH, says)
+		return false, nil
 	}
 	// Behind an entry of another sort there can be another computer than the one that has joined, and the test would say nothing about that one.
 	text, other := fmt.Sprintf("Add this to %s:", config), hasEntry(r.SSH, says)
@@ -909,6 +956,9 @@ func (a *adding) leads(ctx context.Context, r site.Runner) (entered bool, err er
 	if !other && r.SSH == a.alias && r.SSH == a.name {
 		var added bool
 		if added, byHand, err = a.offer(ctx, part, ssh); err != nil || added {
+			if added {
+				a.lends(r.SSH, last)
+			}
 			return true, err
 		}
 	}
@@ -917,13 +967,19 @@ func (a *adding) leads(ctx context.Context, r site.Runner) (entered bool, err er
 			return true, err
 		}
 	}
-	if _, right, err = ssh(); err != nil {
+	if says, right, err = ssh(); err == nil && right {
+		if what := a.otherAccount(r.SSH, says); len(what) > 0 { // the part is there, and another line counts
+			says, right, err = change(what)
+		}
+	}
+	if err != nil {
 		return true, err
 	}
 	if !right {
 		a.tell("ssh %s still does not go through dmc connect %s, so %s is not tested. %s Change %s as it is shown above, then type dmc agent add %s again.", r.SSH, a.name, a.name, a.says(), config, a.name)
 		return true, errShut
 	}
+	a.lends(r.SSH, says)
 	return true, nil
 }
 

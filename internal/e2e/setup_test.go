@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -41,15 +42,19 @@ func standSetup(args []string) int {
 	if self := os.Getenv("DMC_TEST_SELF"); self != "" {
 		s.Self = []string{self}
 	}
+	return agentcli.Main(s, args, os.Stdin, os.Stdout, os.Stderr)
+}
+
+// standInstalling is what installs on that computer.
+func standInstalling(dir string) agentcli.Installing {
 	y := standSystem(dir)
-	s.Installing = agentcli.Installing{
-		System: setup.System{Refuse: func() string { return "" }, Run: y.run, Show: y.show, Get: y.get, Root: filepath.Join(dir, "root")},
+	return agentcli.Installing{
+		System: setup.System{Refuse: func() string { return "" }, Run: y.run, Show: y.show, Get: y.get, Start: setup.RealSystem().Start, Root: filepath.Join(dir, "root")},
 		Waits:  setup.Waits{Start: 20 * time.Second, Door: 20 * time.Second, Server: 20 * time.Second},
 		Terminal: func(io.Reader, io.Writer) bool {
 			return os.Getenv("DMC_TEST_TERMINAL") != ""
 		},
 	}
-	return agentcli.Main(s, args, os.Stdin, os.Stdout, os.Stderr)
 }
 
 // standSystem is a folder with what the system knows: a definition for each service, and the process that it has started.
@@ -78,11 +83,12 @@ func (y standSystem) run(ctx context.Context, name string, args ...string) (stri
 	case "systemctl":
 		return y.systemctl(args)
 	case "systemd-run": // it says only that the unit was started
-		self, err := filepath.EvalSymlinks(args[len(args)-2]) // as Linux says it to a program
+		at := slices.Index(args, setup.SwapWord)
+		self, err := filepath.EvalSymlinks(args[at-1]) // as Linux says it to a program
 		if err != nil {
 			return "", err
 		}
-		c := exec.Command(self, "stand-setup", args[len(args)-1])
+		c := exec.Command(self, append([]string{"stand-setup"}, args[at:]...)...)
 		c.Env = append(os.Environ(), "DMC_TEST_SELF="+self)
 		state := "inactive"
 		if c.Run() != nil {
@@ -92,6 +98,9 @@ func (y standSystem) run(ctx context.Context, name string, args ...string) (stri
 	case "loginctl":
 		return "Linger=yes\n", nil
 	case "ssh-keygen.exe", "sshd.exe": // those of the test itself
+		return setup.RealSystem().Run(ctx, name, args...)
+	}
+	if slices.Equal(args, []string{"version"}) { // a program that wants to take the place of the agent
 		return setup.RealSystem().Run(ctx, name, args...)
 	}
 	return "", errors.New("this system does not know " + line)
@@ -169,7 +178,7 @@ func (y standSystem) systemctl(args []string) (string, error) {
 
 // start starts what the definition says, with a word more for the agent: the program of these tests is many things.
 func (y standSystem) start(name, program string, args []string) error {
-	if name == "dmc-agent" {
+	if name == "dmc-agent" && !released(program, args) {
 		args = append(args[:len(args)-1:len(args)-1], "stand-agent", "run")
 	}
 	pid, err := launch(program, args, y.file(name+".log"))

@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -42,20 +43,22 @@ type bench struct {
 	refuse    string
 	place     error
 
-	mu    sync.Mutex
-	said  []string
-	runs  []string // commands that only ask or that belong to the user
-	shows []string // commands in the terminal
-	gets  []string
-	waits *Waits                                                // nil: short ones
-	event func(line string, command bool)                       // is called with all that is said, and with each command before it runs
-	reply func(line string) (out string, err error, known bool) // what the system of a test says; nil: as usual
-	shown func(line string) error                               // what a command in the terminal does
-	stop  func()                                                // ends the agent; nil: it does not run
-	began int                                                   // how often it was started
-	force bool                                                  // it is ended as Windows ends a program, so its status stays
-	keeps string                                                // why no agent is connected just now, whatever its version; empty: nothing keeps it out
-	mute  int                                                   // the start with this number makes an agent that has no connection yet, and says nothing of it
+	mu      sync.Mutex
+	said    []string
+	runs    []string // commands that only ask or that belong to the user
+	shows   []string // commands in the terminal
+	gets    []string
+	waits   *Waits                                                // nil: short ones
+	event   func(line string, command bool)                       // is called with all that is said, and with each command before it runs
+	reply   func(line string) (out string, err error, known bool) // what the system of a test says; nil: as usual
+	shown   func(line string) error                               // what a command in the terminal does
+	stop    func()                                                // ends the agent; nil: it does not run
+	began   int                                                   // how often it was started
+	force   bool                                                  // it is ended as Windows ends a program, so its status stays
+	keeps   string                                                // why no agent is connected just now, whatever its version; empty: nothing keeps it out
+	apart   sync.WaitGroup                                        // the programs of begin
+	carried int                                                   // SSH connections through the agent
+	mute    int                                                   // the start with this number makes an agent that has no connection yet, and says nothing of it
 }
 
 func must(t testing.TB, err error) {
@@ -117,7 +120,58 @@ const (
 	otherAgent = "good, and newer"
 	lostAgent  = "lost" // it runs, and never connects
 	deadAgent  = "dead" // it does not even run
+	endsAgent  = "ends" // it says its version, and as an agent it does not run
 )
+
+// ofVersion is such a program that says its version, and versionOf reads what the file of one says.
+func ofVersion(kind, version string) string { return kind + ", version " + version }
+
+func versionOf(text string) (kind, version string) {
+	kind, version, ok := strings.Cut(text, ", version ")
+	if !ok {
+		version = text
+	}
+	return kind, version
+}
+
+// says is what a program prints that is started with the word version.
+func (b *bench) says(path string) (string, error) {
+	text, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	kind, version := versionOf(string(text))
+	proto, system := 1, runtime.GOOS+"/"+runtime.GOARCH
+	switch kind {
+	case deadAgent:
+		return "", errors.New("exit status 1")
+	case "of tomorrow":
+		proto = 9
+	case "of another system":
+		system = "plan9/mips"
+	case "no agent":
+		return "BusyBox v1.36.1", nil
+	}
+	return fmt.Sprintf("dmc-agent %s, protocol %d, %s\n", version, proto, system), nil
+}
+
+// begin starts a program that changes that of the agent, and does not end with it. On Linux a unit does that.
+func (b *bench) begin(program string, args ...string) (ended func() error, err error) {
+	if len(args) != 3 || args[0] != SwapWord {
+		b.Errorf("it starts %s %q", program, args)
+		return nil, errors.New("unknown")
+	}
+	o := b.optionsOf(program)
+	o.Terminal = false
+	code := make(chan int, 1)
+	b.apart.Go(func() { code <- Swap(context.Background(), o, conf.Program{Version: args[1], SHA256: args[2]}) })
+	return func() error {
+		if n := <-code; n != OK {
+			return fmt.Errorf("exit status %d", n)
+		}
+		return nil
+	}, nil
+}
 
 func (b *bench) options() Options { return b.optionsOf(b.program(goodAgent)) }
 
@@ -141,7 +195,7 @@ func (b *bench) optionsOf(self string) Options {
 			b.say(question + answer)
 			return strings.ToLower(strings.TrimSpace(answer))
 		},
-		System: System{Refuse: func() string { return b.refuse }, Run: b.run, Show: b.show, Get: b.get, Root: b.root},
+		System: System{Refuse: func() string { return b.refuse }, Run: b.run, Show: b.show, Get: b.get, Start: b.begin, Root: b.root},
 	}
 }
 
@@ -219,6 +273,9 @@ func (b *bench) run(ctx context.Context, name string, args ...string) (string, e
 			return out, err
 		}
 	}
+	if slices.Equal(args, []string{"version"}) {
+		return b.says(name)
+	}
 	return b.system(ctx, name, args...)
 }
 
@@ -230,7 +287,8 @@ func (b *bench) start() {
 	b.began++
 	nth := b.began
 	b.mu.Unlock()
-	if err != nil || string(text) == deadAgent {
+	kind, version := versionOf(string(text))
+	if err != nil || kind == deadAgent || kind == endsAgent {
 		return
 	}
 	config := b.config()
@@ -245,19 +303,20 @@ func (b *bench) start() {
 		for {
 			now := time.Now()
 			c, _ := conf.WatchOwnAgent(config)
-			s := host.Status{Format: host.StatusFormat, At: now, Version: string(text), State: host.New, Since: now, Jobs: []host.Job{}}
+			s := host.Status{Format: host.StatusFormat, At: now, Version: version, State: host.New, Since: now, Jobs: []host.Job{}}
 			if c != nil && c.HasJoined() {
 				s.Machine, s.Address, s.State, s.Why = c.Machine, c.Address, host.Lost, "nobody answers"
 				if as != c.Machine+c.Joined {
 					as, up = c.Machine+c.Joined, now
 				}
-				if s.Since = up; string(text) != lostAgent {
-					s.State, s.Why = host.Up, ""
+				if s.Since = up; kind != lostAgent {
+					s.State, s.Why, s.ControllerVersion, s.ControllerProto = host.Up, "", "0.0.2", 1
 				}
 				b.mu.Lock()
 				if b.keeps != "" && (s.State == host.Up || !strings.HasPrefix(b.keeps, "the door says")) { // else it does not come so far
 					s.State, s.Why = host.Lost, b.keeps
 				}
+				s.Carried = b.carried
 				if b.mute == nth {
 					s.State, s.Why = host.Lost, ""
 				}

@@ -81,11 +81,11 @@ func (p *pauses) clock() time.Time {
 func (p paused) reason(now time.Time) string {
 	switch {
 	case p.wrong != "":
-		return "paused at this computer, and the file of the pause is wrong: only dmc-agent resume there ends it"
+		return view.PausedThere + ", and the file of the pause is wrong: only dmc-agent resume there ends it"
 	case p.until.IsZero():
-		return "paused at this computer until somebody resumes there"
+		return view.PausedThere + " until somebody resumes there"
 	}
-	return "paused at this computer until " + Until(p.until, now)
+	return view.PausedThere + " until " + Until(p.until, now)
 }
 
 // Until writes the end of a pause with the clock of this computer, with its zone: who reads it may be in another one. The day is there when

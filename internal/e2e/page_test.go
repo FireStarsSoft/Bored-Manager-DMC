@@ -399,7 +399,7 @@ func TestThePageOfAComputerWithJobs(t *testing.T) {
 		}
 	}()
 	at := l.Addr().String()
-	own := "ssh_port = " + at[strings.LastIndex(at, ":")+1:] + "\n\n[[drive]]\nname = \"fast\"\nfolder = '" + c.dir + "'\nkind = \"nvme\"\n"
+	own := "ssh_port = " + at[strings.LastIndex(at, ":")+1:] + "\n\n[[drive]]\nname = \"fast\"\nfolder = '" + filepath.Join(c.dir, "home") + "'\nkind = \"nvme\"\n"
 	if err := os.MkdirAll(filepath.Dir(c.file("agent.toml")), 0o700); err != nil {
 		t.Fatal(err)
 	}

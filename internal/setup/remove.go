@@ -95,6 +95,9 @@ func Uninstall(ctx context.Context, o Options) int {
 		s.say("%s", paused)
 	}
 	left = append(left, s.leaves(still)...)
+	if s.own.Direct != nil {
+		left = append(left, fmt.Sprintf("TCP port %d in the firewall, if it was opened for direct connections. To close it, an administrator types: %s", *s.own.Direct, closesDirect(*s.own.Direct)))
+	}
 	if s.own.HasJoined() {
 		left = append(left, fmt.Sprintf("its name at the controller. On your PC: dmc agent remove %s", s.own.Machine))
 	}
@@ -114,10 +117,12 @@ func Uninstall(ctx context.Context, o Options) int {
 // what lies beside them there may be of anybody. <seat> and <release> are the folders that only this program names so, see known.
 var ownFiles = append([]string{
 	"agent.toml", "agent.toml.lock", "agent.toml.[0-9]*.tmp", "key", "key." + anyText + ".tmp", "pause.json", "pause.json.[0-9]*.tmp",
-	"status.json", "status.json.tmp", "speed.json", "speed.json.tmp", "agent.log", "agent.log.old",
-	"dmc-agent.exe", "dmc-agent.new.exe", "dmc-agent.before.exe", "dmc-agent.before-[0-9]*.exe", "dmc-agent-removed-[0-9]*.exe", "dmc-agent.task.xml", "dmc-ssh.task.xml",
+	"update.json", "update.json.lock", "update.json.[0-9]*.tmp",
+	"status.json", "status.json.tmp", "speed.json", "speed.json.tmp", "speed.json.lock", "agent.log", "agent.log.old",
+	"dmc-agent.exe", "dmc-agent.new.exe", "dmc-agent.before.exe", "dmc-agent.before-[0-9]*.exe", "dmc-agent-removed-[0-9]*.exe", "dmc-agent.exe.back", "dmc-agent.task.xml", "dmc-ssh.task.xml",
 	"jobs/<seat>/where.json", "jobs/<seat>/where.json.tmp", "jobs/<seat>/where-s*.json", "jobs/<seat>/where-s*.json.tmp",
 	"jobs/<seat>/works", "jobs/<seat>/works-s*", "jobs/<seat>/lock", "jobs/<seat>/old",
+	"dmc-agent.new.exe.part",
 	"openssh/sshd_config", "openssh/host_key", "openssh/host_key.pub", "openssh/authorized_keys", "openssh/authorized_keys.tmp", "openssh/sshd.log",
 }, releaseFiles...)
 

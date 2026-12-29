@@ -16,6 +16,7 @@ type plan struct {
 	machines [][]Span // the table without its heading
 	hidden   int      // rows of machines that do not fit
 	reasons  [][]Span // of closed machines, in full
+	older    [][]Span // the agents that are older than the controller
 	empty    [2][][]Span
 	rows     [2]int // of each List
 	top      [2]int
@@ -27,7 +28,7 @@ type plan struct {
 
 // extra counts the rows that can be left out.
 func (p *plan) extra() int {
-	n := len(p.reasons) + len(p.details)
+	n := len(p.reasons) + len(p.older) + len(p.details)
 	if p.strays != nil {
 		n += len(p.strays) + 1
 	}
@@ -62,6 +63,10 @@ func (m Model) plan(width, height int) plan {
 			p.empty[l] = m.empty(List(l), width)
 			fixed += len(p.empty[l])
 		}
+	}
+	// An agent may stay older for weeks, so that is said only where nothing else needs the room.
+	if p.older = m.older(width); height-fixed-p.extra() < need[0]+need[1] {
+		p.older = nil
 	}
 	some := func(n int) int { return min(need[0], n) + min(need[1], n) }
 	for _, less := range []func(){
@@ -128,6 +133,7 @@ func (m Model) overview(width, height int) [][]Span {
 		add(m.machineHead(width))
 		add(p.machines...)
 		add(p.reasons...)
+		add(p.older...)
 		gap(p.blanks)
 		add(title(width, "Running", say(Dim, m.about(Running, &p))))
 		add(p.empty[Running]...)
@@ -258,7 +264,7 @@ func machineColumns(width int) []column {
 
 func (m Model) machineHead(width int) []Span { return table(machineColumns(width), nil)[0] }
 
-// machines returns the rows of the table, and the reasons that are too long for its last column.
+// machines returns the rows of the table, and what stands below it: the reasons that are too long for its last column.
 func (m Model) machines(width int) (rows, reasons [][]Span) {
 	cols := machineColumns(width)
 	var lines []line
@@ -268,7 +274,11 @@ func (m Model) machines(width int) (rows, reasons [][]Span) {
 		more := func(text string) {
 			reasons = append(reasons, flow(width, say(Text, v.Name+": "), say(Dim, text))...)
 		}
-		if reason != "" && view.Cells("Closed: "+reason) >= cols[len(cols)-1].width {
+		needs := v.Outdated && v.Update != "" && m.Away == nil
+		if needs {
+			more("its agent is " + v.Agent + ", needs " + v.Update)
+		}
+		if reason != "" && view.Cells("Closed: "+reason) >= cols[len(cols)-1].width && !(needs && reason == "its agent needs an update") {
 			more(reason)
 		}
 		if v.Untested && v.Closed != nil && m.Away == nil {
@@ -281,7 +291,7 @@ func (m Model) machines(width int) (rows, reasons [][]Span) {
 			}
 			more("paused too, until " + until)
 		}
-		// What belongs to the machine and not to one of its resources stands in its first row only.
+		// What belongs to the machine and not to one of its resources stands in its first row, and how fast the way to it is in the second.
 		name := row(strong(Text, v.Name))
 		if v.ID != "" {
 			name = row(say(Dim, v.ID+" "), name[0])
@@ -314,6 +324,9 @@ func (m Model) machines(width int) (rows, reasons [][]Span) {
 			if k > 0 {
 				name, where, ping = nil, nil, nil
 			}
+			if k == 1 {
+				where, ping = m.speed(v)
+			}
 			l := line{cells: [][]Span{name, where, ping, row(say(Text, r.unit)), row(left)}, faint: !v.Open || m.Away != nil}
 			if width >= full {
 				total, outside := row(say(Text, r.write(r.total))), row(say(Text, r.write(r.outside)))
@@ -332,6 +345,21 @@ func (m Model) machines(width int) (rows, reasons [][]Span) {
 		}
 	}
 	return table(cols, lines)[1:], reasons
+}
+
+// older names the agents to update. One that is too old for jobs is not among them: it stands with the reasons.
+func (m Model) older(width int) [][]Span {
+	var names []string
+	version := ""
+	for _, v := range m.Data.Machines {
+		if v.Update != "" && !v.Outdated {
+			names, version = append(names, v.Name+" ("+v.Agent+")"), v.Update
+		}
+	}
+	if names == nil || m.Away != nil {
+		return nil
+	}
+	return flow(width, say(Text, "Agents to update to "+version+": "), say(Dim, strings.Join(names, ", ")))
 }
 
 // ping is what the Overview says about the way to the agent of a machine.

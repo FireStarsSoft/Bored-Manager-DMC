@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +21,12 @@ import (
 // standThere is ssh to a computer that is a folder, $DMC_TEST_THERE. It becomes dmc-agent job itself, so its death is that of both.
 func standThere(args []string) int {
 	base := os.Getenv("DMC_TEST_THERE")
+	if code, yes := standShell(base, args); yes {
+		return code
+	}
+	if code, yes := standGauge(base, args); yes {
+		return code
+	}
 	if n := len(args); base == "" || n < 2 || args[n-2] != "linux-1" || args[n-1] != "~/.local/bin/dmc-agent job" && args[n-1] != `"%LocalAppData%\dmc-agent\dmc-agent.exe" job` {
 		fmt.Fprintf(os.Stderr, "ssh was called with %q\n", args)
 		return 254
@@ -30,8 +35,7 @@ func standThere(args []string) int {
 		fmt.Fprintln(os.Stderr, "Host key verification failed.")
 		return 255
 	}
-	pid := strconv.Itoa(os.Getpid())
-	if err := os.WriteFile(filepath.Join(base, "ssh-"+pid), nil, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(base, "ssh-"+tag(os.Getpid())), nil, 0o600); err != nil {
 		return 254
 	}
 	home := filepath.Join(base, "home")
@@ -41,6 +45,12 @@ func standThere(args []string) int {
 	if err := leashed(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 254
+	}
+	if old := os.Getenv(oldAgent); old != "" {
+		cmd := exec.Command(old, "job")
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		cmd.Run()
+		return cmd.ProcessState.ExitCode()
 	}
 	return standAgent([]string{"job"})
 }
@@ -100,14 +110,19 @@ func (d *desk) sshThere() {
 // thereWith has the drives of which the controller hears. What is really there says agent.toml.
 func (d *desk) thereWith(drives ...view.Drive) *place {
 	d.Helper()
-	d.sshThere()
-	d.controller()
-	f := d.fleet()
-	f.say("linux-1", func() wire.Report {
+	return d.thereSaying(func() wire.Report {
 		r := linux()
 		r.Readings[0].Drives = drives
 		return r
 	})
+}
+
+// thereSaying is thereWith for a whole report.
+func (d *desk) thereSaying(report func() wire.Report) *place {
+	d.Helper()
+	d.sshThere()
+	d.controller()
+	d.fleetWith(report)
 	d.until("linux-1 lists a drive", func() string {
 		for _, m := range d.queue().Machines {
 			if m.Name == "linux-1" && len(m.Drives) > 0 {
@@ -117,6 +132,9 @@ func (d *desk) thereWith(drives ...view.Drive) *place {
 		return "not yet"
 	})
 	c := &place{d.computer("there"), "test-" + strings.ToLower(rand.Text()[:8]), nil}
+	if old := os.Getenv(oldAgent); old != "" {
+		c.program = []string{old}
+	}
 	if runtime.GOOS == "windows" { // the holder becomes a child of it
 		c.agent = c.begin("run")
 		c.until("the agent there runs", func() string {
@@ -158,14 +176,13 @@ func (c *place) dmcAs(config string, args ...string) *process {
 	return c.watch(p)
 }
 
-// cutThere kills every ssh.
+// cutThere kills every ssh. The file of one that has ended stays, and its number may be that of another program by now.
 func (c *place) cutThere() {
 	c.Helper()
 	found, _ := filepath.Glob(filepath.Join(c.dir, "ssh-*"))
 	n := 0
 	for _, f := range found {
-		pid, _ := strconv.Atoi(strings.TrimPrefix(filepath.Base(f), "ssh-"))
-		if p, err := os.FindProcess(pid); err == nil && p.Kill() == nil {
+		if endTagged(strings.TrimPrefix(filepath.Base(f), "ssh-")) {
 			n++
 		}
 		os.Remove(f)
@@ -175,10 +192,10 @@ func (c *place) cutThere() {
 	}
 }
 
-// held is the state of the only command there whose output is kept, and "" when everything was taken.
+// held is the state of the command there whose output is kept, and "" when everything was taken.
 func (c *place) held() (state string) {
 	c.Helper()
-	found, _ := filepath.Glob(filepath.Join(c.dir, "home", "dmc-jobs", ".dmc", "test-*", "job.json"))
+	found, _ := filepath.Glob(filepath.Join(c.dir, "home", "dmc-jobs", ".dmc", "*", "job.json"))
 	for _, f := range found {
 		b, err := os.ReadFile(f)
 		var r struct{ State string }

@@ -31,6 +31,7 @@ func Build(n *Now, p Past, q wire.Read, from string) (*view.Answer, error) {
 	switch q.What {
 	case "machines", "queue", "job":
 		a.Machines, a.Runners, a.Strays = machines(n), runners(n, q.Project, from), list(n.Live.Strays)
+		a.Speeds = speeds(n)
 	}
 	switch q.What {
 	case "queue", "job", "mine":

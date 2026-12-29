@@ -2,10 +2,13 @@ package link
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,6 +24,10 @@ import (
 
 // The test program is also the stand-in for ssh. Its first arguments say so.
 func TestMain(m *testing.M) {
+	if what := os.Getenv("LINK_TEST_SSH"); what != "" && len(os.Args) > 1 && os.Args[1] == "-T" {
+		asSSH(what)
+		os.Exit(0)
+	}
 	if len(os.Args) > 2 && os.Args[1] == "stand-in" {
 		standIn(os.Args[2], os.Args[3:])
 		os.Exit(0)
@@ -57,8 +64,31 @@ func standIn(what string, args []string) {
 		wire.Write(os.Stdout, wire.KindWelcome, 0, welcome)
 		fmt.Fprintln(os.Stderr, "the network is gone")
 		os.Exit(255)
+	case "deaf": // a gateway that says yes to a key, and from then on reads nothing and does not care for the end of stdin
+		bufio.NewReader(os.Stdin).ReadString('\n')
+		wire.Write(os.Stdout, wire.KindAnswer, 0, wire.Answer{})
+		time.Sleep(time.Minute)
 	case "terminal":
 		terminal()
+	case "lives": // as long as its stdin, and the test sees that; with a word more it goes on for a minute
+		lives()
+		if len(args) > 0 {
+			time.Sleep(time.Minute)
+		}
+		io.Copy(io.Discard, os.Stdin)
+	case "gauge": // the other end of a measurement, behind a shell that talks; with a reason it does not measure
+		fmt.Print("Welcome to win-2\n{\"motd\":true}\n")
+		if _, err := GaugeHere(context.Background(), os.Stdin, os.Stdout, "9.9.9", strings.Join(args, " ")); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(69)
+		}
+	case "dmc": // that has an ssh, until it is killed
+		self, _ := os.Executable()
+		if _, err := ThereWith(context.Background(), "win-2", true, With{SSH: self}); err != nil {
+			fmt.Println(err)
+			os.Exit(1)
+		}
+		time.Sleep(time.Minute)
 	}
 }
 
@@ -213,6 +243,60 @@ func TestAProgramAfterItsStdin(t *testing.T) {
 	}
 }
 
+// As much as a job may have to carry, both ways at once.
+func TestEveryByteArrives(t *testing.T) {
+	conn, err := standInFor(t, "echo")(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	sent, got := sha256.New(), sha256.New()
+	const size = 16<<20 + 7
+	wrote := make(chan error, 1)
+	go func() {
+		_, err := io.CopyN(io.MultiWriter(conn, sent), rand.NewChaCha8([32]byte{1}), size)
+		conn.(Half).CloseWrite()
+		wrote <- err
+	}()
+	n, err := io.Copy(got, conn)
+	if wrong := <-wrote; n != size || err != nil || wrong != nil || !bytes.Equal(sent.Sum(nil), got.Sum(nil)) {
+		t.Errorf("%d bytes of %d, %v, %v", n, size, err, wrong)
+	}
+}
+
+// Somebody kills the ssh, or it ends by itself, while one side waits for its words and one for its ear.
+func TestNothingWaitsForAProgramThatHasGone(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tie := range []bool{false, true} {
+		p, err := startAs(exec.Command(self, "stand-in", "hang"), tie)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := bufio.NewReader(p).ReadString('\n'); err != nil {
+			t.Fatal(err)
+		}
+		over := make(chan error, 2)
+		go func() { _, err := p.Read(make([]byte, 1)); over <- err }()
+		go func() { _, err := p.Write(make([]byte, 4<<20)); over <- err }()
+		time.Sleep(100 * time.Millisecond) // both wait by now; if not, the test only shows less
+		p.cmd.Process.Kill()
+		for range 2 {
+			select {
+			case err := <-over:
+				if err == nil {
+					t.Error("it has worked, though nobody is there")
+				}
+			case <-time.After(20 * time.Second):
+				t.Error("somebody still waits after 20 s")
+			}
+		}
+		p.Close()
+	}
+}
+
 func TestTail(t *testing.T) {
 	var said tail
 	for i := range 5000 {
@@ -260,7 +344,7 @@ func TestThereArgs(t *testing.T) {
 		`linux-1 ~/.local/bin/dmc-agent job`:                   false,
 		`linux-1 "%LocalAppData%\dmc-agent\dmc-agent.exe" job`: true,
 	} {
-		got, err := thereArgs("linux-1", windows)
+		got, err := thereArgs("linux-1", Agent(windows)+" job", nil)
 		if text := strings.Join(got, " "); err != nil || !strings.HasSuffix(text, " -o ForwardX11=no "+want) || !strings.HasPrefix(text, "-T -o BatchMode=yes ") {
 			t.Errorf("%v, %s", err, text)
 		}

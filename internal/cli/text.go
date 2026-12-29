@@ -50,8 +50,8 @@ func machinesText(a *view.Answer, width int) string {
 		}
 		t = append(t, row)
 	}
-	return trouble(a) + table{{controllerLine(a)}}.fit(width) + "\n" + computerTable(a).fit(width) + "\n" + machineTable(a, true, narrow(width)).fit(width) + "\n" +
-		driveTable(a.Machines, width) + t.fit(width) + strayTable(a.Strays, width)
+	return trouble(a) + table{{controllerLine(a)}}.fit(width) + "\n" + computerTable(a).fit(width) + toUpdate(a, width) + "\n" + machineTable(a, true, narrow(width)).fit(width) + "\n" +
+		driveTable(a.Machines, width) + speedTable(a, width) + t.fit(width) + strayTable(a.Strays, width)
 }
 
 // controllerLine says where the controller runs and how many agents have a connection to it.
@@ -94,9 +94,9 @@ func computerTable(a *view.Answer) table {
 				row[5] = "inside " + cmp.Or(a.Machines[i].ID, m.Parent)
 			}
 		case !m.Gone():
-			row[5] = m.Agent + ", connected"
+			row[5] = m.Agent + ", connected" + age(a, m)
 		case m.Agent != "":
-			row[5] = m.Agent + ", silent"
+			row[5] = m.Agent + ", silent" + age(a, m)
 		}
 		t = append(t, row)
 	}
@@ -106,6 +106,47 @@ func computerTable(a *view.Answer) table {
 		}
 	}
 	return t
+}
+
+// age is what the table says behind the version of an agent that is not the one of the controller.
+func age(a *view.Answer, m *view.Machine) string {
+	switch {
+	case m.Update != "" && m.Outdated:
+		return ", needs " + m.Update
+	case m.Update != "":
+		return ", update to " + m.Update
+	case view.Older(a.Controller.Version, m.Agent):
+		return ", newer than the controller"
+	}
+	return ""
+}
+
+// toUpdate are the lines below the table that name the agents that are older than the controller, one for each way to update them. It is
+// empty when none is older.
+func toUpdate(a *view.Answer, width int) string {
+	var ways []string
+	names, old := map[string]string{}, map[string][]string{} // by the way; the first is empty where dmc agent update cannot do it
+	for i := range a.Machines {
+		m := &a.Machines[i]
+		if m.Update == "" {
+			continue
+		}
+		way := "Type: dmc agent update"
+		if hand := byHandOnly(a, m); hand != "" {
+			way = strings.ToUpper(hand[:1]) + hand[1:]
+		} else {
+			names[way] += " " + m.Name
+		}
+		if old[way] == nil {
+			ways = append(ways, way)
+		}
+		old[way] = append(old[way], m.Name+" ("+m.Agent+")")
+	}
+	var t table
+	for _, way := range ways {
+		t = append(t, []string{"Agents to update: " + strings.Join(old[way], ", ") + ". " + way + names[way]})
+	}
+	return t.fit(width)
 }
 
 // jobText is the text of dmc job: the page of the screen, without its first row and its keys. So both say the same.
@@ -370,6 +411,28 @@ func driveTable(machines []view.Machine, width int) string {
 	}
 	if len(t) == 1 {
 		return ""
+	}
+	return t.fit(width) + "\n"
+}
+
+// speedTable says how fast bytes get from one computer to another, and is empty when the controller names no way.
+func speedTable(a *view.Answer, width int) string {
+	if len(a.Speeds) == 0 {
+		return ""
+	}
+	t := table{{"From", "To", "Mbit/s", "Back", "Measured"}}
+	for _, s := range a.Speeds {
+		row := []string{s.From, cmp.Or(s.To, "controller"), "-", "-", s.Measured(a.Made)}
+		if s.Bits > 0 {
+			row[2] = view.Mbits(s.Bits)
+		}
+		if s.Back > 0 {
+			row[3] = view.Mbits(s.Back)
+		}
+		if s.Known() && s.To != "" && s.Job != "" && s.Why == "" { // there is no room for both, and to the controller no job matters
+			row[4] += ", before " + s.Job
+		}
+		t = append(t, row)
 	}
 	return t.fit(width) + "\n"
 }

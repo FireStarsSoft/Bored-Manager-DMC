@@ -24,7 +24,8 @@ one sees a machine that looks free and starts. Together they fill the memory, an
 - **It says why.** Every waiting job shows what has to end before it can start.
 - **It stays small.** One program, `dmc`, is the command, the controller, the agent and the terminal screen. Its
   connections go over the SSH you already have. Nothing listens on the network until you start [the door](#the-door), which
-  lets computers in that run `dmc-agent`, a program that is only an agent.
+  lets computers in that run `dmc-agent`, a program that is only an agent, or [direct connections](#faster-ways-for-the-data-of-a-job)
+  on such a computer.
 
 The controller is meant for Linux. Agents run on Linux and Windows, commands on both and inside WSL.
 
@@ -94,6 +95,7 @@ controller; only a key that is restricted to a role cannot use them, see [What i
 | `dmc mine --project <name>` | Lists the jobs of a project, with those that ended in the last 7 days |
 | `dmc history` | Lists jobs that have ended, and what they used |
 | `dmc probe` | Measures this computer; needs no controller |
+| `dmc test [machine]` | Sends a small job to a machine, or to all of them: see [Test a machine](#test-a-machine) |
 | `dmc lease`, `dmc wait <id>` | Only asks for a seat, for a script that cannot be put into one command; goes on waiting for it |
 | `dmc release <id>`, `dmc cancel <id>` | Gives a seat back; takes a waiting job out of the queue |
 | `dmc pause <machine>`, `dmc resume <machine>` | For the owner: no new job there; end of that |
@@ -245,8 +247,24 @@ is updated and restarted after a question. For a certain release, write its vers
 curl -fsSL https://raw.githubusercontent.com/FireStarsSoft/Bored-Manager-DMC/main/install.sh | sh -s -- v0.3.0
 ```
 
-With a door, put the two files of `dmc-agent` from the new release into its folder too
-([packaging](packaging/README.md) names it): until then it gives new computers the old one.
+From 0.4.0 on an agent can also change to a newer version by itself, once somebody has said yes. It tries whether the new
+program runs, waits until no job runs and nobody works there over SSH, and lets no new job come while it changes. A new
+version that gets no connection within a few minutes goes away again, and the one before comes back. `dmc-agent status` says
+how it stands, and `dmc-agent update cancel` takes the yes back. A yes counts for one file, for 24 hours, and until the agent
+starts again. There are three ways for the new program to get there:
+
+- **From the door.** Put the two files of `dmc-agent` from the new release into its folder
+  ([packaging](packaging/README.md) names it) just before you restart the controller; until then new computers get the old
+  one from there too. The controller then tells each older `dmc-agent` that the door has a newer one, and the computer there
+  shows it in the menu of its icon and in `dmc-agent status`. Nothing is loaded before somebody at that computer says yes, in
+  that menu or with `dmc-agent update`. When you put the versions of before back, a yes that still waits ends within some
+  minutes.
+- **From your computer,** with `dmc agent update <name>`, for a machine that takes jobs: see [The door](#the-door).
+- **By hand.** Put it beside the one that is installed, as `~/.local/bin/dmc-agent.new` on Linux and as `dmc-agent.new.exe` in
+  `%LocalAppData%\dmc-agent` on Windows, and say yes to it there with `dmc-agent update`.
+
+This changes the program only. When `dmc-agent status` then names something that the new version would set up in another way,
+`dmc-agent install` puts it right.
 
 To take the agent away, on Linux `~/.local/bin/dmc-agent uninstall`, and on Windows, in PowerShell:
 
@@ -322,6 +340,11 @@ The controller runs on one machine. On each other one an agent runs and connects
 connects to anything. `dmc machines` says which agents are connected, where each machine is, and how long
 the way to its agent and back takes. `Lost` means that nothing comes from that agent.
 
+`dmc machines` also names the agents that are older than the controller, and says what to type for each:
+`dmc agent update <name>`, or, for one that is too old for that command, what somebody does once by hand. They go on working
+and their machines take jobs. Only where it says `needs`, the machine takes no new job until its agent is updated: see
+[Update and remove](#update-and-remove).
+
 These lines in `machines.toml` are optional. A change of that file counts after a restart of the controller, which keeps
 running jobs.
 
@@ -348,22 +371,130 @@ is kept beside it. `dmc agent remove <name>` forgets its key, cuts its connectio
 when no job has a seat there; `dmc-agent uninstall` on that machine removes the agent. The files that the door needs are in
 [packaging](packaging/README.md).
 
+`dmc agent update <name>` brings a newer `dmc-agent` to a machine that takes jobs: over the SSH of its jobs, from
+`~/.config/dmc/agents` on your computer, where you have put the files of a release and their `SHA256SUMS`. It asks
+first, and then the agent there does [the rest](#update-and-remove). Without a name it lists the agents that are older than
+the controller.
+
 A machine that takes jobs needs an SSH server. On Windows `dmc-agent install` sets up one that only that computer itself
 can reach. On Linux it uses the one of the system; where there is none, it asks before it installs one, and that one
 listens on port 22 in every network of the computer.
 
-`dmc speedtest <name>` measures the way between the door and a machine behind it, in some 20 seconds: the speed in each
-direction and the round trip.
+`dmc speedtest <name>` measures a machine behind the door in some 25 seconds. First the door measures its way to that
+machine, the speed in each direction and the round trip, and then your computer measures its own way to it.
 
-- It is the way from the controller, not from the computer where you type.
+- The first part is the way from the controller, not from the computer where you type.
 - It is the speed of one encrypted TCP connection. Of each direction the first 2 seconds are left out and the next 6
   are counted, with at most 1 GB sent.
-- It takes speed from a job over there, and a job from it. So it refuses while a job has a seat there; `--force` measures
-  all the same.
+- It takes speed from a job on one of the two computers, and a job from it. So it refuses while a job has a seat there, and
+  stops when one gets a seat; `--force` measures all the same.
 - The door rests for a minute after each test, and `speed_gb_per_day` in `agent.toml` on that machine limits a day: 10 when
   it is not given, both directions together, and 0 allows none. `--force` does not change these two.
+- When only one part could be measured, that one is printed, and the exit code is 69.
 
 The door is made for one network: do not open its port to the internet.
+
+### Faster ways for the data of a job
+
+The data of `dmc run --there` to a machine behind the door goes through the controller, encrypted from end to end. Two
+settings can make that faster. Each is off until somebody turns it on. When such a way does not work, dmc says once why, and
+that command goes the usual way.
+
+**Another ssh, on your computer.** The one that comes with Windows can be slow. In `client.toml`, above `[agent]`:
+
+```
+ssh_for_jobs = 'C:\Program Files\Git\usr\bin\ssh.exe'
+```
+
+Only jobs use it. For a machine whose `ProxyCommand` is `dmc connect <name>` it goes to the controller by itself. Your
+`~/.ssh/config` stays as it is. Delete that line before you put an older dmc on your computer: that one refuses it.
+
+**A direct connection, when both computers are in one network.** Somebody types this on the machine that gets the jobs:
+
+```
+dmc-agent direct on            # --port 7444 is the usual one
+```
+
+- It prints the command that opens the firewall for this program, for an administrator to type. `dmc-agent direct status`
+  says what is known of that, and `dmc-agent direct off` turns it off again.
+- Within seconds the agent tells the controller that it is on, and from then on `dmc run --there` and `dmc attach` ask for the
+  direct way each time, which takes about as long as one more SSH login to the controller. While it is off, nobody asks, and
+  nothing is said about it. When it is on and does not work, one line says why. A job that has waited in the queue goes by
+  what the controller said when you typed its command.
+- The port is closed until your `dmc` asks through the door, which only the key of the owner can. Then it is open for 20
+  seconds, for the addresses of your computer only. Everybody else is cut off before a byte.
+- Behind it is the SSH server for jobs, with the same keys as before. Your ssh takes only the server key that it knows by the
+  `HostKeyAlias` of the machine, so another computer at that address gets nothing.
+- Only dmc of this version or a newer one can ask, on your computer and on the controller. Turn it off before you put an older
+  `dmc-agent` there: that one refuses `direct_port` in its `agent.toml`.
+
+### How fast the lines are
+
+`dmc machines` also says how fast bytes get from each agent to the controller, and from the machine on which a job was typed
+to the one on which it runs. Each way is measured for half a second: every 4 hours, after an agent has connected, and before
+the command of `dmc run` when the last figure is older than 30 minutes. That holds a job up by at most 5 seconds, and never
+makes it fail. When a line could not be measured before a job, no other job waits for it for 4 hours.
+
+Nothing is measured while another job has a seat on one of the two computers, and a measurement stops when one gets a seat.
+A machine is not measured from here when its runner has no `ssh`, or when an older dmc is there; `dmc machines` says why.
+
+The figure is what goes through one connection of the ssh that dmc starts, or through the door, and not what the cable could
+carry. `dmc speedtest` and a job with `--there` measure the way that the data of `dmc run --there` takes, also when that is
+one of the faster ones above. A job without `--there` is measured without the direct connection. Both figures stand in the same
+place: the last one counts, and for half an hour no other job measures again. A script that calls another ssh can get more: on
+Windows the one of Git Bash may send several times as fast. The figure decides nothing.
+
+`measure_speed = false` in `machines.toml` turns this off. Delete that line before you put a controller of before 0.4 back:
+that one refuses the file and does not start. `dmc speedtest <machine>` measures at once, also then, and its result takes the
+place of what was known. For a machine whose agent comes over SSH it measures the way from your computer, and for the name of
+your computer the way from there to the controller. Typed in WSL, that one is measured with the ssh of WSL, so it is only
+printed: the table keeps the figure of the agent. `speed_gb_per_day` counts what is measured over there with `dmc-agent`.
+
+### Test a machine
+
+`dmc test` sends a small job to each machine on the ways of every other job, and says where it does not get through. Any
+machine can be named, more than one too, and those inside it are tested with it:
+
+```
+dmc test                       # every runner that can be reached from here
+dmc test win-1 --quick         # the same as without --quick
+dmc test win-1 --full --image busybox@sha256:<digest>
+```
+
+**`--quick`** takes about a minute at most for each runner. It asks for a seat of 0.5 threads and 128 MiB, signs in, runs one
+command, looks at what comes back, and waits until the seat is free again.
+
+It signs in with the usual ssh. To a machine with `dmc-agent` the commands and their data then go as those of `dmc run --there`:
+over a direct connection when that is on there, and with `ssh_for_jobs` when `client.toml` names one. When one of these does not
+work, the test goes on over the next one, as a job does, and the result says which one it was and why. That is no failure. Only
+when they hang until the time of the test is over, it has failed, and the result says that no way had answered.
+
+**`--full`** does the same first. Then it waits up to two minutes for a second seat, of 2 threads and 1 GiB, and does what that
+machine has, in at most 10 minutes for all:
+
+| Step | What it looks at | Which machines |
+|---|---|---|
+| `data` | 64 MiB there and back, unchanged | with `dmc-agent` |
+| `load` | Whether `dmc job` shows the 2 threads and 512 MiB that it uses for 30 seconds | with `dmc-agent`, but not in WSL; Linux without it, when `systemd-run` is there |
+| `cut` | Its line breaks once, and all of the output comes all the same | with `dmc-agent` |
+| `stop` | A command that is told to end has ended within 25 seconds | with `dmc-agent` |
+| `container` | A container gets the limits of the seat, and a process in it that asks for more memory is killed | Linux and WSL whose runner has the label `docker` |
+| `clean` | No container and no unit of the job is left | all |
+
+- **It never loads an image.** `--image` names one with `sh` that is in the Docker of that machine already. Without it, or when
+  the image is not there, the step `container` is left out, and the machine counts as not tested. The name has to have its
+  digest, 64 digits behind `sha256:`, because only then it is the same image everywhere. Load it once, with `docker pull`;
+  `docker images --digests` shows the digest.
+- **It removes nothing, and leaves nothing.** Each test command ends by itself, and the container is started with `--rm`. What is
+  still there at the end is named, and the test has failed. Only the small records that `dmc-agent` keeps of every command stay
+  in its folders; it removes them itself after about a week. When `dmc test` is killed, wait two minutes: the next one then
+  gives its seat back.
+- It starts no WSL, opens no machine that is closed, and waits in the queue like every other job. The jobs are of the project
+  `dmc`, so a machine that is only for approved projects needs `dmc allow <machine> --project dmc --until <day>`.
+- It cannot be typed inside a `dmc run`.
+
+Exit code 0 means that every runner is ok, 1 that one has failed, and 75 that nothing has failed but something was busy or not
+tested. `--json` has every step. `dmc history --project dmc` lists the tests of before.
 
 ### A file for each machine
 

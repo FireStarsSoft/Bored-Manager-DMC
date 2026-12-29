@@ -53,7 +53,12 @@ func (c *Controller) listen(k *conn) {
 	if k.gate.Role == wire.Agent {
 		lines.Limit(wire.MostReport)
 	}
-	h, err := greeted(next())
+	first, err := next()
+	if k.gate.Role == wire.Agent && err == nil && first.Kind == wire.KindGauge {
+		c.second(k, first, next)
+		return
+	}
+	h, err := greeted(first, err)
 	if err == nil {
 		k.hello = h
 		if !c.on(c.deciding, func() { err = c.join(k) }) {
@@ -180,6 +185,7 @@ func (c *Controller) join(k *conn) error {
 			if older.gate.Role != k.gate.Role || older.hello.Machine != h.Machine {
 				return errors.New("another command has this name, with another key or on another machine")
 			}
+			c.lost(older)
 			older.bye(false, "a newer connection with the same name has taken its place")
 			delete(c.conns, older) // what it still says is not used
 		}
@@ -191,13 +197,17 @@ func (c *Controller) join(k *conn) error {
 	w := wire.Welcome{Proto: wire.Proto, Version: c.o.Version, Beat: t.Beat.Milliseconds(), Answer: t.Answer.Milliseconds(), Round: t.Refresh.Milliseconds(), Offset: c.o.Conf.Offset}
 	if !agent {
 		k.say(wire.KindWelcome, 0, w)
+		c.back(k)
 		return nil
 	}
+	c.live(func(l *board.Live) { delete(l.Gauges, h.Machine) }) // it may be another version now
 	w.Round, w.Refresh = max(leastRound, t.Refresh).Milliseconds(), t.Refresh.Milliseconds()
 	w.Watch = c.watched(h.Machine)
 	k.say(wire.KindWelcome, 0, w)
 	c.show(k) // also when there is none: the agent does not report before
-	c.agents(func(a map[string]board.Heard) { a[h.Machine] = board.Heard{Version: h.Version, At: c.o.Now()} })
+	c.agents(func(a map[string]board.Heard) {
+		a[h.Machine] = board.Heard{Version: h.Version, Outdated: k.outdated, At: c.o.Now()}
+	})
 	c.owe(store.Event{Time: c.now.Load().Made.UTC().Round(0), What: "agent", Machine: h.Machine, Text: h.Version})
 	c.settle()
 	c.o.Log(fmt.Sprintf("the agent on %s is here, version %s", h.Machine, h.Version))
@@ -206,6 +216,7 @@ func (c *Controller) join(k *conn) error {
 
 // leave forgets a connection that has ended, in the loop.
 func (c *Controller) leave(k *conn) {
+	c.lost(k)
 	if !c.conns[k] {
 		return // never welcomed, or replaced
 	}
@@ -276,7 +287,7 @@ func (c *Controller) seats(root string) []wire.Watch {
 			continue
 		}
 		w := wire.Watch{ID: j.ID, Project: j.Project, Machine: j.Machine, Given: view.Amount(j.Given), Containers: j.Containers, Compose: j.ComposeProject,
-			Name: j.Name, Started: shown(n, j.Started)}
+			Name: j.Name, Started: shown(n, j.Started), Gauge: slices.ContainsFunc(c.gauges.waits, func(o *gaugeWait) bool { return o.job == j.ID })}
 		if len(w.Containers) > 0 || w.Compose != "" {
 			w.Old = n.Side.Jobs[j.ID].Old
 			w.Look = w.Old == nil

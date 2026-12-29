@@ -74,6 +74,9 @@ func (m Model) detail(width int) [][]Span {
 	if j.Phase != view.PhaseQueued && j.Phase != view.PhaseParked && j.Why != "" {
 		about("Chosen Because", say(Text, j.Why))
 	}
+	if fast := between(a, j); fast != "" {
+		about("Speed", say(Text, fast))
+	}
 	if held {
 		about("To End It", say(Text, "dmc stop "+j.ID))
 	}

@@ -23,6 +23,7 @@ import (
 //	{"want":"who"}                       {"ok":true,"machines":[{"machine":"win-2","since":"...","reports":1,"stands":true,"carries":0}]}
 //	{"want":"carry","machine":"win-2"}   {"ok":true}, or {"ok":false,"why":"...","lacks":"agent"}
 //	{"want":"speed","machine":"win-2"}   {"ok":true}, then {"ok":true,"speed":{...}}; in place of each a no, as to carry
+//	{"want":"direct","machine":"win-2","from":["192.0.2.5"]}  {"ok":true,"at":"192.0.2.7:7444"}, or a no, as to carry
 //	{"want":"end","machine":"win-2"}     {"ok":true}
 //	{"want":"remove","machine":"win-2"}  {"ok":true}
 const SocketName = "door.sock"
@@ -32,6 +33,8 @@ type Ask struct {
 	Want    string `json:"want"`
 	Machine string `json:"machine,omitempty"`
 	Busy    bool   `json:"busy,omitempty"` // to speed: a job has a seat there, so the answer is no. The door says why, unless there is a better reason
+
+	From []string `json:"from,omitempty"` // to direct: the addresses of the computer that wants to come, see wire.Comers
 }
 
 // What the owner may want.
@@ -40,6 +43,7 @@ const (
 	AskWho    = "who"    // all machines that have joined
 	AskCarry  = "carry"  // a connection through the agent of this machine to the ssh server beside it
 	AskSpeed  = "speed"  // measure the way between the door and the agent of this machine
+	AskDirect = "direct" // the agent of this machine shall let a computer in without the door, for a moment
 	AskEnd    = "end"    // end the join code of this machine, so that nobody joins with it any more. It may have none
 	AskRemove = "remove" // forget the key of this machine and its code, and cut all that it has open. It may have none
 )
@@ -54,6 +58,7 @@ type Answer struct {
 	Machines []Machine `json:"machines,omitempty"`
 
 	Speed *speed.Result `json:"speed,omitempty"`
+	At    string        `json:"at,omitempty"` // to direct: where the agent listens now, as it says. Only the key of the ssh server there proves that it is that machine
 }
 
 // What can be missing on the way to a machine.
@@ -99,7 +104,7 @@ func (d *Door) hear(g *guest) {
 		g.refuse(g.conn, "the line is not what the door expects")
 		return
 	}
-	needs := ask.Want == AskCode || ask.Want == AskCarry || ask.Want == AskSpeed || ask.Want == AskEnd || ask.Want == AskRemove
+	needs := ask.Want == AskCode || ask.Want == AskCarry || ask.Want == AskSpeed || ask.Want == AskDirect || ask.Want == AskEnd || ask.Want == AskRemove
 	switch {
 	case needs && ask.Machine == "":
 		g.refuse(g.conn, ask.Want+" needs the name of a machine")
@@ -115,6 +120,8 @@ func (d *Door) hear(g *guest) {
 		d.call(g, ask.Machine, rest)
 	case ask.Want == AskSpeed:
 		d.speed(g, ask)
+	case ask.Want == AskDirect:
+		d.direct(g, ask)
 	case ask.Want == AskEnd:
 		d.endCode(ask.Machine)
 		g.finish(g.conn, Answer{OK: true})
@@ -125,7 +132,7 @@ func (d *Door) hear(g *guest) {
 			g.finish(g.conn, Answer{OK: true})
 		}
 	default:
-		g.refuse(g.conn, fmt.Sprintf("this door does not know what %.20q is. It knows %q, %q, %q, %q, %q and %q", ask.Want, AskCode, AskWho, AskCarry, AskSpeed, AskEnd, AskRemove))
+		g.refuse(g.conn, fmt.Sprintf("this door does not know what %.20q is. It knows %q, %q, %q, %q, %q, %q and %q", ask.Want, AskCode, AskWho, AskCarry, AskSpeed, AskDirect, AskEnd, AskRemove))
 	}
 }
 
@@ -191,7 +198,7 @@ func (d *Door) cut(machine string, no arrival) {
 	if m == nil {
 		return
 	}
-	for _, g := range slices.Concat(m.reports.in, m.stands.in) {
+	for _, g := range slices.Concat(m.reports.in, m.stands.in, m.gauges.in) {
 		g.cut()
 	}
 	for _, c := range m.calls {

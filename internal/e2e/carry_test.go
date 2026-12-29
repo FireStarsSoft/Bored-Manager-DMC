@@ -351,7 +351,7 @@ func TestTheSSHServerIsSilent(t *testing.T) {
 	d.standDoor(w, "15m")
 	ssh := d.echo("127.0.0.1:0")
 	address := ssh.l.Addr().String()
-	drive := conf.Drive{Name: "d", Folder: filepath.Join(d.dir, "jobs")}
+	drive := conf.Drive{Name: "d", Folder: filepath.Join(c.dir, "home", "jobs")} // elsewhere it would have to be on a drive of its own
 	if err := os.Mkdir(drive.Folder, 0o700); err != nil {
 		t.Fatal(err)
 	}

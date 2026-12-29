@@ -4,6 +4,8 @@
 utc_offset = "+00:00"     # for times of day on the screen
 refresh_ms = 1000         # how often agents report and screens are refreshed, in milliseconds; at least 100,
                           # and less than half of stale and holder_lost in [times], so below 7500 with the usual 15 s
+# measure_speed = false   # then no line between two computers is measured by itself, see dmc machines. A controller of before 0.4 does
+                          # not know this key and does not start with it
 # When one round of an agent takes longer than that, its reports come slower, and a seat whose work has ended is given back
 # later, never earlier.
 

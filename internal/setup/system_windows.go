@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -411,7 +412,56 @@ func (s *setup) clear(path string) (left []string, err error) {
 
 func (s *setup) leaves(context.Context) []string { return nil }
 
-func (s *setup) swapApart(context.Context, string) error { return errors.ErrUnsupported }
+// closesDirect is the command that takes back what a firewall was opened with for direct connections: the one of dmc-agent direct off. Package
+// agentcli has that, and may not be imported here.
+func closesDirect(int64) string {
+	return `netsh advfirewall firewall delete rule name="dmc-agent direct"`
+}
+
+func (s *setup) swapApart(context.Context, string, []byte) error { return errors.ErrUnsupported }
+
+// beginApart starts a program that stops the agent which starts it, and returns when it has ended.
+func (s *setup) beginApart(_ context.Context, program string, args ...string) error {
+	ended, err := s.System.Start(program, args...)
+	if err != nil {
+		return err
+	}
+	return ended()
+}
+
+func syncFolder(string) {} // NTFS writes down a new name by itself
+
+// startApart starts a program with a console of its own and without a window. It outlives the agent that starts it: /end of schtasks ends only the
+// first program of the task and with it the console of that, which was tried with a real task, and the guard of the agent lets go what its worker
+// starts, as with the programs that hold jobs.
+func startApart(program string, args ...string) (ended func() error, err error) {
+	c := exec.Command(program, args...)
+	c.Dir = filepath.Dir(program)
+	c.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW | windows.CREATE_NEW_PROCESS_GROUP}
+	if err := c.Start(); err != nil {
+		return nil, err
+	}
+	return c.Wait, nil
+}
+
+// serverLacks says what of the SSH server for jobs is not as this version would set it up.
+func (s *setup) serverLacks(ctx context.Context) []string {
+	if s.own.SSHPort == nil {
+		return nil
+	}
+	f, err := s.seen(ctx)
+	if err != nil || !f.some { // somebody has put another server into agent.toml, or nobody can tell
+		return nil
+	}
+	list := f.lacks()
+	switch {
+	case f.old != "" && !f.programs:
+		return []string{"The SSH server for jobs is of an older version"}
+	case len(list) > 0:
+		return []string{"The SSH server for jobs is not as this version sets it up: " + strings.Join(list, ", ")}
+	}
+	return nil
+}
 
 // takeTurn: see turn. It is a name that this process has for as long as it lives. Nobody owns it, because in Go no thread belongs to anybody.
 func takeTurn(target, _ string) (free func(), err error) {

@@ -112,6 +112,7 @@ type guest struct {
 // traffic is what one machine does here.
 type traffic struct {
 	reports, stands way
+	gauges          way // see gauge
 	calls           []*call
 }
 
@@ -129,7 +130,7 @@ func New(o Options) (*Door, error) {
 	}
 	d := &Door{o: o, key: key, pins: pins, open: map[*guest]bool{}, machines: map[string]*traffic{}, files: map[string]bool{}}
 	d.enter = func(ctx context.Context, machine string) (net.Conn, error) {
-		return link.Enter(ctx, o.Socket, wire.Gate{Role: wire.Agent, Machine: machine})
+		return link.Enter(ctx, o.Socket, wire.Gate{Role: wire.Agent, Machine: machine, Door: true})
 	}
 	return d, nil
 }
@@ -235,7 +236,7 @@ func (d *Door) leave(g *guest, how outcome) {
 	defer d.mu.Unlock()
 	d.stopWaiting(g)
 	for _, m := range d.machines {
-		for _, w := range []*way{&m.reports, &m.stands} {
+		for _, w := range []*way{&m.reports, &m.stands, &m.gauges} {
 			w.in = slices.DeleteFunc(w.in, func(o *guest) bool { return o == g })
 		}
 	}

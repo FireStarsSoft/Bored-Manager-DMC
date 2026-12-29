@@ -107,6 +107,7 @@ func Files(files host.Files, home string) host.Files {
 		files.Config = usual
 	}
 	files.Pause = filepath.Join(filepath.Dir(files.Config), filepath.Base(files.Pause)) // else a pause would stop nothing
+	files.Update = filepath.Join(filepath.Dir(files.Config), filepath.Base(files.Update))
 	return files
 }
 
@@ -322,13 +323,61 @@ func takeTurn(_, home string) (free func(), err error) {
 // start it again. One that has come to its end by itself, with 0 or 1, has left all as it has to be. When the agent runs or is gone, nothing happens.
 const afterUpdate = `-/bin/sh -c '[ "$EXIT_CODE" = exited ] && [ "$EXIT_STATUS" -le 1 ] || systemctl --user start ` + agentName + `.service'`
 
-// swapApart lets the new program take its place by itself. Then it does not matter that the session here can end with the agent.
-func (s *setup) swapApart(ctx context.Context, staged string) error {
+// updateUnit is the unit in which a program is changed.
+const updateUnit = agentName + "-update"
+
+// beginApart starts a program that stops the agent which starts it, and returns when it has ended.
+func (s *setup) beginApart(ctx context.Context, program string, args ...string) error {
+	s.System.Run(ctx, "systemctl", "--user", "reset-failed", updateUnit+".service") // as in swapApart
+	all := append([]string{"--user", "--quiet", "--unit=" + updateUnit, "--property=ExecStopPost=" + afterUpdate, program}, args...)
+	if _, err := s.System.Run(ctx, "systemd-run", all...); err != nil {
+		return err
+	}
+	began := time.Now()
+	for seen := began; ctx.Err() == nil; {
+		out, err := s.System.Run(ctx, "systemctl", "--user", "show", updateUnit+".service", "--property=ActiveState")
+		if state := strings.TrimPrefix(strings.TrimSpace(out), "ActiveState="); err == nil && (state == "inactive" || state == "failed") {
+			return nil
+		}
+		if err == nil {
+			seen = time.Now()
+		} else if time.Since(seen) > unseenMost {
+			return fmt.Errorf("nobody can see how the program of the update stands: %w", err)
+		}
+		pause := lookAgain
+		if time.Since(began) > unitMost { // most have stopped this agent by then
+			pause *= 10
+		}
+		time.Sleep(pause)
+	}
+	return ctx.Err()
+}
+
+// unseenMost is how long systemd may give only errors about the unit of an update. Only a test changes it.
+var unseenMost = time.Minute
+
+// syncFolder lets a new name in it outlive a power cut. An error says only that nobody knows that.
+func syncFolder(dir string) {
+	if f, err := os.Open(dir); err == nil {
+		f.Sync()
+		f.Close()
+	}
+}
+
+// startApart is not needed: see beginApart.
+var startApart func(program string, args ...string) (ended func() error, err error)
+
+// serverLacks: the SSH server here is one of the system, which keeps it up to date.
+func (s *setup) serverLacks(context.Context) []string { return nil }
+
+// swapApart lets the new program take its place by itself. Then it does not matter that the session here can end with the agent. mine is the hash
+// of the new program, which is this one.
+func (s *setup) swapApart(ctx context.Context, staged string, mine []byte) error {
 	program := staged
 	if program == "" {
 		program = s.target() // only its service changes
 	}
-	const unit = agentName + "-update"
+	const unit = updateUnit
 	s.say("%s", strings.TrimSpace(map[bool]string{true: "The repair", false: "The update"}[staged == ""]+
 		" goes on by itself now, also when this session ends. "+s.awaits(s.trial(staged, false), staged))) // the unit does not hear of a new code
 	os.Remove(wordsName(s.target())) // those of an update whose session was cut
@@ -344,7 +393,7 @@ func (s *setup) swapApart(ctx context.Context, staged string) error {
 		state := strings.TrimPrefix(strings.TrimSpace(out), "ActiveState=")
 		if err == nil && (state == "inactive" || state == "failed") {
 			if !s.take(0) { // what lies here is of the other one now
-				if s.lost = alike(s.Self, s.target()); s.lost {
+				if s.lost = has(s.target(), mine); s.lost {
 					return nil
 				}
 				return fmt.Errorf("nobody can tell here how the update has ended, because %s", takenThen)
@@ -570,10 +619,11 @@ func (s *setup) services() []string { return []string{agentName} }
 
 func (s *setup) belongings() (files, others []string) {
 	target := s.target()
-	files = []string{target, stagedName(target), wordsName(target)}
+	files = []string{target, stagedName(target), wordsName(target), backName(target)}
 	for n := range mostBefore {
 		files = append(files, beforeName(target, n))
 	}
+	files = append(files, host.PartName(stagedName(target)))
 	for _, path := range s.signsIn() {
 		if tray.Starts(path, target) {
 			files = append(files, path)
@@ -669,3 +719,7 @@ func (s *setup) leaves(ctx context.Context) (list []string) {
 	}
 	return list
 }
+
+// closesDirect is the command that takes back what a firewall was opened with for direct connections: the one of dmc-agent direct off. Package
+// agentcli has that, and may not be imported here.
+func closesDirect(port int64) string { return fmt.Sprintf("sudo ufw delete allow %d/tcp", port) }

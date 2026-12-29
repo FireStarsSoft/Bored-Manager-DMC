@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
@@ -19,6 +20,7 @@ type Files struct {
 	Key    string
 	Status string // status.json
 	Pause  string // pause.json, see conf.Pause
+	Update string // update.json, see conf.Update
 }
 
 // StatusFormat is the number of status.json. A new field does not change it.
@@ -43,7 +45,9 @@ type Status struct {
 	State   string    `json:"state"`
 	Since   time.Time `json:"since"`             // of the state; of Up: when the first report was used
 	Ping    int64     `json:"ping_us,omitempty"` // only when Up
-	Why     string    `json:"why,omitempty"`     // the connection is not there; or it is, and the controller does not use the last report
+	// Speed is that to the controller, as it was measured last. Absent: nothing was tried yet.
+	Speed *view.Speed `json:"speed,omitempty"`
+	Why   string      `json:"why,omitempty"` // the connection is not there; or it is, and the controller does not use the last report
 
 	Total  *view.Level `json:"total,omitempty"` // of this computer itself, without the machines inside it; absent: not measured yet
 	Used   *view.Level `json:"used,omitempty"`
@@ -59,6 +63,18 @@ type Status struct {
 	Paused      bool       `json:"paused,omitempty"`
 	PausedUntil *time.Time `json:"paused_until,omitempty"` // absent: until somebody resumes
 	WrongPause  string     `json:"wrong_pause,omitempty"`  // pause.json cannot be used, and that counts as a pause until somebody resumes
+
+	// Offer is a newer dmc-agent at the door, for as long as the controller says so. Nothing is loaded before somebody here has said yes.
+	Offer *Offer `json:"offer,omitempty"`
+	Loads *Loads `json:"loads,omitempty"` // somebody here has said yes, and the program cannot take its place yet
+
+	// The controller at the other end; only when Up.
+	ControllerVersion string `json:"controller_version,omitempty"`
+	ControllerProto   int    `json:"controller_protocol,omitempty"`
+
+	Update  *Renewing   `json:"update,omitempty"`  // a new version of dmc-agent that somebody here has agreed to
+	Updated *conf.Tried `json:"updated,omitempty"` // how the last one has ended
+	Lacks   []string    `json:"lacks,omitempty"`   // what is not as this version would set it up. dmc-agent install puts it right
 
 	Skipped []string `json:"skipped,omitempty"`    // in agent.toml, see conf.OwnAgent
 	Wrong   string   `json:"wrong_file,omitempty"` // agent.toml cannot be used as it is: the one before counts, if there was one

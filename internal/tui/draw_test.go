@@ -39,9 +39,11 @@ func hostile(t testing.TB) *view.Answer {
 	long := strings.Repeat(evil, 20)
 	free := int64(-5 << 30)
 	a.Controller.Trouble = long
+	a.Speeds = []view.Speed{{From: "win-1", Bits: 1 << 62, Back: 1 << 62, At: a.Made}, {From: "linux-1", Bits: -1, Why: long}, {From: long, To: long, Why: long}}
 	for i := range a.Machines {
 		m := &a.Machines[i]
 		m.Open, m.Refused = false, long
+		m.Agent, m.Update, m.Outdated = long, long, i%2 == 0
 		m.Closed = &view.Block{Kind: "trouble", Machine: m.Name, Why: long}
 		m.Free, m.Held.CPU, m.Outside.Mem = view.Level{CPU: -1 << 50, Mem: -1}, 1<<50, -7
 	}
@@ -320,6 +322,86 @@ func TestStatesOfMachines(t *testing.T) {
 	says(t, "only paused", Model{Data: a, Got: here, Now: here}.Draw(120, 40).Text(), "!!paused too", "!!not tested")
 	a.Controller.Trouble = "less than 200 MB are free"
 	says(t, "trouble of the controller", Model{Data: a, Got: here, Now: here}.Draw(80, 24).Text(), "The controller has a problem: less than 200 MB are free")
+}
+
+// The agents that are older have one row below the machines, in the tones of the other rows there, and their machines look as before.
+func TestAnAgentToUpdate(t *testing.T) {
+	a := answer(t, "job")
+	m := Model{Data: a, Got: here, Now: here}
+	before := m.Draw(120, 40).Text()
+	says(t, "none", before, "!!to update")
+	a.Machines[2].Update = "0.4.0"
+	for _, width := range []int{80, 120} {
+		says(t, fmt.Sprint(width), m.Draw(width, 40).Text(), "\nAgents to update to 0.4.0: linux-1 (0.1.0)\n")
+	}
+	s := m.Draw(120, 40)
+	if got := tone(t, s, "linux-1 (0.1.0)"); got != Dim {
+		t.Errorf("tone %d", got)
+	}
+	for _, row := range strings.Split(strings.TrimSpace(before), "\n")[1:8] {
+		says(t, "the table", s.Text(), row)
+	}
+	a.Machines[3].Update = "0.4.0"
+	says(t, "two", m.Draw(80, 40).Text(), "\nAgents to update to 0.4.0: linux-1 (0.1.0), lab-1 (0.1.0)\n")
+	m.Away = errors.New("cut")
+	says(t, "nobody knows", m.Draw(120, 40).Text(), "!!to update")
+}
+
+// An agent may stay older for weeks. So its row takes only room that is free: nothing else leaves the screen or moves up for it.
+func TestAnAgentToUpdateTakesNoRoom(t *testing.T) {
+	for _, d := range drawings {
+		if d.page != Overview {
+			continue
+		}
+		for _, width := range []int{80, 120} {
+			shown := 0
+			for h := 20; h <= 60; h++ {
+				m := d.model(t)
+				before := strings.Split(m.Draw(width, h).Text(), "\n")
+				for i := range m.Data.Machines {
+					if v := &m.Data.Machines[i]; v.Parent == "" {
+						v.Agent, v.Update = "0.3.1", "0.4.0"
+					}
+				}
+				after := strings.Split(m.Draw(width, h).Text(), "\n")
+				if at := slices.IndexFunc(after, func(r string) bool { return strings.HasPrefix(r, "Agents to update") }); at >= 0 {
+					shown++
+					after = slices.Delete(after, at, at+1)
+					keys := slices.IndexFunc(after, func(r string) bool { return strings.Contains(r, "q Quit") })
+					after = slices.Insert(after, keys, "")
+				}
+				if !slices.Equal(after, before) {
+					t.Errorf("%s, %d x %d: more than its own row has changed:\n%s\nwithout it:\n%s", d.name, width, h, strings.Join(after, "\n"), strings.Join(before, "\n"))
+					break
+				}
+			}
+			if (shown > 0) != (d.name != "down") {
+				t.Errorf("%s, width %d: shown at %d heights", d.name, width, shown)
+			}
+		}
+	}
+
+	m := drawings[1].model(t)
+	m.Data.Machines[2].Update = "0.4.0"
+	says(t, "other load", m.Draw(80, 30).Text(), "Without a Seat", "shop-stack 14")
+	m.Data.Machines[0].Open, m.Data.Machines[0].Closed = false, &view.Block{Kind: "trouble", Machine: "win-1", Why: "win-1: Docker does not answer since the last start"}
+	says(t, "a closed machine", m.Draw(80, 26).Text(), "\nwin-1: Docker does not answer since the last start\n")
+}
+
+// A machine that is closed because its agent is too old says so once, and with the version that it needs.
+func TestAnAgentThatIsTooOld(t *testing.T) {
+	a := answer(t, "job")
+	v := &a.Machines[2]
+	v.Update, v.Outdated, v.Open = "0.4.0", true, false
+	v.Closed = &view.Block{Kind: "trouble", Machine: "linux-1", Why: "linux-1: its agent needs an update"}
+	m := Model{Data: a, Got: here, Now: here}
+	for _, width := range []int{80, 120} {
+		says(t, fmt.Sprint(width), m.Draw(width, 40).Text(), "\nlinux-1: its agent is 0.1.0, needs 0.4.0\n", "!!\nlinux-1: its agent needs an update", "!!Agents to update")
+	}
+	v.Closed.Why = "linux-1: Docker does not answer"
+	says(t, "another reason", m.Draw(120, 40).Text(), "\nlinux-1: Docker does not answer\n", "\nlinux-1: its agent is 0.1.0, needs 0.4.0\n")
+	m.Away = errors.New("cut")
+	says(t, "nobody knows", m.Draw(120, 40).Text(), "!!its agent is")
 }
 
 func TestJobsInTheLists(t *testing.T) {

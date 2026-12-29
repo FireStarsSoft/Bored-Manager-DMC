@@ -681,8 +681,8 @@ func TestList(t *testing.T) {
 }
 
 // The person at that computer: every command of the job at once, over a way that has no ssh in it.
+// Not beside others: Here goes into the folder of the job with this whole process, and what another test starts in that moment stays in it.
 func TestStopHere(t *testing.T) {
-	t.Parallel()
 	p := newPlace(t, nil)
 	if was, err := os.Getwd(); err != nil {
 		t.Fatal(err)
@@ -721,4 +721,36 @@ func TestStopHere(t *testing.T) {
 	d.Stop()
 	d.Stop()
 	d.Wait()
+}
+
+// Something else about the command changes in the moment in which it ends. The end still does not get to the disk before its output.
+func TestTheEndWaitsForTheOutput(t *testing.T) {
+	t.Parallel()
+	o := Options{Config: filepath.Join(t.TempDir(), "agent.toml"), Times: DefaultTimes()}
+	dir := t.TempDir()
+	h := o.holder(dir, record{Hold: Language, State: running})
+	says := func(want string) {
+		t.Helper()
+		if err := h.save(); err != nil {
+			t.Fatal(err)
+		}
+		if r, err := readRecord(dir); err != nil || r.State != want {
+			t.Errorf("%q, %v", r.State, err)
+		}
+	}
+	says(running)
+	for _, name := range []string{fileOut, fileErr} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.sync = func(*os.File) error {
+		says(running)
+		return nil
+	}
+	h.finish(State{What: Ended, Exit: 7})
+	<-h.written
+	if r, err := readRecord(dir); err != nil || r.State != Ended {
+		t.Errorf("%q, %v", r.State, err)
+	}
 }

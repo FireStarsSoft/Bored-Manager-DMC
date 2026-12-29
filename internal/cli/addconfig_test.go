@@ -44,6 +44,9 @@ func (y *yard) realSSH(at func(n int)) {
 
 func (y *yard) config() string { return filepath.Join(y.home, ".ssh", "config") }
 
+// spare is the first copy of it.
+func (y *yard) spare() string { return filepath.Join(y.home, ".ssh", ".config.before-dmc") }
+
 // has checks what is in ~/.ssh beside the keys, by name and content.
 func (y *yard) has(want map[string]string) {
 	y.Helper()
@@ -108,8 +111,8 @@ func TestTheEntryIsAdded(t *testing.T) {
 			is, _ := os.Stat(y.config())
 			out, errs, code := y.add("win-2", adds...)
 			see(t, out, "  Host win-2\n    User anna\n") // it is shown all the same
-			see(t, errs, "Add this to ", "  1  Add it for me. The file from before is kept as config.before-dmc\n  2  I have added it myself\nYour choice: ",
-				"Added to "+y.config()+". The one from before is "+y.config()+".before-dmc.\n", "win-2 is open for jobs")
+			see(t, errs, "Add this to ", "  1  Add it for me. The file from before is kept as .config.before-dmc\n  2  I have added it myself\nYour choice: ",
+				"Added to "+y.config()+". The one from before is "+y.spare()+".\n", "win-2 is open for jobs")
 			unseen(t, errs, "press Enter", "by hand")
 			if code != codeOK {
 				t.Fatalf("exit code %d\n%s", code, errs)
@@ -118,14 +121,14 @@ func TestTheEntryIsAdded(t *testing.T) {
 			if c.before == crlf {
 				part = strings.ReplaceAll(part, "\n", "\r\n")
 			}
-			y.has(map[string]string{"config": c.above + part + c.below, "config.before-dmc": c.before})
+			y.has(map[string]string{"config": c.above + part + c.below, ".config.before-dmc": c.before})
 			if about("other") != other || about("host.example") != none {
 				t.Error("ssh goes another way to other computers now")
 			}
 			if now, _ := os.Stat(y.config()); !os.SameFile(is, now) || is.Mode() != now.Mode() {
 				t.Error("it is not the same file any more")
 			}
-			if copied, err := os.Stat(y.config() + ".before-dmc"); err != nil || runtime.GOOS != "windows" && copied.Mode().Perm() != 0o600 {
+			if copied, err := os.Stat(y.spare()); err != nil || runtime.GOOS != "windows" && copied.Mode().Perm() != 0o600 {
 				t.Errorf("the copy: %v", err)
 			}
 			// The next run finds it, and asks nothing.
@@ -145,7 +148,7 @@ func TestTheEntryWithoutAnAccount(t *testing.T) {
 	if _, errs, code := y.add("win-2", adds...); code != codeOK {
 		t.Errorf("exit code %d\n%s", code, errs)
 	}
-	y.has(map[string]string{"config": "User bob\n" + strings.Replace(y.part("win-2"), "  User anna\n", "", 1), "config.before-dmc": "User bob\n"})
+	y.has(map[string]string{"config": "User bob\n" + strings.Replace(y.part("win-2"), "  User anna\n", "", 1), ".config.before-dmc": "User bob\n"})
 }
 
 func TestTheEntryWithoutAFile(t *testing.T) {
@@ -163,14 +166,14 @@ func TestTheEntryWithoutAFile(t *testing.T) {
 	for i, name := range []string{"win-3", "win-4"} {
 		before, _ := os.ReadFile(y.config())
 		y.onCode = func(y *yard) { y.join(name) }
-		copied := "config.before-dmc" + []string{"", "-2"}[i]
+		copied := ".config.before-dmc" + []string{"", "-2"}[i]
 		_, errs, code := y.add(name, adds...)
 		see(t, errs, "is kept as "+copied+"\n", "The one from before is "+filepath.Join(filepath.Dir(y.config()), copied)+".\n")
 		if is, _ := os.ReadFile(filepath.Join(filepath.Dir(y.config()), copied)); code != codeOK || string(is) != string(before) {
 			t.Errorf("exit code %d, the copy has\n%s", code, is)
 		}
 	}
-	y.has(map[string]string{"config": y.part("win-4") + y.part("win-3") + y.part("win-2"), "config.before-dmc": string(first), "config.before-dmc-2": y.part("win-3") + y.part("win-2")})
+	y.has(map[string]string{"config": y.part("win-4") + y.part("win-3") + y.part("win-2"), ".config.before-dmc": string(first), ".config.before-dmc-2": y.part("win-3") + y.part("win-2")})
 }
 
 // ~/.ssh itself is not there either: the key is in another folder.
@@ -418,7 +421,7 @@ func TestSomebodyChangesTheFile(t *testing.T) {
 		"makes one during the question":  {"", 2, false, func(*yard) map[string]string { return map[string]string{"config": his} }, "Somebody has changed "},
 		"makes one before it is written": {"", 0, false, func(*yard) map[string]string { return map[string]string{"config": his} }, " cannot be written: "},
 		"before it is put back": {"Port 7\n", 3, true, func(*yard) map[string]string {
-			return map[string]string{"config": his, "config.before-dmc": "Port 7\n"}
+			return map[string]string{"config": his, ".config.before-dmc": "Port 7\n"}
 		}, " stays as it is now: somebody has changed it meanwhile. To undo it, take out the part from the line # dmc agent add win-2 to the next empty line. The file from before is "},
 		"before the new one is taken away": {"", 3, true, func(*yard) map[string]string { return map[string]string{"config": his} }, " stays as it is now: somebody has changed it meanwhile."},
 	} {
@@ -435,7 +438,7 @@ func TestSomebodyChangesTheFile(t *testing.T) {
 			_, errs, code := y.add("win-2", adds...)
 			see(t, errs, "Add it for me", c.says)
 			if c.has == nil { // the change is a part of what is written
-				y.has(map[string]string{"config": "Port 7\n" + y.part("win-2") + "Host his\n", "config.before-dmc": his})
+				y.has(map[string]string{"config": "Port 7\n" + y.part("win-2") + "Host his\n", ".config.before-dmc": his})
 				if code != codeOK {
 					t.Errorf("exit code %d", code)
 				}
@@ -450,7 +453,7 @@ func TestSomebodyChangesTheFile(t *testing.T) {
 	}
 	// Something takes the name of the copy, or a link comes in the place of the file.
 	for name, does := range map[string]func(y *yard) error{
-		"a copy": func(y *yard) error { y.write("home/.ssh/config.before-dmc", "his"); return nil },
+		"a copy": func(y *yard) error { y.write("home/.ssh/.config.before-dmc", "his"); return nil },
 		"a link": func(y *yard) error {
 			y.write("home/shared", "Port 7\n")
 			os.Remove(y.config())
@@ -472,7 +475,7 @@ func TestSomebodyChangesTheFile(t *testing.T) {
 		see(t, errs, " cannot be written: ", "Nothing was changed.", byHand)
 		want := map[string]string{"config": "Port 7\n"}
 		if name == "a copy" {
-			want["config.before-dmc"] = "his"
+			want[".config.before-dmc"] = "his"
 		} else if b, _ := os.ReadFile(filepath.Join(y.home, "shared")); string(b) != "Port 7\n" {
 			t.Errorf("the file behind the link has %q", b)
 		}
@@ -514,7 +517,7 @@ func TestTheEntryIsPutBack(t *testing.T) {
 				want := map[string]string{}
 				if before != "none" {
 					y.write("home/.ssh/config", before)
-					want = map[string]string{"config": before, "config.before-dmc": before}
+					want = map[string]string{"config": before, ".config.before-dmc": before}
 				}
 				ctx, stop := context.WithCancel(context.Background())
 				defer stop()
@@ -542,7 +545,7 @@ func TestTheEntryIsPutBack(t *testing.T) {
 				if !strings.Contains(seen, "Host win-2") {
 					t.Fatalf("it was not written: %q\n%s", seen, errs)
 				}
-				see(t, errs, "Added to ", says, map[bool]string{true: y.config() + " is taken away again.\n", false: y.config() + " has the text from before again. The copy " + y.config() + ".before-dmc stays too.\n"}[before == "none"])
+				see(t, errs, "Added to ", says, map[bool]string{true: y.config() + " is taken away again.\n", false: y.config() + " has the text from before again. The copy " + y.spare() + " stays too.\n"}[before == "none"])
 				if name == "Ctrl+C" {
 					see(t, errs, "Stopped. What is done stays")
 					unseen(t, errs, "press Enter", "by hand")
@@ -606,7 +609,7 @@ func TestTheWritingFails(t *testing.T) {
 	defer func() { writeAt = usual }()
 	for good, want := range map[int]map[string]string{ // so many bytes are written before each error
 		1: {"config": before},
-		2: {"config": "# dt other\n  Port 2222\n", "config.before-dmc": before},
+		2: {"config": "# dt other\n  Port 2222\n", ".config.before-dmc": before},
 	} {
 		y := newYard(t)
 		y.realSSH(nil)
@@ -623,7 +626,7 @@ func TestTheWritingFails(t *testing.T) {
 		if good == 1 {
 			see(t, errs, y.config()+" cannot be written: no space left on device. Nothing was changed.\n", byHand)
 		} else {
-			see(t, errs, y.config()+" could be written only in part: no space left on device", ". The file from before is "+y.config()+".before-dmc: put it back.\n", byHand)
+			see(t, errs, y.config()+" could be written only in part: no space left on device", ". The file from before is "+y.spare()+": put it back.\n", byHand)
 		}
 		unseen(t, errs, "Added to")
 		if code != codeAway || n != 2 {
@@ -727,5 +730,5 @@ func TestAMarkAtTheStartOfTheFile(t *testing.T) {
 	if _, errs, code := y.add("win-2", adds...); code != codeOK {
 		t.Errorf("exit code %d\n%s", code, errs)
 	}
-	y.has(map[string]string{"config": "\xef\xbb\xbf" + y.part("win-2") + "Host *\n  User bob\n", "config.before-dmc": "\xef\xbb\xbfHost *\n  User bob\n"})
+	y.has(map[string]string{"config": "\xef\xbb\xbf" + y.part("win-2") + "Host *\n  User bob\n", ".config.before-dmc": "\xef\xbb\xbfHost *\n  User bob\n"})
 }

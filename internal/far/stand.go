@@ -62,6 +62,8 @@ func (w Way) Stand(ctx context.Context, k *Carrier, say func(string)) {
 // wait hears what the door says, until one side has gone.
 func (w Way) wait(ctx context.Context, c *conn, k *Carrier) error {
 	defer context.AfterFunc(ctx, func() { c.NetConn().Close() })()
+	g := newGate(ctx, w, k, c.NetConn().LocalAddr())
+	defer g.close() // nobody can ask any more, and this computer may be in another network by now
 	answers, gone, silent := make(chan wire.DoorLine, mostNo), make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(silent)
@@ -102,6 +104,16 @@ func (w Way) wait(ctx context.Context, c *conn, k *Carrier) error {
 				k.take(ctx, w, line.Token, no)
 			case line.Do == wire.DoSpeed && k.Meter != nil:
 				k.Meter.take(ctx, w, line, &k.all, no)
+			case line.Do == wire.DoDirect && k.Direct != nil:
+				at, why := g.open(line.From)
+				if why != "" {
+					no(why)
+					continue
+				}
+				select {
+				case answers <- wire.DoorLine{At: at.String(), Token: line.Token}:
+				default:
+				}
 			default:
 				no(declines(line.Do))
 			}

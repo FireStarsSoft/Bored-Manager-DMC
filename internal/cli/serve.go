@@ -16,6 +16,7 @@ import (
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/controller"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/host"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/link"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/site"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/store"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
@@ -26,6 +27,7 @@ func controllerMain(cmd command, args []string, s streams) int {
 	config := f.String("config", "", "`file` with the machines; ~/.config/dmc/machines.toml when not given")
 	dir := f.String("dir", "", "`folder` for the state and the history; ~/.local/share/dmc when not given")
 	socket := f.String("socket", "", "`path` where commands and agents connect; in the folder of this session when not given")
+	agents := f.String("agents", "", "`folder` with the programs that the door gives away: older agents hear of a newer one there; ~/.local/share/dmc-door/agents when not given")
 	fresh := f.Bool("new-state", false, "start with an empty queue when the stored state is damaged; one that is whole is used all the same")
 	if _, code, ok := cmd.parse(f, args, s); !ok {
 		return code
@@ -56,7 +58,7 @@ func controllerMain(cmd command, args []string, s streams) int {
 	defer free()
 	say := logger(s.errs)
 	c, err := controller.New(controller.Options{Conf: machines, Store: files, Version: host.Version, Now: time.Now, Log: say, NewState: *fresh,
-		Untested: func() ([]string, error) { return conf.Untested(*config) }})
+		Untested: func() ([]string, error) { return conf.Untested(*config) }, Program: shelf(*agents)})
 	if err != nil {
 		s.say("%v", err)
 		return codeAway
@@ -71,6 +73,7 @@ func controllerMain(cmd command, args []string, s streams) int {
 	say(fmt.Sprintf("controller %s listens on %s", host.Version, *socket))
 	var agent sync.WaitGroup
 	if machines.Here != "" {
+		own.Link = conf.Link{} // it does not go the way of client.toml
 		agent.Go(func() {
 			if err := host.Run(ctx, machines.Here, own, inside(ctx, c.Attach), say); err != nil {
 				say("the agent of the controller has ended: " + err.Error())
@@ -84,6 +87,18 @@ func controllerMain(cmd command, args []string, s streams) int {
 		return codeAway
 	}
 	return codeOK
+}
+
+// shelf says which programs the door gives away. Without a place for them it is nil: that is no reason not to work.
+func shelf(folder string) func(kind string) (size int64, sum string) {
+	if folder == "" {
+		s, err := site.Here(host.Version)
+		if err != nil {
+			return nil
+		}
+		folder = s.Agents
+	}
+	return site.NewShelf(folder).Program
 }
 
 // ownAgent is for a controller that measures its own machine.
