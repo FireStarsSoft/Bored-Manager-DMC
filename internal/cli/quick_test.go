@@ -749,7 +749,7 @@ func TestQuickGoesTheWaysOfAJob(t *testing.T) {
 		}, tried: "fast past dmc", never: true, why: "command: not over within 35 s", steps: "controller=ok seat=ok way=ok command=failed back=ok", more: noFast + "nothing has answered in 20 s. Until then no way there had answered."},
 		"every way hangs": {direct: true, fast: true, change: func(w *tries) {
 			w.silent["fast direct"], w.silent["usual ssh direct"], w.silent["fast past dmc"] = true, true, true
-		}, tried: looked + "fast direct, look 192.0.2.7:7444, usual ssh direct, fast past dmc", never: true, why: "command: not over when the 55 s for the whole test were",
+		}, tried: looked + "fast direct, look 192.0.2.7:7444, usual ssh direct, fast past dmc", never: true, why: "command: not over when the 54 s for the whole test were",
 			steps: "controller=ok seat=ok way=ok command=failed back=skipped", more: noDirect + "nothing has answered in 20 s. Until then no way there had answered."},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -763,7 +763,8 @@ func TestQuickGoesTheWaysOfAJob(t *testing.T) {
 				}
 				usual := newDesk
 				newDesk = func() (*desk, error) { d, err := usual(); d.conf = client; return d, err }
-				quickTimes = quickLimits{all: 55 * time.Second, seat: 20 * time.Second, way: 15 * time.Second, command: 15 * time.Second, back: 20 * time.Second, look: 500 * time.Millisecond}
+				// With 55 s the time of the command, for three ways, would be over in the same moment as that of the whole test.
+				quickTimes = quickLimits{all: 54 * time.Second, seat: 20 * time.Second, way: 15 * time.Second, command: 15 * time.Second, back: 20 * time.Second, look: 500 * time.Millisecond}
 				w := newTries(t, c.direct, c.fast)
 				if c.change != nil {
 					c.change(w)
