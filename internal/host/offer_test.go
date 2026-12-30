@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -84,7 +85,8 @@ func TestTheOfferInTheStatus(t *testing.T) {
 type loads struct {
 	*Bringer
 	to    string
-	calls []time.Duration // when it was asked
+	mu    sync.Mutex
+	calls []time.Duration // when it was asked. Guarded by mu
 	says  func(ctx context.Context, to io.Writer) error
 }
 
@@ -92,10 +94,19 @@ func newLoads(t *testing.T) *loads {
 	l := &loads{to: filepath.Join(t.TempDir(), "dmc-agent.new.exe")}
 	began := time.Now()
 	l.Bringer = &Bringer{Load: func(ctx context.Context, _ wire.Offer, to io.Writer) error {
+		l.mu.Lock()
 		l.calls = append(l.calls, time.Since(began).Round(time.Second))
+		l.mu.Unlock()
 		return l.says(ctx, to)
 	}}
 	return l
+}
+
+// asked is when the door was asked so far.
+func (l *loads) asked() []time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.calls)
 }
 
 func (l *loads) files(t *testing.T) (list string) {
@@ -131,13 +142,13 @@ func TestBringTheProgram(t *testing.T) {
 			t.Errorf("it begins: %+v", got)
 		}
 		time.Sleep(5 * time.Second)
-		if got := l.Bring(t.Context(), o, nil, l.to); got != (Brought{}) || len(l.calls) != 1 {
-			t.Errorf("half way, and the controller is away: %+v, %v", got, l.calls)
+		if got := l.Bring(t.Context(), o, nil, l.to); got != (Brought{}) || len(l.asked()) != 1 {
+			t.Errorf("half way, and the controller is away: %+v, %v", got, l.asked())
 		}
 		time.Sleep(6 * time.Second)
 		for range 3 {
-			if got := l.Bring(t.Context(), o, &o, l.to); got != (Brought{Here: true}) || len(l.calls) != 1 {
-				t.Errorf("it is here: %+v, %v", got, l.calls)
+			if got := l.Bring(t.Context(), o, &o, l.to); got != (Brought{Here: true}) || len(l.asked()) != 1 {
+				t.Errorf("it is here: %+v, %v", got, l.asked())
 			}
 		}
 		if b, err := os.ReadFile(l.to); err != nil || !bytes.Equal(b, file) || l.files(t) != "dmc-agent.new.exe" {
@@ -172,12 +183,12 @@ func TestALoadThatFailsIsTriedAgain(t *testing.T) {
 			synctest.Wait()
 		}
 		want := []time.Duration{0, time.Minute, 6 * time.Minute, 36 * time.Minute, 66 * time.Minute, 96 * time.Minute}
-		if len(l.calls) != len(want) {
-			t.Fatalf("tried at %v, want %v", l.calls, want)
+		if len(l.asked()) != len(want) {
+			t.Fatalf("tried at %v, want %v", l.asked(), want)
 		}
 		for i := range want {
-			if d := l.calls[i] - want[i]; d < 0 || d > 15*time.Second {
-				t.Errorf("tried at %v, want %v", l.calls, want)
+			if d := l.asked()[i] - want[i]; d < 0 || d > 15*time.Second {
+				t.Errorf("tried at %v, want %v", l.asked(), want)
 			}
 		}
 		if last.Here || last.Changed || last.Why != "the file from the door is not the one that was offered" || last.Next.IsZero() {
@@ -187,11 +198,11 @@ func TestALoadThatFailsIsTriedAgain(t *testing.T) {
 			t.Errorf("it leaves %q", got)
 		}
 		// Another yes begins at once.
-		n := len(l.calls)
+		n := len(l.asked())
 		l.End()
 		l.Bring(t.Context(), o, &o, l.to)
 		synctest.Wait()
-		if len(l.calls) != n+1 {
+		if len(l.asked()) != n+1 {
 			t.Error("after End it still waits")
 		}
 	})
@@ -229,8 +240,8 @@ func TestTheFileAtTheDoorIsAnotherOne(t *testing.T) {
 				return ctx.Err()
 			}
 		}
-		if got := l.Bring(t.Context(), o, &other, l.to); !got.Changed || len(l.calls) != 0 {
-			t.Errorf("before: %+v, %v", got, l.calls)
+		if got := l.Bring(t.Context(), o, &other, l.to); !got.Changed || len(l.asked()) != 0 {
+			t.Errorf("before: %+v, %v", got, l.asked())
 		}
 		l.Bring(t.Context(), o, &o, l.to)
 		time.Sleep(5 * time.Second)
@@ -285,8 +296,8 @@ func TestNoRoomForTheProgram(t *testing.T) {
 		l.Room = func() error { return errors.New("5 MB are free") }
 		l.Bring(t.Context(), o, &o, l.to)
 		synctest.Wait()
-		if got := l.Bring(t.Context(), o, &o, l.to); got.Why != "5 MB are free" || len(l.calls) != 0 {
-			t.Errorf("%+v, %v", got, l.calls)
+		if got := l.Bring(t.Context(), o, &o, l.to); got.Why != "5 MB are free" || len(l.asked()) != 0 {
+			t.Errorf("%+v, %v", got, l.asked())
 		}
 	})
 }
@@ -484,8 +495,8 @@ func TestAFileThatIsOfNoUse(t *testing.T) {
 		l.Bring(t.Context(), o, &o, l.to)
 		synctest.Wait()
 		for range 2 {
-			if got := l.Bring(t.Context(), o, &o, l.to); got != (Brought{Bad: "the door still has 0.3.9"}) || l.files(t) != "" || len(l.calls) != 1 {
-				t.Errorf("%+v, there is %q, %v", got, l.files(t), l.calls)
+			if got := l.Bring(t.Context(), o, &o, l.to); got != (Brought{Bad: "the door still has 0.3.9"}) || l.files(t) != "" || len(l.asked()) != 1 {
+				t.Errorf("%+v, there is %q, %v", got, l.files(t), l.asked())
 			}
 			time.Sleep(time.Hour)
 		}

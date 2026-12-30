@@ -7,7 +7,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -25,16 +27,18 @@ func apart(c *exec.Cmd) {
 	c.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS}
 }
 
-// isHolder looks whether the process is still the one that the test has started: a number comes back.
-func isHolder(pid int, _ string) bool {
+// isHolder looks whether the process is still one that the test with this folder has started: a number comes back, also as that of a program
+// of another test. The folder stands in the command line.
+func isHolder(pid int, base string) bool {
 	p, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if err != nil {
 		return false
 	}
 	defer windows.CloseHandle(p)
-	b := make([]uint16, 1000)
-	n := uint32(len(b))
-	return windows.QueryFullProcessImageName(p, 0, &b[0], &n) == nil && strings.HasSuffix(windows.UTF16ToString(b[:n]), ".test.exe") && isAlive(pid)
+	b := make([]windows.NTUnicodeString, 5<<10) // one, and behind it its text, which has at most 64 KiB
+	size := uint32(uintptr(len(b)) * unsafe.Sizeof(b[0]))
+	err = windows.NtQueryInformationProcess(p, windows.ProcessCommandLineInformation, unsafe.Pointer(&b[0]), size, &size)
+	return err == nil && strings.Contains(b[0].String(), base) && isAlive(pid)
 }
 
 // cannotSpawn names a process as the agent that lets nobody be its child, until mend.
@@ -80,7 +84,8 @@ func usedCPU(t *testing.T, q Request, _ int) time.Duration {
 	return time.Duration(a.user+a.kernel) * 100
 }
 
-// block keeps everybody else from a file, as a virus scanner can.
+// block keeps everybody else from a file, as a virus scanner can. Where it can be read although it is locked, it is broken instead, and its holder
+// cannot write it anew.
 func block(t *testing.T, path string) (release func()) {
 	t.Helper()
 	name, _ := windows.UTF16PtrFromString(path)
@@ -88,10 +93,27 @@ func block(t *testing.T, path string) (release func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return func() { windows.CloseHandle(h) }
+	release = sync.OnceFunc(func() { windows.CloseHandle(h) })
+	t.Cleanup(release) // the test can end before it, and nobody can remove the file until then
+	if _, err := os.ReadFile(path); err != nil {
+		return release
+	}
+	release()
+	until(t, "a moment without a write", func() bool { return os.Mkdir(path+".tmp", 0o700) == nil })
+	b, err := os.ReadFile(path) // now nobody writes it
+	if err == nil {
+		err = os.WriteFile(path, []byte("no JSON"), 0o600)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	release = sync.OnceFunc(func() { os.WriteFile(path, b, 0o600); os.Remove(path + ".tmp") })
+	t.Cleanup(release)
+	return release
 }
 
-// closed looks who has rights: this account, SYSTEM and the administrators. A folder does not take any from the one above.
+// closed looks who has rights: this account, SYSTEM and the administrators. A folder does not take any from the one above. It compares the
+// accounts and not their text: Windows has short names for some, such as LA for the first administrator.
 func closed(t *testing.T, path string, folder bool) {
 	t.Helper()
 	name, _ := windows.UTF16PtrFromString(path)
@@ -107,21 +129,44 @@ func closed(t *testing.T, path string, folder bool) {
 		t.Errorf("%s: %v", path, err)
 		return
 	}
+	text := rights.String()
+	if control, _, err := rights.Control(); err != nil || folder && control&windows.SE_DACL_PROTECTED == 0 {
+		t.Errorf("%s takes the rights of the folder above: %s, %v", path, text, err)
+	}
+	list, _, err := rights.DACL()
+	if err != nil || list == nil { // without a list everybody has all rights
+		t.Errorf("%s has no list of rights: %s, %v", path, text, err)
+		return
+	}
 	u, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := rights.String()
-	if folder && !strings.HasPrefix(text, "D:P") {
-		t.Errorf("%s takes the rights of the folder above: %s", path, text)
-	}
-	if n := strings.Count(text, "("); n != 3 {
-		t.Errorf("%s has %d entries: %s", path, n, text)
-	}
-	for _, who := range []string{u.User.Sid.String(), "SY", "BA"} {
-		if !strings.Contains(text, ";;;"+who+")") {
-			t.Errorf("%s has nothing for %s: %s", path, who, text)
+	missing := map[string]bool{u.User.Sid.String(): true}
+	for _, kind := range []windows.WELL_KNOWN_SID_TYPE{windows.WinLocalSystemSid, windows.WinBuiltinAdministratorsSid} {
+		who, err := windows.CreateWellKnownSid(kind)
+		if err != nil {
+			t.Fatal(err)
 		}
+		missing[who.String()] = true
+	}
+	for i := range uint32(list.AceCount) {
+		var e *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(list, i, &e); err != nil {
+			t.Fatal(err)
+		}
+		if e.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE { // the account stands elsewhere in some of the others
+			t.Errorf("%s has an entry of another kind, %d: %s", path, e.Header.AceType, text)
+			continue
+		}
+		who := (*windows.SID)(unsafe.Pointer(&e.SidStart)).String()
+		if !missing[who] {
+			t.Errorf("%s has an entry for %s, or a second one: %s", path, who, text)
+		}
+		delete(missing, who)
+	}
+	for who := range missing {
+		t.Errorf("%s has nothing for %s: %s", path, who, text)
 	}
 }
 
@@ -237,6 +282,29 @@ func TestHoldWritesNoSecretOfARefusal(t *testing.T) {
 	until(t, "the output to go", func() bool { return p.gone(q) })
 }
 
+// The number of a holder that has ended is that of a program of another test now. That one goes on.
+func TestCleanLeavesOthersAlone(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t, nil)
+	q := newRequest(p.do("tick", p.path("ticks")))
+	c := p.call(q, nil)
+	c.explains(func() string { return p.fares(q, p.record(q), "ticks", c) })
+	until(t, "the command", func() bool { return p.dots("ticks") > 0 })
+	for what, pid := range map[string]int{"holder": p.pid(q), "command": pidIn(t, p.read("ticks"))} {
+		if !isHolder(pid, p.base) {
+			t.Errorf("the %s is not known to its own test", what)
+		}
+		other := newPlace(t, nil)
+		other.file("test-j1.pid", strconv.Itoa(pid))
+		other.clean()
+		if !isAlive(pid) {
+			t.Fatalf("another test has ended the %s", what)
+		}
+	}
+	n := p.dots("ticks")
+	until(t, "more", func() bool { return p.dots("ticks") > n })
+}
+
 // Two trees never share a job object: the end of one would be that of the other.
 func TestTreeName(t *testing.T) {
 	name := "dmc-test-" + newRequest(nil).Job
@@ -258,7 +326,7 @@ func TestTreeName(t *testing.T) {
 // link puts a junction at a place: for it nobody needs special rights.
 func link(t *testing.T, at, to string) {
 	t.Helper()
-	if out, err := exec.Command("cmd", "/c", "mklink", "/J", at, to).CombinedOutput(); err != nil {
+	if out, err := fromOutside([]string{"cmd", "/c", "mklink", "/J", at, to}).CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
 }

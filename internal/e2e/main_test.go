@@ -351,14 +351,19 @@ func decode(t *testing.T, out string) (a view.Answer) {
 // until asks again until f has nothing to say.
 func (d *desk) until(what string, f func() string) {
 	d.Helper()
-	end := time.Now().Add(20 * time.Second)
+	d.within(20*time.Second, what, f)
+}
+
+func (d *desk) within(most time.Duration, what string, f func() string) {
+	d.Helper()
+	end := time.Now().Add(most)
 	for {
 		why := f()
 		if why == "" {
 			return
 		}
 		if time.Now().After(end) {
-			d.Fatalf("%s: not after 20 s: %s", what, why)
+			d.Fatalf("%s: not after %s: %s", what, most, why)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}

@@ -8,8 +8,8 @@ import (
 	"io"
 	"net"
 	"strings"
+	"sync"
 	"testing"
-	"time"
 
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
@@ -21,20 +21,38 @@ var welcome = wire.Welcome{Proto: wire.Proto, Version: "0.1.0", Beat: 30000, Ans
 // desk is the other side: each connection that the Client opens comes out of conns. It fails while down is set.
 type desk struct {
 	conns chan *peer
-	tries []time.Time // belongs to the goroutine of the Client; read it after synctest.Wait
+	mu    sync.Mutex // guards all below
+	tries int
 	down  error
 }
 
 func newDesk() *desk { return &desk{conns: make(chan *peer, 100)} }
 
 func (d *desk) dial(context.Context) (io.ReadWriteCloser, error) {
-	d.tries = append(d.tries, time.Now())
-	if d.down != nil {
-		return nil, d.down
+	d.mu.Lock()
+	d.tries++
+	down := d.down
+	d.mu.Unlock()
+	if down != nil {
+		return nil, down
 	}
 	here, there := net.Pipe()
 	d.conns <- &peer{Conn: there, r: bufio.NewReaderSize(there, 1<<20)}
 	return here, nil
+}
+
+// goes sets down from now on; nil: it answers again.
+func (d *desk) goes(down error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.down = down
+}
+
+// tried is how often the Client has tried to connect. What it does at this moment is counted after synctest.Wait.
+func (d *desk) tried() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.tries
 }
 
 // peer is the controller at the end of one connection.

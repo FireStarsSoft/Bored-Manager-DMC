@@ -147,6 +147,7 @@ func (s *Site) close(ctx context.Context, m *conf.Machines, a *view.Answer, name
 func (s *Site) closed(ctx context.Context, name string) error {
 	ctx, stop := context.WithTimeout(ctx, s.Back)
 	defer stop()
+	var said error
 	for {
 		a, err := s.Service.Look(ctx)
 		if err == nil {
@@ -159,7 +160,10 @@ func (s *Site) closed(ctx context.Context, name string) error {
 			default:
 				return nil
 			}
+		} else {
+			err = reason(ctx, said, err)
 		}
+		said = err
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("the controller did not close %s within %s: %w", name, s.Back, err)

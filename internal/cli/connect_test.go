@@ -109,14 +109,21 @@ func TestConnectOverSSH(t *testing.T) {
 	}
 }
 
-// standDoor is a door that says this to everybody, then what it gets once more, and keeps the questions.
-func standDoor(t *testing.T, answer door.Answer) (socket string, asked chan string) {
+// shortDir is a folder for a socket: its path may have 100 bytes, and that of t.TempDir has the names of the user and of the test in it.
+func shortDir(t *testing.T) string {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "dmc-test-")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
+}
+
+// standDoor is a door that says this to everybody, then what it gets once more, and keeps the questions.
+func standDoor(t *testing.T, answer door.Answer) (socket string, asked chan string) {
+	t.Helper()
+	dir := shortDir(t)
 	l, err := link.Listen(filepath.Join(dir, "run", door.SocketName))
 	if err != nil {
 		t.Fatal(err)
@@ -168,7 +175,7 @@ func TestConnectOnTheMachineOfTheController(t *testing.T) {
 	if out, errs, code := run("--socket", socket); code != 3 || out != "" || !strings.Contains(errs, "none") {
 		t.Errorf("a no: code %d, %s%s", code, out, errs)
 	}
-	out, errs, code := run("--pass", "--socket", filepath.Join(t.TempDir(), "x"))
+	out, errs, code := run("--pass", "--socket", filepath.Join(shortDir(t), "x"))
 	var a door.Answer
 	if err := json.Unmarshal([]byte(out), &a); err != nil || a.OK || a.Lacks != door.LacksDoor || !strings.Contains(a.Why, "start dmc door") || code != 69 || errs == "" {
 		t.Errorf("no door: code %d, %v, %+v, %s", code, err, a, errs)

@@ -35,6 +35,13 @@ type lane struct {
 	sent int64     // likewise
 }
 
+// went is how many bytes it has carried so far.
+func (l *lane) went() int64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.sent
+}
+
 // turn returns when so many bytes have left.
 func (l *lane) turn(n int) time.Time {
 	l.mu.Lock()
@@ -46,6 +53,8 @@ func (l *lane) turn(n int) time.Time {
 	l.free = l.free.Add(time.Duration(float64(n) * 8 / l.bits * 1e9))
 	return l.free
 }
+
+func (n *narrow) went() int64 { return n.up.went() + n.down.went() }
 
 func (n *narrow) dial(ctx context.Context, _, _ string) (net.Conn, error) {
 	far, err := n.d.port.dial(ctx)
@@ -93,8 +102,8 @@ type measuring struct {
 	news   []string // the lines of the door on the way on which it calls
 }
 
-func (d *desk) measuring(up, down float64) *measuring {
-	m := &measuring{desk: d, line: &narrow{d: d, up: lane{bits: up}, down: lane{bits: down}, delay: 12 * time.Millisecond}, perDay: 10e9, file: filepath.Join(d.TempDir(), "speed.json")}
+func (d *desk) measuring(up, down float64, delay time.Duration) *measuring {
+	m := &measuring{desk: d, line: &narrow{d: d, up: lane{bits: up}, down: lane{bits: down}, delay: delay}, perDay: 10e9, file: filepath.Join(d.TempDir(), "speed.json")}
 	m.way = d.way(d.key)
 	m.way.dial = m.line.dial
 	k := noSSH()
@@ -137,7 +146,7 @@ func near(got int64, want float64) bool { return math.Abs(float64(got)-want) < w
 
 func TestSpeed(t *testing.T) {
 	work(t, func(d *desk) {
-		m := d.measuring(20e6, 20e6)
+		m := d.measuring(20e6, 20e6, 12*time.Millisecond)
 		began := time.Now()
 		a := m.test("")
 		r := a.Speed
@@ -161,7 +170,7 @@ func TestSpeed(t *testing.T) {
 		}
 	})
 	work(t, func(d *desk) { // each way is what its name says
-		m := d.measuring(5e6, 50e6)
+		m := d.measuring(5e6, 50e6, 12*time.Millisecond)
 		if a := m.test(""); !a.OK || !near(a.Speed.To.Bits, 50e6) || !near(a.Speed.From.Bits, 5e6) {
 			t.Errorf("%+v, %+v", a, a.Speed)
 		}
@@ -171,15 +180,14 @@ func TestSpeed(t *testing.T) {
 // The door has its own rest between two, and the agent its own measure for a day.
 func TestHowMuchTheAgentAllows(t *testing.T) {
 	work(t, func(d *desk) {
-		m := d.measuring(200e6, 200e6)
-		m.line.delay = time.Millisecond
+		m := d.measuring(200e6, 200e6, time.Millisecond)
 		refused := func(why, lacks string) {
 			t.Helper()
-			before := m.line.up.sent + m.line.down.sent
+			before := m.line.went()
 			if a := m.test(""); a.OK || a.Why != "win-2 says: "+why || a.Lacks != lacks {
 				t.Errorf("%+v, want %q", a, why)
 			}
-			if sent := m.line.up.sent + m.line.down.sent - before; sent > 1000 {
+			if sent := m.line.went() - before; sent > 1000 {
 				t.Errorf("%d bytes for a no", sent)
 			}
 		}
@@ -198,7 +206,7 @@ func TestHowMuchTheAgentAllows(t *testing.T) {
 		if a := m.test(""); !a.OK || a.Speed.To.LimitedBy != speed.ByBytes || !near(a.Speed.To.Bits, 200e6) || a.Speed.From.LimitedBy != speed.ByBytes || !near(a.Speed.From.Bits, 200e6) {
 			t.Errorf("the third: %+v, %+v", a, a.Speed)
 		}
-		if sent := m.line.up.sent + m.line.down.sent; sent > 1.12e9 {
+		if sent := m.line.went(); sent > 1.12e9 {
 			t.Errorf("%d bytes were sent", sent)
 		}
 		time.Sleep(time.Minute)

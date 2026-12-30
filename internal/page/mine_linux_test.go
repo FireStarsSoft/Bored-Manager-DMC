@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -95,14 +96,26 @@ func TestWhoseAConnectionIs(t *testing.T) {
 // This program takes itself for another account, so its own connections are those of somebody else. That needs no root, and shows that a page
 // asks when nothing is said about it.
 func TestThePageAsksWhoseItIs(t *testing.T) {
-	before := self
-	t.Cleanup(func() { self = before })
-	self++
 	d := newDesk(t, nil)
+	var mu sync.Mutex // guards self: a page that has turned somebody away does not say when it is done with that
+	asks, before := d.page.o.mine, self
+	is := func(uid int) {
+		mu.Lock()
+		defer mu.Unlock()
+		self = uid
+	}
+	d.page.o.mine = func(c net.Conn) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return asks(c)
+	}
+	d.show()
+	t.Cleanup(func() { is(before) })
+	is(before + 1)
 	if status, _, _, err := d.try(context.Background(), "GET", d.address(), nil, ""); err == nil {
 		t.Errorf("another account gets an answer: %d", status)
 	}
-	self = before
+	is(before)
 	d.enter()
 }
 

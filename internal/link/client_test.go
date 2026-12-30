@@ -187,7 +187,7 @@ func TestWhatACutMeans(t *testing.T) {
 		}
 
 		// Without a connection nothing is sent, and the time of the caller counts.
-		d.down = errors.New("no route")
+		d.goes(errors.New("no route"))
 		ctx, cancel := context.WithTimeout(t.Context(), 7*time.Second)
 		defer cancel()
 		start := time.Now()
@@ -340,8 +340,8 @@ func TestBye(t *testing.T) {
 			wants(t, "after", err, ErrBye)
 			contains(t, err, "a newer one is there")
 			time.Sleep(time.Hour)
-			if s := c.State(); s.Up || !errors.Is(s.Err, ErrBye) || !s.Next.IsZero() || len(d.tries) != 1 {
-				t.Errorf("%d tries, %+v", len(d.tries), s)
+			if s := c.State(); s.Up || !errors.Is(s.Err, ErrBye) || !s.Next.IsZero() || d.tried() != 1 {
+				t.Errorf("%d tries, %+v", d.tried(), s)
 			}
 			c.Close()
 			wants(t, "after Close", c.State().Err, ErrBye)
@@ -411,7 +411,7 @@ func TestBye(t *testing.T) {
 func TestWaitsBetweenTries(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := newDesk()
-		d.down = errors.New("no route")
+		d.goes(errors.New("no route"))
 		begun := time.Now()
 		c := Start(t.Context(), d.dial, hello)
 		defer c.Close()
@@ -430,15 +430,15 @@ func TestWaitsBetweenTries(t *testing.T) {
 			}
 			time.Sleep(d)
 		}
-		if synctest.Wait(); len(d.tries) != 9 {
-			t.Errorf("%d tries", len(d.tries))
+		if synctest.Wait(); d.tried() != 9 {
+			t.Errorf("%d tries", d.tried())
 		}
 		if !differ {
 			t.Error("the waits do not differ by chance")
 		}
 
 		// One that ends soon goes on with the list; one that holds starts it again.
-		d.down = nil
+		d.goes(nil)
 		for _, x := range []struct{ holds, most time.Duration }{{29 * time.Second, 36 * time.Second}, {30 * time.Second, 1200 * time.Millisecond}, {time.Second, 2400 * time.Millisecond}} {
 			p := d.greet(t)
 			time.Sleep(x.holds)
@@ -479,8 +479,8 @@ func TestWhileItTriesAndEnds(t *testing.T) {
 		p.Close()
 		time.Sleep(3 * time.Second)
 		synctest.Wait()
-		if s := c.State(); len(d.tries) != 2 || !s.Next.IsZero() || !errors.Is(s.Err, errCut) {
-			t.Errorf("during try %d: %+v", len(d.tries), s)
+		if s := c.State(); d.tried() != 2 || !s.Next.IsZero() || !errors.Is(s.Err, errCut) {
+			t.Errorf("during try %d: %+v", d.tried(), s)
 		}
 		c.Close()
 		if left != 0 {

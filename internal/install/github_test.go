@@ -67,6 +67,13 @@ func (g *github) release(t *testing.T, version string) {
 	g.releases["v"+version], g.latest = files, "v"+version
 }
 
+// let changes how it works from now on. A server may still be at work for the script of before.
+func (g *github) let(change func()) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	change()
+}
+
 func sums(files map[string][]byte) []byte {
 	var b bytes.Buffer
 	for _, name := range assets {

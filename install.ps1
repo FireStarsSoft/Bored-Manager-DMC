@@ -91,8 +91,10 @@
     # Start-Installer gives this terminal to the installer of dmc-agent, which looks at this computer and asks its own questions. PowerShell
     # would put a pipe in the place of the terminal if the program was called by its name.
     function Start-Installer($path) {
-        $p = Start-Process -FilePath $path -ArgumentList install -NoNewWindow -PassThru
-        $null = $p.Handle # without it Windows PowerShell does not know the exit code later
+        # Start-Process loses the exit code in Windows PowerShell when the program has ended before anybody asks for its handle.
+        $how = New-Object Diagnostics.ProcessStartInfo $path, 'install'
+        $how.UseShellExecute = $false
+        try { $p = [Diagnostics.Process]::Start($how) } catch { Stop-Here 1 "$path does not start ($($_.Exception.GetBaseException().Message.TrimEnd('.'))). Nothing was installed." }
         $p.WaitForExit()
         return $p.ExitCode
     }

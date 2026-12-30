@@ -64,7 +64,7 @@ func (w *world) again() {
 		stored[j.ID] = true
 	}
 	for id := range w.told {
-		if w.files.last != nil && !stored[id] {
+		if w.files.stored() != nil && !stored[id] {
 			w.Errorf("%s: the seat %s was told and is lost with the restart", w.name, id)
 		}
 	}
@@ -148,7 +148,7 @@ func (w *world) seat(s wire.Seat) {
 		w.Errorf("%s: %d GiB of 62 are given", w.name, held>>30)
 	}
 	var side board.Side
-	if err := json.Unmarshal(w.files.last.Side, &side); err != nil {
+	if err := json.Unmarshal(w.files.stored().Side, &side); err != nil {
 		w.Fatal(err)
 	}
 	if s.ID == w.ids["a"] && !slices.Equal(side.Jobs[s.ID].Old, []string{"old-1"}) {
@@ -279,7 +279,7 @@ func day(t *testing.T, dies, second int, after bool) (calls int) {
 			t.Errorf("%s: the lines of the jobs are %v, want %v", w.name, count, want)
 		}
 		var side board.Side
-		if err := json.Unmarshal(w.files.last.Side, &side); err != nil || len(side.Jobs) != 0 {
+		if err := json.Unmarshal(w.files.stored().Side, &side); err != nil || len(side.Jobs) != 0 {
 			t.Errorf("%s: beside the state there is still %+v, %v", w.name, side.Jobs, err)
 		}
 		pauses := 0
@@ -291,7 +291,7 @@ func day(t *testing.T, dies, second int, after bool) (calls int) {
 		if pauses == 0 {
 			t.Errorf("%s: there is no trace of the pause", w.name)
 		}
-		calls = w.files.calls
+		w.files.let(func() { calls = w.files.calls })
 	})
 	return calls
 }

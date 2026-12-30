@@ -19,6 +19,7 @@ import (
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/far"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/link"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/pin"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/speed"
 )
 
 // An agent on the computer of the controller has no line, and says so. All others can measure.
@@ -80,6 +81,18 @@ func TestWhatTheAgentSaysOfItsSpeed(t *testing.T) {
 	}
 }
 
+// tries measures again when the line stood still, as it can on a busy computer, but only a few times. Any other reason is a failure at once.
+func tries(t *testing.T, once func() (still bool)) {
+	t.Helper()
+	const most = 4
+	for n := 1; once() && !t.Failed(); n++ {
+		if n == most {
+			t.Fatalf("it was measured %d times, and each time %v", n, speed.ErrStill)
+		}
+		t.Logf("%v, so it is measured again", speed.ErrStill)
+	}
+}
+
 // dmc-agent gauge counts for the day of the agent. When it may not measure, not one byte is read.
 func TestGaugeHere(t *testing.T) {
 	files := filesIn(t.TempDir())
@@ -120,22 +133,29 @@ func TestGaugeHere(t *testing.T) {
 		}
 	}
 
-	os.Remove(day)
 	write(files.Config, "speed_gb_per_day = 10\n")
-	here, there := net.Pipe()
-	over := make(chan error, 1)
-	go func() { over <- GaugeHere(context.Background(), files, there, there) }()
-	if err := link.Ready(t.Context(), here); err != nil {
-		t.Fatal(err)
-	}
-	b, err := link.GaugeOver(t.Context(), here)
-	if err != nil || b.To.Bytes == 0 || b.Back.Bytes == 0 {
-		t.Errorf("%+v, %v", b, err)
-	}
-	if err := <-over; err != nil {
-		t.Error(err)
-	}
-	if n := used(); n < b.To.Bytes+b.Back.Bytes || n > 240e6 {
-		t.Errorf("%d bytes are counted, and %d were measured", n, b.To.Bytes+b.Back.Bytes)
-	}
+	tries(t, func() (still bool) {
+		os.Remove(day)
+		here, there := net.Pipe()
+		over := make(chan error, 1)
+		go func() { over <- GaugeHere(context.Background(), files, there, there) }()
+		if err := link.Ready(t.Context(), here); err != nil {
+			t.Fatal(err)
+		}
+		b, err := link.GaugeOver(t.Context(), here)
+		other := <-over
+		if still = errors.Is(err, speed.ErrStill) && errors.Is(other, speed.ErrStill); still { // both sides say so
+			return true
+		}
+		if err != nil || b.To.Bytes == 0 || b.Back.Bytes == 0 {
+			t.Errorf("%+v, %v", b, err)
+		}
+		if other != nil {
+			t.Error(other)
+		}
+		if n := used(); n < b.To.Bytes+b.Back.Bytes || n > 240e6 {
+			t.Errorf("%d bytes are counted, and %d were measured", n, b.To.Bytes+b.Back.Bytes)
+		}
+		return false
+	})
 }

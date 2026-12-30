@@ -85,7 +85,7 @@ func TestWhatCanTakeThePlaceOfTheAgent(t *testing.T) {
 		"no file":                           {want: right, says: "There is no new program here: no file ", code: Wrong, stays: true},
 		"newer than the controller":         {file: ofVersion(goodAgent, "0.0.3"), want: conf.Program{Version: "0.0.3"}},
 		"the agent does not run":            {file: good, want: right, change: (*bench).kill, says: "The agent does not run", code: Away, stays: true},
-		"without a connection":              {file: good, want: right, change: func(b *bench) { b.keeps = "nobody answers"; b.agentSays(true, false) }, says: "This computer is not connected to its controller now", code: Away, stays: true},
+		"without a connection":              {file: good, want: right, change: func(b *bench) { b.isKept("nobody answers"); b.agentSays(true, false) }, says: "This computer is not connected to its controller now", code: Away, stays: true},
 		"a word in agent.toml that nobody knows": {file: good, want: right, change: func(b *bench) {
 			c, err := os.ReadFile(b.files.Config)
 			must(b.T, errors.Join(err, os.WriteFile(b.files.Config, append([]byte("colour = \"red\"\n"), c...), 0o600)))
@@ -402,7 +402,7 @@ func TestAClockThatJumps(t *testing.T) {
 func TestADoorThatIsAway(t *testing.T) {
 	for want, away := range map[string]bool{silent: false, nobody: true} {
 		b, d, o := runsOne(t)
-		b.keeps = "nobody answers"
+		b.isKept("nobody answers")
 		b.agentSays(true, false)
 		if away {
 			d.close()

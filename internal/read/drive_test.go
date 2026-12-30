@@ -66,6 +66,13 @@ func newShelf(names ...string) *shelf {
 	return s
 }
 
+// looked is how often the kind of a drive was looked up.
+func (s *shelf) looked() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.looks
+}
+
 // says is what a look finds, in short: the free space of the machine, and of each drive the name, the kind and the numbers.
 func (s *shelf) says(t *testing.T) string {
 	t.Helper()
@@ -298,8 +305,8 @@ func TestTheKindIsLookedUpRarely(t *testing.T) {
 		s := newShelf("d")
 		want := func(what, want string, looks int) {
 			t.Helper()
-			if got := s.says(t); !strings.HasPrefix(got, want) || s.looks != looks {
-				t.Errorf("%s: %s after %d looks, want %s after %d", what, got, s.looks, want, looks)
+			if got := s.says(t); !strings.HasPrefix(got, want) || s.looked() != looks {
+				t.Errorf("%s: %s after %d looks, want %s after %d", what, got, s.looked(), want, looks)
 			}
 		}
 		for range 100 {

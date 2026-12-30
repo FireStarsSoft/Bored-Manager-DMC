@@ -4,7 +4,6 @@ import (
 	"errors"
 	"slices"
 	"testing"
-	"testing/synctest"
 
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/read"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
@@ -18,10 +17,10 @@ func TestTheFirstReportOfAPausedComputer(t *testing.T) {
 		d.link.connect(windows...)
 		d.readers["win-1/wsl"].err, d.readers["win-1/wsl"].reads = read.ErrOff, 1 // it does not run: that takes one round
 		d.link.seats()
-		synctest.Wait()
+		d.settle()
 		for n, readings := range []int{0, 1} {
 			if n > 0 {
-				pass(1)
+				d.pass(1)
 			}
 			r := d.reports(1)[0]
 			if len(r.Readings) != readings || !slices.Equal(r.NotRunning, []string{"win-1/wsl"}) || !slices.Equal(r.Troubles, []wire.Trouble{{Machine: "win-1", Reason: "paused"}}) {
@@ -29,7 +28,7 @@ func TestTheFirstReportOfAPausedComputer(t *testing.T) {
 			}
 		}
 		d.readers["win-1"].err = errors.New("broken") // each source has its own word, and the report one trouble
-		pass(1)
+		d.pass(1)
 		if r := d.reports(1)[0]; !slices.Equal(r.Troubles, []wire.Trouble{{Machine: "win-1", Reason: "cannot be read: broken; paused"}}) {
 			t.Errorf("%+v", r.Troubles)
 		}

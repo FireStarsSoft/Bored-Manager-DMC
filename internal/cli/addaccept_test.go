@@ -52,15 +52,16 @@ func (y *yard) rewrites(text string) {
 func (y *yard) ends(user string, answers ...string) (errs string) {
 	y.Helper()
 	ctx, stop := context.WithCancel(y.Context())
-	y.onCode = func(*yard) { time.AfterFunc(50*time.Millisecond, stop) }
+	y.lock(func() { y.onCode = func(*yard) { time.AfterFunc(50*time.Millisecond, stop) } })
 	_, errs, code := y.addWith(ctx, "pc", strings.NewReader(strings.Join(append(answers, ""), "\n")))
 	if code != codeStopped {
 		y.Fatalf("exit code %d, %s", code, errs)
 	}
-	y.onCode = nil
-	if user != "" {
-		y.lock(func() { y.joins(user, 1) })
-	}
+	y.lock(func() { // what the run has begun can still be at work
+		if y.onCode = nil; user != "" {
+			y.joins(user, 1)
+		}
+	})
 	return errs
 }
 
@@ -99,7 +100,7 @@ func TestAnotherComputerJoinsAMachineThatIsOnlyMeasured(t *testing.T) {
 	})
 	t.Run("the next line runs out", func(t *testing.T) {
 		y := joined(t)
-		y.left = 0
+		y.lock(func() { y.left = 0 })
 		_, errs, _ := y.add("pc", "2", "n")
 		see(t, errs, namesMallory, "Is that computer pc?", "pc has not joined, and the line is no longer good.")
 		runner(y, "after another line")
@@ -125,7 +126,7 @@ func TestAnotherComputerJoinsAMachineThatIsOnlyMeasured(t *testing.T) {
 		y := yardOf(t, onlyMeasured+itsRunner)
 		y.ends("mallory", "y", "y")
 		y.rewrites(onlyMeasured)
-		y.left = 0
+		y.lock(func() { y.left = 0 })
 		y.add("pc", "2", "n", "n")
 		runner(y, "with the runner from before")
 	})
@@ -152,7 +153,7 @@ func TestWhoWasAcceptedStaysThat(t *testing.T) {
 	y := yardOf(t, onlyMeasured)
 	y.joined["pc"].Reports = 0 // else its key from before would do
 	errs := y.ends("", "1", "", "shop", "1", "y")
-	y.joined["pc"].Reports = 1
+	y.lock(func() { y.joined["pc"].Reports = 1 })
 	see(t, errs, "What is pc for?", "Waiting for pc.")
 	os.Remove(filepath.Join(y.dir, "machines.d", "pc.toml"))
 	y.rewrites(onlyMeasured + itsRunner)
@@ -173,7 +174,7 @@ func TestAMachineIsMadeAgainWhileItsLineIsGood(t *testing.T) {
 	y.Restart(t.Context())
 	y.write("machines.d/.pc.add", "{}\n")
 	y.good, y.onCode = "pc", nil
-	y.step = func(what string) {
+	y.eachStep(func(what string) {
 		if what == "to the other half: put" {
 			y.lock(func() {
 				if y.good == "pc" {
@@ -181,13 +182,13 @@ func TestAMachineIsMadeAgainWhileItsLineIsGood(t *testing.T) {
 				}
 			})
 		}
-	}
+	})
 	_, errs, code := y.add("pc", "windows", "2", "", "y")
 	see(t, errs, "Create it?", "a computer has joined as pc: somebody has changed that meanwhile. Nothing was changed now.")
 	if code != codeAway || y.happened() != "" || y.file("pc.toml") != "" {
 		t.Errorf("exit code %d, %s", code, y.happened())
 	}
-	y.step = func(string) {}
+	y.eachStep(nil)
 	y.onCode = func(y *yard) { y.joins("anna", 1) }
 	_, errs, code = y.add("pc", "windows", "2", "", "y")
 	see(t, errs, "A computer has joined as pc before, and still has a key at the door. That key is forgotten then", `Joined         and calls its account "anna"`, "pc is measured")
@@ -202,7 +203,7 @@ func TestALineIsMadeDuringARemoval(t *testing.T) {
 	y.write("machines.d/pc.toml", onlyMeasured+itsRunner)
 	y.Restart(t.Context())
 	once := true
-	y.step = func(what string) {
+	y.eachStep(func(what string) {
 		if what != "to the other half: remove" || !once {
 			return
 		}
@@ -210,7 +211,7 @@ func TestALineIsMadeDuringARemoval(t *testing.T) {
 		if a := y.site.Answer(t.Context(), site.Ask{Want: site.Invite, Machine: "pc", Kind: "windows"}); !a.OK {
 			t.Error(a.Why)
 		}
-	}
+	})
 	errs, code := y.remove("pc")
 	if see(t, errs, "pc is removed."); code != codeOK || y.good != "" || len(y.marks()) > 0 {
 		t.Errorf("exit code %d, a line is good for %q, marks %q", code, y.good, y.marks())
@@ -234,8 +235,8 @@ func TestWhoIsTestedIsNamed(t *testing.T) {
 	// Somebody joins when all of that is said.
 	y = yardOf(t, pcSSH)
 	y.ends("", "y", "")
-	y.good = "pc"
-	y.step = func(what string) {
+	y.lock(func() { y.good = "pc" })
+	y.eachStep(func(what string) {
 		if what == "to the other half: sshd" {
 			y.lock(func() {
 				if y.good == "pc" && len(y.events) == 0 && !y.looked {
@@ -243,7 +244,7 @@ func TestWhoIsTestedIsNamed(t *testing.T) {
 				}
 			})
 		}
-	}
+	})
 	_, errs, _ = y.add("pc", "n", "n", "")
 	see(t, errs, "Make a new line for pc?", tested, namesMallory, "Starting a test command")
 
@@ -290,7 +291,7 @@ func TestARunnerWithoutAWayFromElsewhere(t *testing.T) {
 func TestTheLineFromBeforeIsUsedWhileANewOneIsMade(t *testing.T) {
 	y := yardOf(t, onlyMeasured+itsRunner)
 	y.ends("", "y", "y")
-	y.step = func(what string) {
+	y.eachStep(func(what string) {
 		if what == "to the door: code" {
 			y.lock(func() {
 				if y.good == "pc" {
@@ -298,8 +299,8 @@ func TestTheLineFromBeforeIsUsedWhileANewOneIsMade(t *testing.T) {
 				}
 			})
 		}
-	}
-	y.left = 0
+	})
+	y.lock(func() { y.left = 0 })
 	_, errs, code := y.add("pc", "n", "y", "y")
 	see(t, errs, "Waiting for pc.")
 	if unseen(t, errs, "Joined", "pc is measured"); code != codeAway || y.key("pc") == (time.Time{}) || y.joined["pc"].User != "anna" {
@@ -385,7 +386,7 @@ func TestAMachineThatIsNotFinishedMovesIntoAnother(t *testing.T) {
 			if see(t, errs, "pc is still closed for jobs, because dmc agent add has not come to its end. It has no agent of its own any more. Forget its key at the door, and keep it closed no longer? [y/N]", c.says); code != codeWrong || len(y.marks()) == 0 {
 				t.Errorf("exit code %d, marks %q", code, y.marks())
 			}
-			y.tick = 60 * time.Millisecond // the controller has not read the marks yet when the key is gone
+			y.lock(func() { y.tick = 60 * time.Millisecond }) // the controller has not read the marks yet when the key is gone
 			_, errs, code = y.add("pc", "y")
 			if strings.Contains(errs, "stays closed") {
 				t.Errorf("that is not so any more: %s", errs)

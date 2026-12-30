@@ -297,7 +297,8 @@ func (o *orders) begin(s instant) {
 	defer o.omu.Unlock()
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.running, o.closedT, o.asked.open = m, time.Time{}, false
+	o.running, o.closedT = m, time.Time{}
+	o.asked.opens(false)
 	o.events, o.jobs, o.good, o.codes, o.left = nil, nil, "", 0, 900
 	clear(o.joined)
 	clear(o.passed)
@@ -374,8 +375,8 @@ func (o *orders) types(how manner) *typing {
 	o.mu.Lock()
 	o.runs, o.open = append(o.runs, t), append(o.open, t)
 	inner := len(o.open) > 1
-	open := o.asked.open
-	o.asked.open, o.looked, o.left = false, false, 900
+	open := o.asked.opens(false)
+	o.looked, o.left = false, 900
 	if how.then == "late" {
 		o.left = 0
 	}
@@ -409,7 +410,8 @@ func (o *orders) types(how manner) *typing {
 	}
 	o.omu.Lock()
 	o.mu.Lock()
-	o.jobs, o.asked.open = nil, open && inner
+	o.jobs = nil
+	o.asked.opens(open && inner)
 	o.open = slices.DeleteFunc(o.open, func(one *typing) bool { return one == t })
 	o.mu.Unlock()
 	o.omu.Unlock()
@@ -467,7 +469,7 @@ func newWalk(t *testing.T, files ...string) *walk {
 		}
 		return "C:", nil
 	}
-	y.step = o.comes
+	y.eachStep(o.comes)
 	return &walk{orders: o, files: files, seen: map[instant]bool{}, found: map[string]int{}}
 }
 

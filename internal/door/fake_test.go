@@ -270,7 +270,8 @@ func (d *desk) signIn(k pin.Key, first string) *peer {
 	p := d.peer(d.tls(k))
 	d.peers = append(d.peers, p)
 	if first != "" {
-		if _, err := io.WriteString(p.conn, first); err != nil && !errors.Is(err, io.ErrClosedPipe) {
+		// The door may be done with it before all is written. Then the pipe says so, or TLS here, when it was closed at this end already.
+		if _, err := io.WriteString(p.conn, first); err != nil && !errors.Is(err, io.ErrClosedPipe) && !errors.Is(err, net.ErrClosed) {
 			d.Errorf("the first line: %v", err)
 		}
 	}

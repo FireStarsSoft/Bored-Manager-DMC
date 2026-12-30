@@ -16,12 +16,12 @@ import (
 
 // From a real holder to everybody who looks: the agent of that computer reads what it writes, the seat stays while the command is held, all
 // say how it stands and what would become of it, and the seat goes back when the computer has ended the command. The command is on the second
-// of two drives, and that leaves the list in the middle.
+// of two drives, and that leaves the list in the middle. Not parallel, and with a small seat: the computer itself is measured, and other tests
+// would leave no room on one with few threads.
 func TestAHeldJobIsSeen(t *testing.T) {
-	t.Parallel()
 	d := newDesk(t)
 	c := d.realThere("job_suspend_after = \"6s\"\njob_end_after = \"15s\"\n", "one", "two")
-	first := c.goes(append([]string{"--there", "--drive", "two"}, d.work("held")...)...)
+	first := c.goes(append([]string{"--cpus", "0.1", "--mem", "64m", "--there", "--drive", "two"}, d.work("held")...)...)
 	id := first.id()
 	t.Cleanup(func() {
 		if t.Failed() { // it can be suspended, and has files open here

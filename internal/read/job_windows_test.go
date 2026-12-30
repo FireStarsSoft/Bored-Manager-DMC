@@ -156,7 +156,17 @@ func TestJobObject(t *testing.T) {
 		}
 		return float64(to[name].cpu-from[name].cpu) / float64(time.Since(at).Microseconds())
 	}
-	if cpu := used(); cpu < 0.5 || cpu > 3 { // two that never rest, on a computer that has other work too; Go adds some
+	// busy is for two that never rest. On a computer that has other work too there can be a second in which they get little.
+	busy := func() (cpu float64) {
+		t.Helper()
+		for range 10 {
+			if cpu = used(); cpu >= 0.5 {
+				break
+			}
+		}
+		return cpu
+	}
+	if cpu := busy(); cpu < 0.5 || cpu > 3 { // Go adds some
 		t.Errorf("%.2f threads", cpu)
 	}
 	freeze(t, name, 1)
@@ -164,7 +174,7 @@ func TestJobObject(t *testing.T) {
 		t.Errorf("suspended it uses %.2f threads", cpu)
 	}
 	freeze(t, name, 0)
-	if cpu := used(); cpu < 0.5 {
+	if cpu := busy(); cpu < 0.5 {
 		t.Errorf("and then %.2f threads", cpu)
 	}
 }
@@ -180,7 +190,8 @@ func TestWindowsReadsJobObjects(t *testing.T) {
 	}
 	var got Round
 	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(time.Second) {
-		if got, err = r.Read(t.Context(), false); err == nil {
+		// One that gets little for a moment, because the computer has other work, is looked at again.
+		if got, err = r.Read(t.Context(), false); err == nil && (len(got.Units) != 1 || got.Units[0].Use.CPU >= 500) {
 			break
 		}
 	}

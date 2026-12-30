@@ -32,6 +32,7 @@ func TestMain(m *testing.M) {
 		standIn(os.Args[2], os.Args[3:])
 		os.Exit(0)
 	}
+	lastWords = 2 * time.Second // before anything runs: a gateway that nobody waits for any more can still read it
 	os.Exit(m.Run())
 }
 

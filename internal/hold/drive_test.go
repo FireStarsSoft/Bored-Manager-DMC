@@ -645,6 +645,7 @@ func TestDriveAway(t *testing.T) {
 	p.drives(d, e)
 	q := newRequest(p.do("tick", p.path("ticks")))
 	c := p.call(q, nil)
+	c.explains(func() string { return p.fares(q, p.on("d", q), "ticks", c) })
 	until(t, "the command", func() bool { return p.dots("ticks") > 0 })
 	// It is out of the list, and full: neither stops the command or keeps anybody from it.
 	d.Out, d.Free = true, 0
@@ -917,20 +918,25 @@ func TestDriveAmong(t *testing.T) {
 		"another project":    {func(q *Request) { q.Project = "shop" }, false},
 		"a step of the same": {func(q *Request) { q.Job, q.Step = first.Job, "s1" }, false},
 	} {
-		q := newRequest(p.do("exit", "0"))
+		// It ends when its output has come: who else works there is said before that. One that has ended before anybody was connected says its end
+		// only, and on a slow computer the first connection can be cut.
+		os.Remove(p.path("go"))
+		q := newRequest(p.do("gate", p.path("ran"), p.path("go")))
 		x.change(&q)
 		n := p.call(q, nil)
-		n.ends(Ended, 0)
+		n.explains(func() string { return what })
+		within(t, 40*time.Second, "the output of "+what, func() bool { return n.out.String() != "" })
+		p.file("go", "")
+		n.ends(Ended, 7)
 		want := ""
 		if x.says {
 			want = fmt.Sprintf("%s of test works in this folder too: %s\n", first.Job, filepath.Join(p.root("d"), "test"))
 		}
-		// A command that has ended before anybody was connected says its end only.
-		if got := n.notes.String(); got != want {
+		if got := n.calm(); got != want {
 			t.Errorf("%s: %q, want %q", what, got, want)
 		}
 	}
-	if c.notes.String() != "" {
+	if c.calm() != "" {
 		t.Error(c.notes.String())
 	}
 	c.Stop()

@@ -37,6 +37,58 @@ func (d *desk) lines() {
 	d.write("cluster.toml", text)
 }
 
+// byItself is how long an agent may take until it has measured by itself. It begins some 16 seconds after its start, also on a quick computer.
+const byItself = time.Minute
+
+// mostTries is how often a test measures a line at the most, on one desk. On a busy computer nothing may arrive for a moment, and dmc is right to say then that
+// the line stood still. That is no speed, so a test that needs one measures again. Any other reason is a failure at once.
+const mostTries = 4
+
+var stood = speed.ErrStill.Error()
+
+// tries does this again as long as the line stood still.
+func tries(t *testing.T, once func() (still bool)) {
+	t.Helper()
+	for n := 1; once() && !t.Failed(); n++ {
+		if n == mostTries {
+			t.Fatalf("it was measured %d times, and each time %s", n, stood)
+		}
+		t.Logf("%s, so it is measured again", stood)
+	}
+}
+
+// desks is tries for a whole test, where the same line may not be measured again so soon. Each time has a new desk, and the one before is gone.
+func desks(t *testing.T, once func(t *testing.T) (still bool)) {
+	t.Helper()
+	before := false
+	tries(t, func() (still bool) {
+		skipped := false
+		t.Run("desk", func(t *testing.T) {
+			defer func() { skipped = t.Skipped() }()
+			still = once(t)
+		})
+		if skipped && before {
+			t.Fatal("the first desk could measure, and a later one is skipped")
+		} else if skipped {
+			t.SkipNow()
+		}
+		before = true
+		return still
+	})
+}
+
+// answers gives the controller more time for an answer. One to a job comes only when the line is measured, which takes over a second, and all
+// take longer on a busy computer.
+func (d *desk) answers() {
+	d.Helper()
+	b, err := os.ReadFile(filepath.Join(d.dir, "cluster.toml"))
+	text := strings.Replace(string(b), `"1500ms"`, `"5s"`, 1)
+	if err != nil || text == string(b) {
+		d.Fatalf("%v, %s", err, b)
+	}
+	d.write("cluster.toml", text)
+}
+
 const smoke = "lease --name smoke --project shop --desc Smoke --cpus 1 --mem 1g --runner linux-1"
 
 // steady is a machine that is always the same. When hangs is set, the next look at it takes three seconds, as with a Docker that is slow.
@@ -207,9 +259,14 @@ func (g *gauging) next(t *testing.T) gaugeEnd {
 // An agent behind the gateway measures by itself once it is connected, and then when a job waits for it.
 func TestTheLineIsMeasured(t *testing.T) {
 	t.Parallel()
+	desks(t, theLineIsMeasured)
+}
+
+func theLineIsMeasured(t *testing.T) (still bool) {
 	d := newDesk(t)
 	d.patient()
 	d.lines()
+	d.answers()
 	d.controller()
 	g := d.gauging(false)
 	d.allOpen()
@@ -234,15 +291,23 @@ func TestTheLineIsMeasured(t *testing.T) {
 		t.Errorf("%+v after %s", a, took)
 	}
 	e := g.next(t)
+	if errors.Is(e.err, speed.ErrStill) {
+		return true
+	}
 	if to, back := e.b.To.Rate().Bits, e.b.Back.Rate().Bits; e.err != nil || to < 10e6 || to > 60e6 || back < 10e6 || back > 60e6 {
 		t.Errorf("%v: %d bit/s there, %d back", e.err, to, back)
 	}
 	t.Logf("%d bit/s there, %d back", e.b.To.Rate().Bits, e.b.Back.Rate().Bits)
+	return false
 }
 
 // A seat in the middle of it: the bytes stop at once, though the agent looks at its machine for three seconds and reads no line meanwhile.
 func TestASeatCutsAMeasurement(t *testing.T) {
 	t.Parallel()
+	desks(t, aSeatCutsAMeasurement)
+}
+
+func aSeatCutsAMeasurement(t *testing.T) (still bool) {
 	d := newDesk(t)
 	d.patient()
 	d.lines()
@@ -250,7 +315,7 @@ func TestASeatCutsAMeasurement(t *testing.T) {
 	g := d.gauging(true)
 	d.allOpen()
 	c := d.waiter("a")
-	d.until("the agent measures", func() string {
+	d.within(byItself, "the agent measures", func() string {
 		if n, _ := g.is(); n < 100<<10 {
 			return fmt.Sprintf("%d bytes", n)
 		}
@@ -258,6 +323,9 @@ func TestASeatCutsAMeasurement(t *testing.T) {
 	})
 	_, at := c.seat()
 	e := g.next(t)
+	if errors.Is(e.err, speed.ErrStill) { // it was over before the seat came: one that is cut never says this
+		return true
+	}
 	if !e.hanging {
 		t.Error("the agent could read the line of the controller before the bytes stopped, so this says nothing")
 	}
@@ -270,6 +338,7 @@ func TestASeatCutsAMeasurement(t *testing.T) {
 	if more, _ := g.is(); more != n {
 		t.Errorf("%d bytes after the end", more-n)
 	}
+	return false
 }
 
 // tap is a socket in front of that of the controller. It keeps what comes to the controller, by connection.
@@ -341,6 +410,10 @@ func (p *tap) gauged(n int) (g wire.Gauged, said bool) {
 // what it was. It reads this computer.
 func TestTheProgramMeasuresItsLine(t *testing.T) {
 	t.Parallel() // after the other tests with a dmc agent: there can be only one at a time
+	desks(t, theProgramMeasuresItsLine)
+}
+
+func theProgramMeasuresItsLine(t *testing.T) (still bool) {
 	d := newDesk(t)
 	d.patient()
 	d.lines()
@@ -358,13 +431,16 @@ func TestTheProgramMeasuresItsLine(t *testing.T) {
 	d.placed(p)
 	d.measured()
 	var g wire.Gauged
-	d.until("the agent has measured", func() string {
+	d.within(byItself, "the agent has measured", func() string {
 		var said bool
 		if g, said = n.gauged(0); !said {
 			return "it has said nothing of it"
 		}
 		return ""
 	})
+	if g.Why == stood {
+		return true
+	}
 	if g.Why != "" || g.Bits < 1e6 || g.Back < 1e6 {
 		t.Errorf("the agent says %+v", g)
 	}
@@ -372,6 +448,7 @@ func TestTheProgramMeasuresItsLine(t *testing.T) {
 		t.Errorf("the gateway of the second connection says %+v, %v", end, said)
 	}
 	t.Logf("%+v", g)
+	return false
 }
 
 // The same with dmc-agent and the door.
@@ -380,6 +457,7 @@ func TestTheDoorMeasuresTheLine(t *testing.T) {
 	d := newDesk(t)
 	d.patient()
 	d.lines()
+	d.answers()
 	c := d.computer("far")
 	w := d.knows(c.key())
 	d.controller()
@@ -389,7 +467,7 @@ func TestTheDoorMeasuresTheLine(t *testing.T) {
 	c.begin("run")
 	d.allOpen()
 	o := d.waiter("a")
-	d.until("the agent measures", func() string {
+	d.within(byItself, "the agent measures", func() string {
 		if n := n.sent.Load(); n < 500_000 {
 			return fmt.Sprintf("%d bytes", n)
 		}

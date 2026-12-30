@@ -5,7 +5,6 @@ import (
 	"reflect"
 	"slices"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/read"
@@ -146,8 +145,8 @@ func TestReportsWhatIsHeld(t *testing.T) {
 		d.readers["win-1"].round.Units = []read.Unit{{Name: "dmc-shop-j1", Use: view.Amount{CPU: 1500, Mem: 3 << 30}}, {Name: "dmc-shop-j4-s1", Use: view.Amount{CPU: 1}}}
 		d.link.connect(wire.Watched{Name: "win-1", Kind: view.KindWindows}, wire.Watched{Name: "win-1/wsl", Kind: view.KindWSL})
 		d.link.seats(seat("j1", "win-1"), seat("j2", "win-1/wsl"), seat("j3", "win-1"), seat("j4", "win-1"))
-		synctest.Wait()
-		pass(1)
+		d.settle()
+		d.pass(1)
 		unit := func(name string, use view.Amount) []view.Part {
 			return []view.Part{{Kind: "unit", Name: name, Use: use}}
 		}
@@ -164,21 +163,21 @@ func TestReportsWhatIsHeld(t *testing.T) {
 		}
 
 		// It is said again until the seat is gone.
-		pass(2)
+		d.pass(2)
 		for _, r := range d.reports(2) {
 			if !slices.ContainsFunc(r.Works, func(w wire.Work) bool { return w.ID == "j3" && w.Over }) {
 				t.Errorf("%+v", r.Works)
 			}
 		}
 		d.link.seats(seat("j1", "win-1"))
-		pass(1)
+		d.pass(1)
 		if w := d.reports(1)[0].Works; len(w) != 1 || w[0].ID != "j1" {
 			t.Errorf("%+v", w)
 		}
 
 		// Of a machine that cannot be read nothing is said, as ever.
 		d.readers["win-1"].err = errors.New("no")
-		pass(1)
+		d.pass(1)
 		if w := d.reports(1)[0].Works; len(w) != 0 {
 			t.Errorf("%+v", w)
 		}

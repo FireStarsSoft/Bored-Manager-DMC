@@ -200,6 +200,7 @@ func contains(t *testing.T, text, part string) {
 
 // desk is a small controller: it gives the seat at the wait with the number turn, and keeps what a real one would keep.
 type desk struct {
+	mu                 sync.Mutex // guards all below: a command can ask for the next thing before the last answer is there
 	turn               int
 	waits              int
 	granted, held, end bool
@@ -210,6 +211,8 @@ type desk struct {
 }
 
 func (d *desk) on(_ int, kind string, body any) (wire.Answer, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	b, _ := json.Marshal(body)
 	job := waiting()
 	if d.granted {

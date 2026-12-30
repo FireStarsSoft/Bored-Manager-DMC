@@ -195,7 +195,15 @@ func usualLeftOut(text string) string {
 func (b *bench) updateEnds() {}
 
 // locks keeps everybody else from a file, as a program against viruses does while it looks at one.
-func (b *bench) locks(path string) (release func()) { return b.opens(path, 0) }
+func (b *bench) locks(path string) (release func()) {
+	b.Helper()
+	release = b.opens(path, 0)
+	if _, err := os.ReadFile(path); err == nil {
+		release()
+		b.Skip("the file could be read although it is locked")
+	}
+	return release
+}
 
 // opens opens a file for reading, and lets others do only what share says.
 func (b *bench) opens(path string, share uint32) (release func()) {

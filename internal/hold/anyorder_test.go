@@ -297,10 +297,16 @@ func TestAnyOrder(t *testing.T) {
 		x := f.place.back(f.q)
 		e := x.Wait()
 		// The last one has just left, or the system still ends what a killed holder has left, which can take ten seconds. Every drive is back, so
-		// there is an answer then, except about a command that never got a place.
+		// there is an answer then, except about a command that never got a place. On a slow computer nobody may have greeted within Times.First:
+		// then nothing was asked yet.
 		_, never := os.Stat(filepath.Join(options(p.base, p.s).seat(f.q.Name), whereFile("")))
-		away := func() bool { return e.What == Refused && !e.Never && (e.Held || e.Code == 69) && !isGone(never) }
+		away := func() bool {
+			return e.What == Away || e.What == Refused && !e.Never && (e.Held || e.Code == 69) && !isGone(never)
+		}
 		for end := time.Now().Add(25 * time.Second); away() && time.Now().Before(end); e = x.Wait() {
+			if e.What == Away { // that is only slow, but many of them would be a sign of something else
+				seen["attached again after Away"]++
+			}
 			time.Sleep(50 * time.Millisecond)
 			x = f.place.back(f.q)
 		}
@@ -323,7 +329,7 @@ func TestAnyOrder(t *testing.T) {
 		lost := n == 1 && !f.killed && !f.fetched && !(e.What == Ended && (e.Exit == 7 || f.stopped) && x.out.String() == "all of it")
 		if n > 1 || places > 1 || lost || len(f.wrong) > 0 {
 			var notes []string
-			for _, c := range f.calls {
+			for _, c := range append(f.calls, x) {
 				notes = append(notes, c.notes.String())
 			}
 			t.Fatalf("round %d: it ran %d times, on %d drives, fetched %v, lost %v, %q\nat last %+v %q\nwhat happened: %s\n%s", i, n, places, f.fetched, lost, f.wrong, e, x.out.String(), strings.Join(f.did, "; "), strings.Join(notes, "--\n"))

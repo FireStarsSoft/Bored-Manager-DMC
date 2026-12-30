@@ -220,7 +220,7 @@ func TestARemovalThatFails(t *testing.T) {
 
 	// It needs longer than its time with the files from before too.
 	p = start(t)
-	p.paused["linux-9"] = time.Time{}
+	p.paused["linux-9"], p.Back = time.Time{}, 3*time.Second
 	var up time.Time
 	p.starts = func() { up = time.Now().Add(p.Back + p.Back/5) }
 	p.slow = func(m *conf.Machines) bool { return m.Tree("linux-9") == nil || time.Now().Before(up) }
@@ -349,7 +349,7 @@ func TestInviteAndOpen(t *testing.T) {
 			t.Errorf("the mark is gone with %+v", q)
 		}
 	}
-	p.dumb = 2 // the controller has much to do
+	p.dumb, p.Back = 2, 10*time.Second // the controller has much to do
 	p.ok(told)
 	is(p, "only measured", true)
 	p.ok(invite)

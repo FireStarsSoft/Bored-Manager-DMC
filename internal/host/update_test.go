@@ -361,7 +361,7 @@ func TestAnUpdateThatEndsWithoutAChange(t *testing.T) {
 		w := watches(t)
 		w.ready()
 		w.looks(Changes, "")
-		w.r.most = 0
+		w.r.most = -1 // not 0: the clock of Windows can stand still from the begin to the next look
 		w.looks("", "")
 		w.ended("has not begun within")
 		// The next one waits until that program has gone: two of them would be in each other's way.

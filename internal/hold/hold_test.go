@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	mathrand "math/rand/v2"
 	"net"
@@ -536,9 +537,13 @@ func TestHoldEndedWhileSuspended(t *testing.T) {
 // Somebody has job.json open, or it is broken. The command runs, so this is no reason to give it up.
 func TestHoldUnreadable(t *testing.T) {
 	t.Parallel()
-	p := newPlace(t, func(s *setup) { s.Times.Drive = 4 * time.Second }) // longer than Times.Silence
+	// Drive is longer than Silence, and in that a slow computer has to begin a new connection.
+	p := newPlace(t, func(s *setup) { s.Times.Silence, s.Times.Drive = 6*time.Second, 7*time.Second })
 	q := newRequest(p.do("clean", p.path("state"), "3"))
 	c := p.call(q, nil)
+	c.explains(func() string {
+		return fmt.Sprintf("%d connections, the command has said %q", p.count(), p.read("state"))
+	})
 	until(t, "the command", func() bool { return p.read("state") != "" && c.out.String() != "" })
 	release := block(t, filepath.Join(p.record(q), fileJob))
 	p.last().kill()
@@ -879,6 +884,7 @@ func TestHoldBrood(t *testing.T) {
 	q := newRequest(p.do("brood", p.path("ran")))
 	c := p.call(q, nil)
 	ran := func() int { return strings.Count(p.read("ran"), "ran") }
+	c.explains(func() string { return fmt.Sprintf("%d of them ran, and the command is %s", ran(), p.state(q)) })
 	until(t, "the first ones", func() bool { return ran() > 10 })
 	for range 3 {
 		p.reachable(false)

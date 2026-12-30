@@ -252,9 +252,7 @@ func TestSpeedtestForReal(t *testing.T) {
 	c.measuring(w.address, w.door, 10)
 	p := c.begin("run")
 	d.until("the agent waits at the door", func() string {
-		if s := p.text(); strings.Contains(s, "no agent runs inside WSL") {
-			t.Skip(s)
-		}
+		d.allowed(p.text())
 		if m := d.at(); !m.Stands {
 			return fmt.Sprintf("%+v", m)
 		}

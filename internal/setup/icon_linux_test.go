@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/tray"
 )
@@ -28,6 +29,7 @@ func TestAnUpdateWhileTheIconIsShown(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			b, d := newBench(t), newDoor(t)
+			b.waits = &Waits{Start: 2 * time.Second, Door: 5 * time.Second, Server: time.Second} // a whole program takes longer to begin
 			o := b.installed(d, nil)
 			b.real()
 			t.Setenv("DISPLAY", ":7")
@@ -97,6 +99,7 @@ func TestAnUpdateWhileTheIconIsShown(t *testing.T) {
 // An icon of the program that did not come through ends before its file goes.
 func TestTheIconOfAProgramThatIsTakenBack(t *testing.T) {
 	b, d := newBench(t), newDoor(t)
+	b.waits = &Waits{Start: 2 * time.Second, Door: 5 * time.Second, Server: time.Second} // a whole program takes longer to begin
 	b.installed(d, nil)
 	b.real()
 	s, _ := begin(b.options())

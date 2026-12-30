@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -163,12 +165,22 @@ func TestTheJobsInTheStatus(t *testing.T) {
 }
 
 // looks gives the part of an agent that looks at its file, without what goes on around it.
-func looks(t *testing.T) (s *server, said *[]string) {
+func looks(t *testing.T) (s *server, said func() []string) {
 	t.Helper()
-	said = &[]string{}
+	var mu sync.Mutex // several parts of an agent speak
+	var lines []string
+	said = func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(lines)
+	}
 	s = &server{conf: &conf.OwnAgent{}, state: New, poke: make(chan struct{}, 1), o: Serving{
 		Files: filesIn(t.TempDir()), Home: t.TempDir(), Place: func() (func(), error) { return func() {}, nil }, Times: DefaultTimes(),
-		Say: func(text string) { *said = append(*said, text) },
+		Say: func(text string) {
+			mu.Lock()
+			defer mu.Unlock()
+			lines = append(lines, text)
+		},
 	}}
 	t.Cleanup(s.end)
 	return s, said
@@ -195,8 +207,8 @@ func TestAFileThatIsWrongFromTheStart(t *testing.T) {
 	if err := s.look(); err != nil {
 		t.Fatal(err)
 	}
-	if len(*said) != 1 || strings.Contains((*said)[0], "goes on as before") || !strings.HasSuffix((*said)[0], ". Until that is right, the agent cannot connect") {
-		t.Errorf("%q", *said)
+	if len(said()) != 1 || strings.Contains(said()[0], "goes on as before") || !strings.HasSuffix(said()[0], ". Until that is right, the agent cannot connect") {
+		t.Errorf("%q", said())
 	}
 }
 
@@ -312,10 +324,10 @@ func TestTheDrivesInTheStatus(t *testing.T) {
 	s.sees(t, c)
 	drives("d; ")
 	want := []string{"the drive e is not there: ", "the drive e is there again", "the drive d is not there: ", "the drive e is not there: ", "the drive d is there again"}
-	if len(*said) != len(want) {
-		t.Fatalf("%q", *said)
+	if len(said()) != len(want) {
+		t.Fatalf("%q", said())
 	}
-	for i, text := range *said {
+	for i, text := range said() {
 		if !strings.HasPrefix(text, want[i]) || strings.HasSuffix(want[i], ": ") && !strings.Contains(text, home) {
 			t.Errorf("%q, want %q", text, want[i])
 		}
@@ -325,7 +337,7 @@ func TestTheDrivesInTheStatus(t *testing.T) {
 	folder := c.Drives[0].Folder
 	s.mounts.Saw("d", folder, folder)
 	drives("d gone; ")
-	if text := (*said)[len(*said)-1]; !strings.HasPrefix(text, "the drive d is not there: nothing is mounted at "+folder) {
+	if text := said()[len(said())-1]; !strings.HasPrefix(text, "the drive d is not there: nothing is mounted at "+folder) {
 		t.Error(text)
 	}
 	k, err := pin.NewKey()

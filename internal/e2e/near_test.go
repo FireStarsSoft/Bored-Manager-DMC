@@ -81,6 +81,22 @@ func (d *desk) speed(from, to string) view.Speed {
 	return view.Speed{}
 }
 
+// speedtest runs a dmc speedtest to its end, and another one when the line from here stood still. code is what such a one ends with.
+func speedtest(t *testing.T, code int, start func() *process) (p *process) {
+	t.Helper()
+	tries(t, func() (still bool) {
+		p = start()
+		return stoodStill(p, code)
+	})
+	return p
+}
+
+// stoodStill waits for the end of a dmc speedtest.
+func stoodStill(p *process, code int) bool {
+	p.d.Helper()
+	return p.code() == code && strings.Contains(p.text(), " is not measured: "+stood)
+}
+
 func TestAJobMeasuresItsWay(t *testing.T) {
 	const over = "~/.local/bin/dmc gauge"
 	for name, c := range map[string]struct {
@@ -93,8 +109,7 @@ func TestAJobMeasuresItsWay(t *testing.T) {
 		"fails":    {"fail", "ssh does not get there", 4 * time.Second},
 		"is old":   {"old", "the dmc there is too old", 4 * time.Second},
 	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+		once := func(t *testing.T) (still bool) {
 			d := newDesk(t)
 			d.lines()
 			p := d.there()
@@ -118,6 +133,9 @@ func TestAJobMeasuresItsWay(t *testing.T) {
 				t.Errorf("it was started: %q", got)
 			}
 			s := d.speed("win-1", "linux-1")
+			if c.why == "" && !s.Known() && s.Why == stood && strings.Contains(j.text(), "dmc: win-1 to linux-1: not measured, "+stood) {
+				return true
+			}
 			if c.why == "" {
 				if s.Bits < 1e6 || s.Back < 1e6 || s.Why != "" || s.Job == "" || !strings.Contains(j.text(), "dmc: win-1 to linux-1: "+s.Rate()) {
 					t.Errorf("%+v\n%s", s, j.text())
@@ -135,7 +153,9 @@ func TestAJobMeasuresItsWay(t *testing.T) {
 			if got := p.gauges(); got != "" {
 				t.Errorf("the second job has started %q", got)
 			}
-		})
+			return false
+		}
+		t.Run(name, func(t *testing.T) { t.Parallel(); desks(t, once) })
 	}
 }
 
@@ -190,7 +210,7 @@ func TestSpeedtestFromHere(t *testing.T) {
 	d := newDesk(t)
 	c := d.there()
 	end := func(p *process) (string, int) { return p.out.String(), p.code() }
-	p := c.dmc("speedtest", "linux-1", "--json")
+	p := speedtest(t, 69, func() *process { return c.dmc("speedtest", "linux-1", "--json") })
 	code := p.code()
 	out, _ := end(p)
 	var r struct {
@@ -208,7 +228,7 @@ func TestSpeedtestFromHere(t *testing.T) {
 		t.Errorf("the controller knows %+v, and it was %+v", s, r.Between)
 	}
 	// Again at once, although measure_speed is false here and half an hour is not over.
-	p = c.dmc("speedtest", "linux-1")
+	p = speedtest(t, 69, func() *process { return c.dmc("speedtest", "linux-1") })
 	if code := p.code(); code != 0 || !strings.Contains(p.out.String(), "win-1 to linux-1 ") || !strings.Contains(p.out.String(), "\nlinux-1 to win-1 ") ||
 		!strings.HasSuffix(strings.TrimSpace(p.out.String()), "This is what dmc gets through its ssh. The line itself is at least as fast as the faster way.") || !strings.Contains(p.text(), "measuring linux-1, some 5 seconds") {
 		t.Errorf("code %d, %s%s", code, p.out.String(), p.text())
@@ -237,7 +257,7 @@ func TestSpeedtestFromHere(t *testing.T) {
 	if got := c.gauges(); got != "" {
 		t.Errorf("beside a job it has started %s", got)
 	}
-	if p = c.dmc("speedtest", "linux-1", "--force"); p.code() != 0 {
+	if p = speedtest(t, 69, func() *process { return c.dmc("speedtest", "linux-1", "--force") }); p.code() != 0 {
 		t.Errorf("with force: %s", p.text())
 	}
 	d.end("busy", 0)
@@ -265,6 +285,10 @@ func TestSpeedtestFromHere(t *testing.T) {
 
 func TestSpeedtestThroughTheDoorAndFromHere(t *testing.T) {
 	t.Parallel()
+	desks(t, speedtestThroughTheDoorAndFromHere)
+}
+
+func speedtestThroughTheDoorAndFromHere(t *testing.T) (still bool) {
 	d := newDesk(t)
 	d.sshThere()
 	d.patient()
@@ -283,7 +307,7 @@ func TestSpeedtestThroughTheDoorAndFromHere(t *testing.T) {
 	}
 
 	// The computer itself: its line to the controller, with its own key.
-	p := test("own.toml")
+	p := speedtest(t, 69, func() *process { return test("own.toml") })
 	if code := p.code(); code != 0 || !strings.HasPrefix(p.out.String(), "linux-1 to the controller ") || !strings.Contains(p.out.String(), "\nthe controller to linux-1 ") {
 		t.Errorf("code %d, %s%s", code, p.out.String(), p.text())
 	}
@@ -303,7 +327,11 @@ func TestSpeedtestThroughTheDoorAndFromHere(t *testing.T) {
 		} `json:"from_agent"`
 		Between *view.Speed
 	}
-	if err := json.Unmarshal([]byte(p.out.String()), &r); code != 0 || err != nil || r.To.Bits < 1e6 || r.From.Bits < 1e6 || r.Between == nil || r.Between.Bits < 1e6 || r.Between.To != "linux-1" {
+	err := json.Unmarshal([]byte(p.out.String()), &r)
+	if stoodStill(p, 69) && err == nil && r.To.Bits >= 1e6 && r.From.Bits >= 1e6 { // the door has measured its half and rests now, so not again here
+		return true
+	}
+	if code != 0 || err != nil || r.To.Bits < 1e6 || r.From.Bits < 1e6 || r.Between == nil || r.Between.Bits < 1e6 || r.Between.To != "linux-1" {
 		t.Fatalf("code %d, %v, %s%s", code, err, p.out.String(), p.text())
 	}
 	if s := d.speed("linux-1", ""); s.Bits != r.From.Bits || s.Back != r.To.Bits {
@@ -321,7 +349,7 @@ func TestSpeedtestThroughTheDoorAndFromHere(t *testing.T) {
 	}
 
 	// The door rests now: the other half is measured and printed all the same.
-	p = test("ssh.toml", "--force")
+	p = speedtest(t, 75, func() *process { return test("ssh.toml", "--force") })
 	if code := p.code(); code != 69 || !strings.HasPrefix(p.out.String(), "win-1 to linux-1 ") || !strings.Contains(p.text(), "the door rests") {
 		t.Errorf("one half: code %d, %s%s", code, p.out.String(), p.text())
 	}
@@ -330,6 +358,7 @@ func TestSpeedtestThroughTheDoorAndFromHere(t *testing.T) {
 	if code := p.code(); code != 3 || p.out.String() != "" || !strings.Contains(p.text(), "is not measured: speed_gb_per_day is 0") {
 		t.Errorf("not allowed: code %d, %s%s", code, p.out.String(), p.text())
 	}
+	return false
 }
 
 func (c *place) config() string {
@@ -344,6 +373,10 @@ func (c *place) config() string {
 // dmc-agent status and the tables of the controller say the same about the line that the agent has measured by itself.
 func TestTheAgentSaysWhatItHasMeasured(t *testing.T) {
 	t.Parallel()
+	desks(t, theAgentSaysWhatItHasMeasured)
+}
+
+func theAgentSaysWhatItHasMeasured(t *testing.T) (still bool) {
 	d := newDesk(t)
 	d.patient()
 	d.lines()
@@ -353,12 +386,19 @@ func TestTheAgentSaysWhatItHasMeasured(t *testing.T) {
 	d.standDoor(w, "15m")
 	c.measuring(w.address, w.door, 10)
 	c.begin("run")
-	d.until("the agent has measured", func() string {
-		if s := c.status().Speed; !s.Known() || s.Why != "" || s.From != "linux-1" || s.At.IsZero() {
+	d.within(byItself, "the agent has measured", func() string {
+		s := c.status().Speed
+		if still = s != nil && s.Why == stood; still { // it measures again only in half an hour
+			return ""
+		}
+		if !s.Known() || s.Why != "" || s.From != "linux-1" || s.At.IsZero() {
 			return fmt.Sprintf("%+v", s)
 		}
 		return ""
 	})
+	if still {
+		return true
+	}
 	s := *c.status().Speed
 	d.until("the controller knows it", func() string {
 		if got := d.speed("linux-1", ""); got.Bits != s.Bits || got.Back != s.Back {
@@ -369,4 +409,5 @@ func TestTheAgentSaysWhatItHasMeasured(t *testing.T) {
 	if out, errs, code := c.types("", "status"); code != 0 || !strings.Contains(out, "To the controller "+s.Rate()) {
 		t.Errorf("code %d, %s%s", code, out, errs)
 	}
+	return false
 }

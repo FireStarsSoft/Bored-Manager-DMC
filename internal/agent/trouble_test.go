@@ -3,7 +3,6 @@ package agent
 import (
 	"errors"
 	"testing"
-	"testing/synctest"
 
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
@@ -23,7 +22,7 @@ func TestAComputerThatShallGetNoJob(t *testing.T) {
 	inBubble(t, func(t *testing.T, d *desk) {
 		one := func(what string, readings int, want ...wire.Trouble) {
 			t.Helper()
-			pass(1)
+			d.pass(1)
 			r := d.reports(1)[0]
 			if len(r.Readings) != readings || len(r.Troubles) != len(want) {
 				t.Fatalf("%s: %d readings, troubles %+v", what, len(r.Readings), r.Troubles)
@@ -36,7 +35,7 @@ func TestAComputerThatShallGetNoJob(t *testing.T) {
 		}
 		d.link.connect(windows...)
 		d.link.seats()
-		synctest.Wait()
+		d.settle()
 		one("nothing wrong", 2)
 		d.why = "no way to it"
 		one("one source", 2, wire.Trouble{Machine: "win-1", Reason: "no way to it"})
@@ -51,7 +50,7 @@ func TestAComputerThatShallGetNoJob(t *testing.T) {
 		d.why = "no way to it"
 		d.start()
 		d.readers["linux-1"].round.NoDocker = errors.New("off")
-		pass(1)
+		d.pass(1)
 		r := d.reports(1)[0]
 		if len(r.Troubles) != 1 || r.Troubles[0].Reason != "Docker does not answer: off; no way to it" || linux1.Kind != view.KindLinux {
 			t.Errorf("%+v", r.Troubles)
