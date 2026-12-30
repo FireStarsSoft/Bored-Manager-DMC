@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -156,6 +157,15 @@ func TestSetPins(t *testing.T) {
 	_, read, err := openFolder(dir)
 	must(t, err)
 	look("on the disk", read)
+	// Somebody joins twice within a second. What was said of the first one must not count for the other.
+	must(t, p.set("linux-2", b, "anna", since.Add(time.Millisecond)))
+	_, read, err = openFolder(dir)
+	must(t, err)
+	for _, p := range []*pins{p, read} {
+		if i := slices.IndexFunc(p.list, func(o pinned) bool { return o.Machine == "linux-2" }); !p.list[i].Since.Equal(since.Add(time.Millisecond)) {
+			t.Errorf("it joined at %v", p.list[i].Since)
+		}
+	}
 	if err := p.set("linux-2", c, "anna", since); err == nil {
 		t.Error("two machines with one key")
 	}

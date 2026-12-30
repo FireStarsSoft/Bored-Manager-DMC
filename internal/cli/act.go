@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/site"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
 )
@@ -125,7 +126,11 @@ func (d *desk) stillClosed(name string) string {
 			break
 		}
 		if m := a.Machines[i]; m.Untested {
-			return fmt.Sprintf(", but it stays closed: %s is not tested yet. dmc agent add %s tests it and opens it", m.Name, m.Name)
+			does := "tests it and opens it"
+			if !site.Afar(a, m.Name) { // jobs are only typed there, and there is nothing to test
+				does = "opens it"
+			}
+			return fmt.Sprintf(", but it stays closed: %s is not tested yet. dmc agent add %s %s", m.Name, m.Name, does)
 		}
 		name = a.Machines[i].Parent
 	}

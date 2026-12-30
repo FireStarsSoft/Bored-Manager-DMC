@@ -288,7 +288,7 @@ func (u *updating) which() (*view.Machine, *view.Answer, error) {
 func aliasOf(v *view.Answer, name string) (alias string) {
 	tree := site.Tree(v, name)
 	for _, r := range v.Runners {
-		if goes(r.SSH) && slices.Contains(tree, r.Machine) {
+		if site.Goes(r.SSH) && slices.Contains(tree, r.Machine) {
 			if r.Machine == name {
 				return r.SSH
 			}

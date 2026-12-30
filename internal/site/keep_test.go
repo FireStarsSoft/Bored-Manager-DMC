@@ -43,6 +43,7 @@ func TestTwoChangesAtOnce(t *testing.T) {
 // take anything back.
 func TestWhatSomebodyHasChangedMeanwhile(t *testing.T) {
 	p := newPlace(t)
+	p.door()
 	p.ok(Ask{Want: Put, New: true, Machine: "win-2", Plan: planned("win-2", "windows", false)})
 	if len(p.files()) != 1 {
 		t.Errorf("one that is only measured has nothing to test: %q", p.files())
@@ -153,6 +154,7 @@ func TestTheMarkComesBeforeTheRunner(t *testing.T) {
 	if a := p.ask(jobs("linux-8", false)); a.OK || p.files()[".linux-8.add"] != `{"well":true}` {
 		t.Errorf("%+v, %q", a, p.files())
 	}
+	p.door()
 	// It is only measured, so an older one is good enough.
 	next := Ask{Want: Put, New: true, Machine: "win-2", Plan: planned("win-2", "windows", false)}
 	if p.ok(next); p.files()[".win-2.add"] != "" {
@@ -337,12 +339,22 @@ func TestInviteAndOpen(t *testing.T) {
 	if err := p.join(a.Code); err != nil {
 		t.Fatal(err)
 	}
-	p.ok(open)
+	// Nothing is closed, so this is no refusal. But a runner can come, and nobody was told who has joined.
+	told := open
+	told.Told, told.Since = true, p.ok(open).Door.Since
+	untold, another := told, told
+	untold.Told, another.Since = false, told.Since.Add(-time.Second)
+	for _, q := range []Ask{untold, another} {
+		if p.ok(q); p.marked("linux-9") == nil {
+			t.Errorf("the mark is gone with %+v", q)
+		}
+	}
+	p.dumb = 2 // the controller has much to do
+	p.ok(told)
 	is(p, "only measured", true)
-	p.put("machines.d/.linux-9.add", "{}") // of a dmc agent add that was cut before the runner was there
-	p.dumb = 2                             // the controller has much to do
+	p.ok(invite)
 	p.ok(open)
-	is(p, "only measured", true)
+	is(p, "only measured, and nobody has used the line", true)
 	p.refused(Ask{Want: Invite, Machine: "win-7", Kind: "windows"}, "win-7 is not there any more")
 	p.refused(Ask{Want: Open, Machine: "win-7"}, "win-7 is not there any more")
 
@@ -492,6 +504,7 @@ func TestWhatIsLeftToTheOwner(t *testing.T) {
 // A file keeps the controller from starting, and the one who wrote it is gone.
 func TestRemovingWithoutAController(t *testing.T) {
 	p := newPlace(t)
+	p.door()
 	p.ok(Ask{Want: Put, New: true, Machine: "win-2", Plan: planned("win-2", "windows", true)})
 	p.refuses = func(m *conf.Machines) bool { return m.Tree("win-2") != nil }
 	p.Restart(context.Background())

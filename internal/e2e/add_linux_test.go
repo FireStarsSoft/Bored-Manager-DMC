@@ -299,13 +299,18 @@ func TestTheOtherHalfIsNotEndedInTheMiddle(t *testing.T) {
 	}
 }
 
-// The other half with a real controller and a real door. An agent from before knocks all the time, and nobody hears the answer.
+// The other half with a real controller and a real door. The machine was only measured and gets a runner. Its agent is there all the time, and nobody
+// hears the answer.
 func TestTheAnswerOfTheOtherHalfIsLost(t *testing.T) {
 	t.Parallel()
 	d := newDesk(t)
 	l := d.lab()
 	d.write("pc.toml", "machine = \"win-1\"\ncontroller = \"local\"\n")
 	d.write("config/dmc/machines.toml", machines)
+	if err := os.MkdirAll(filepath.Join(d.dir, "config", "dmc", "machines.d"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d.write("config/dmc/machines.d/linux-2.toml", "[node.linux-2]\nid = \"m9\"\nkind = \"linux\"\nreserve = { cpu = 0, ram = 0 }\n")
 	w := d.way("linux-2")
 	d.write("config/dmc/door.toml", fmt.Sprintf("listen = %q\n", w.address))
 	c := d.computer("old")
@@ -332,7 +337,7 @@ func TestTheAnswerOfTheOtherHalfIsLost(t *testing.T) {
 		t.Fatal(err)
 	}
 	out.Close()
-	io.WriteString(in, `{"want":"put","new":true,"machine":"linux-2","plan":{"machine":"linux-2","kind":"linux","id":"m9","cpu":0,"ram_gib":0,"disk_gib":0,"jobs":true,"projects":["shop"]}}`+"\n")
+	io.WriteString(in, `{"want":"put","machine":"linux-2","plan":{"machine":"linux-2","kind":"linux","id":"m9","cpu":0,"ram_gib":0,"disk_gib":0,"jobs":true,"projects":["shop"]}}`+"\n")
 	in.Close()
 	cmd.Wait() // it cannot say its answer, and that is all that fails
 	d.until("the agent from before is measured", func() string {

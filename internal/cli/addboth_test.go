@@ -142,7 +142,7 @@ func TestTheSSHChangesDuringTheTest(t *testing.T) {
 		if restarts {
 			see(t, errs, "the runners of win-2, or the ssh of one, have changed since the test began, so nobody has tested how jobs get there now. Type dmc agent add win-2 again\n")
 		} else {
-			see(t, errs, `it still has ssh = "win-2" for the runner wsl, and machines.d/win-2.toml says "old-box". win-2 takes no new job until it is tested. Restart the controller`)
+			see(t, errs, `it still has ssh = "win-2" for the runner wsl, and machines.d/win-2.toml says "old-box". win-2 takes no new job until dmc agent add opens it. Restart the controller`)
 		}
 		unseen(t, errs, "is open")
 		if code != codeAway || len(y.marks()) != 1 {
@@ -371,7 +371,7 @@ func TestTheSentencesLeadToATest(t *testing.T) {
 			y.write("machines.d/win-2.toml", c.becomes)
 			y.happened()
 			_, errs, code := y.add("win-2", "n", "", "2")
-			see(t, errs, "win-2 takes no new job until it is tested. Restart the controller on its machine: systemctl --user restart dmc-controller.service. Then type dmc agent add win-2 again\n")
+			see(t, errs, "win-2 takes no new job until dmc agent add opens it. Restart the controller on its machine: systemctl --user restart dmc-controller.service. Then type dmc agent add win-2 again\n")
 			if code != codeAway || len(y.marks()) != 1 || y.happened() != "" {
 				t.Errorf("exit code %d, marks %q\n%s", code, y.marks(), errs)
 			}

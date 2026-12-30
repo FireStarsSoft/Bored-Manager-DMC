@@ -372,21 +372,33 @@ address = "192.0.2.13"     # shown to people; without it the first one that the 
 and listens on one port. Each computer there runs `dmc-agent`, which has a key of its own and may only report and wait to
 be called.
 
-`dmc agent add <name>`, typed on your computer, writes the file of the new machine, prints one line to paste there, and,
-if the machine is to take jobs, opens it when a test has passed. If you choose so in its menus, it also makes a key only
-for dmc, `~/.ssh/dmc_ed25519`, and adds the entry for the machine to `~/.ssh/config` on your computer; the file from before
-is kept beside it. `dmc agent remove <name>` forgets its key, cuts its connections, and takes it out of the configuration
-when no job has a seat there; `dmc-agent uninstall` on that machine removes the agent. The files that the door needs are in
-[packaging](packaging/README.md).
+`dmc agent add <name>`, typed on your computer, writes the file of the new machine, prints one line to paste there, and, if
+the machine is to take jobs, opens it when a test has passed; a machine without `ssh` needs none, see below. If you choose
+so in its menus, it also makes a key only for dmc, `~/.ssh/dmc_ed25519`, and adds the entry for the machine to
+`~/.ssh/config` on your computer; the file from before is kept beside it. `dmc agent remove <name>` forgets its key, cuts
+its connections, and takes it out of the configuration when no job has a seat there; `dmc-agent uninstall` on that machine
+removes the agent. The files that the door needs are in [packaging](packaging/README.md).
 
 `dmc agent update <name>` brings a newer `dmc-agent` to a machine that takes jobs: over the SSH of its jobs, from
 `~/.config/dmc/agents` on your computer, where you have put the files of a release and their `SHA256SUMS`. It asks
 first, and then the agent there does [the rest](#update-and-remove). Without a name it lists the agents that are older than
 the controller.
 
-A machine that takes jobs needs an SSH server. On Windows `dmc-agent install` sets up one that only that computer itself
-can reach. On Linux it uses the one of the system; where there is none, it asks before it installs one, and that one
-listens on port 22 in every network of the computer.
+A machine that takes jobs from other computers needs an SSH server. On Windows `dmc-agent install` sets up one that
+only that computer itself can reach. On Linux it uses the one of the system; where there is none, it asks before it installs
+one, and that one listens on port 22 in every network of the computer.
+
+When no runner of a machine has an `ssh`, jobs run there only when they are typed there, and there is no way to test. Then
+`dmc agent add <name>` asks whether it shall stay like that. After a yes it closes the machine, and everything in it, for
+new jobs before it prints the line, and opens it when the computer that has joined with that line has connected. An agent
+from before that still comes over SSH does not count for the new one.
+
+Whoever has the line can use it, also when you have ended the command. So type it again then: it goes on from there. If
+nobody has joined, it can open a machine that was open before again as it was. If a computer has joined, it says when, and
+which name that computer gives its account. Where nothing can be tested, it asks whether that is the right computer, and the
+machine stays closed until you say so; so it does for a machine that is only measured, because a runner can be written for
+it later. With an `ssh` the test follows: when `ssh` asks about a fingerprint there, compare it with the one on the screen
+of the machine.
 
 `dmc speedtest <name>` measures a machine behind the door in some 25 seconds. First the door measures its way to that
 machine, the speed in each direction and the round trip, and then your computer measures its own way to it.

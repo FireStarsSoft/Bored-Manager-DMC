@@ -42,6 +42,16 @@ func Ways(a *view.Answer, name string) (ways []string) {
 	return ways
 }
 
+// Goes tells whether the ssh of a runner leads there from another computer.
+func Goes(ssh string) bool { return ssh != "" && ssh != "local" }
+
+// Afar tells whether a job can come to a machine, or to one inside it, from another computer: the ssh of a runner there leads to it. Else jobs run there
+// only when they are typed there, and there is no way that somebody could test.
+func Afar(a *view.Answer, name string) bool {
+	tree := Tree(a, name)
+	return slices.ContainsFunc(a.Runners, func(r view.Runner) bool { return Goes(r.SSH) && slices.Contains(tree, r.Machine) })
+}
+
 func way(runner, machine, ssh string) string {
 	return fmt.Sprintf("%s on %s through %s", runner, machine, ssh)
 }
@@ -148,7 +158,7 @@ func (s *Site) agree(ctx context.Context, name string) (*conf.Machines, *view.An
 		if _, err := s.close(ctx, m, a, name); err != nil {
 			return nil, nil, &unsure{fmt.Errorf("%s. And %w. Do not restart the controller before that", how, err)}
 		}
-		shut = fmt.Sprintf(" %s takes no new job until it is tested.", name)
+		shut = fmt.Sprintf(" %s takes no new job until dmc agent add opens it.", name)
 		if machine(a, name) != nil {
 			err = s.closed(ctx, name)
 			if now, silent := s.Service.Look(ctx); silent == nil { // a is from before the wait

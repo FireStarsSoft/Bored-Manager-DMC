@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/door"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/sched"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
@@ -53,6 +54,7 @@ func (s *Site) look(ctx context.Context, name string, a *view.Answer) (*Known, e
 			k.ByHand = s.byHand(ctx, m, a, err).Error()
 		}
 	}
+	k.Typed = a != nil && len(Ways(a, k.Machine)) > 0 && !Afar(a, k.Machine) // also of one that cannot have a mark: it tells a PC that this half knows such machines
 	if k.Door, err = s.who(ctx, k.Machine); err != nil || !canMark(k.Machine) {
 		return k, err
 	}
@@ -60,6 +62,7 @@ func (s *Site) look(ctx context.Context, name string, a *view.Answer) (*Known, e
 	n := s.marked(k.Machine)
 	k.Marked, k.Opened = n != nil, n != nil && n.Jobs
 	if a != nil {
+		k.Joined = n.came(joined(k.Door))
 		k.Ways = Ways(a, k.Machine)
 		k.Well = n.unused(joined(k.Door), k.Ways)
 	}
@@ -78,7 +81,8 @@ func file(files map[string]string, name string) string {
 // one who asks took it for: another one may have added a machine of this name meanwhile.
 //
 // With a runner the machine is untested, and its mark is there before the runner: its agent can be there already, from before or over ssh, and
-// it would get a job at once. Whatever is cut from there on, it stays closed, and the next dmc agent add goes on with it.
+// it would get a job at once. Whatever is cut from there on, it stays closed, and the next dmc agent add goes on with it. Who was accepted before stays
+// in the mark. A new machine begins with nobody: a computer that has joined under its name since the PC has looked belongs to one from before.
 func (s *Site) put(ctx context.Context, name string, p *conf.Plan, fresh bool) (err error) {
 	if p == nil || p.Machine != name {
 		return errors.New("the plan of the machine is missing")
@@ -111,6 +115,18 @@ func (s *Site) put(ctx context.Context, name string, p *conf.Plan, fresh bool) (
 			}
 		}
 	}
+	nobody := false // has a key of the new machine, and no code of it is good
+	if fresh {
+		_, silent := s.door(ctx, door.Ask{Want: door.AskEnd, Machine: name})
+		var d *door.Machine
+		if silent == nil {
+			d, silent = s.who(ctx, name)
+		}
+		if d != nil {
+			return meanwhile("a computer has joined as " + name)
+		}
+		nobody = silent == nil
+	}
 	text, err := p.Text(known)
 	if err != nil {
 		return err
@@ -137,7 +153,14 @@ func (s *Site) put(ctx context.Context, name string, p *conf.Plan, fresh bool) (
 	if had == nil && s.marked(name) != nil {
 		had = []byte{}
 	}
-	if err := s.mark(name, note{}); err != nil {
+	var n note
+	if was := s.marked(name); was != nil && known {
+		n = note{Since: was.Since, Line: was.Line}
+	} else if known {
+		d, _ := s.who(ctx, name) // when the door is silent, nobody counts as accepted, and dmc agent add asks
+		n.Since = joined(d)
+	}
+	if err := s.mark(name, n); err != nil {
 		if s.restore(conf.MarkName(name), had) != nil { // it can stand there all the same
 			return &unsure{fmt.Errorf("%w; nothing was changed, but %s has a mark now and can be closed. dmc agent add %s goes on with that", err, name, name)}
 		}
@@ -155,7 +178,7 @@ func (s *Site) put(ctx context.Context, name string, p *conf.Plan, fresh bool) (
 	}, nil)
 	var u *unsure
 	switch {
-	case err == nil && !p.Jobs: // there is nothing to test
+	case err == nil && !p.Jobs && nobody:
 		s.unmark(name)
 	case err != nil && !errors.As(err, &u):
 		if s.restore(conf.MarkName(name), had) != nil && known {
@@ -187,6 +210,7 @@ func (s *Site) docker(ctx context.Context, name string) error {
 		return err
 	}
 	var runner, target string
+	reached := false
 	for _, r := range m.Sched.Runners {
 		if r.Machine != name {
 			continue
@@ -194,8 +218,8 @@ func (s *Site) docker(ctx context.Context, name string) error {
 		if slices.Contains(r.Labels, label) {
 			return nil // it was typed again
 		}
-		if runner == "" {
-			runner, target = r.Name, m.Files[r.Name]
+		if runner == "" || !reached && Goes(r.SSH) { // the one that is tested, see Known.Runner
+			runner, target, reached = r.Name, m.Files[r.Name], Goes(r.SSH)
 		}
 	}
 	byHand := func(why string) error {
@@ -246,7 +270,8 @@ func (s *Site) remove(ctx context.Context, name string) error {
 		if err != nil {
 			return &unsure{fmt.Errorf("the file of %s is gone already, but nobody knows that of the controller: %w. Type this again", name, err)}
 		}
-		return s.unmark(name)
+		s.forget(ctx, name)
+		return nil
 	}
 	target, err := s.own(m, name)
 	if err != nil {
@@ -304,8 +329,16 @@ func (s *Site) remove(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	s.unmark(name) // one that stays says nothing without the machine
+	s.forget(ctx, name)
 	return nil
+}
+
+// forget takes the mark of a machine away that is gone. Another dmc agent add can have made a line for it since its key was forgotten, so that comes
+// first once more. When the door does not say that it has done that, the mark stays: it says nothing without the machine, and a new one gets it.
+func (s *Site) forget(ctx context.Context, name string) {
+	if _, err := s.door(ctx, door.Ask{Want: door.AskRemove, Machine: name}); err == nil {
+		s.unmark(name)
+	}
 }
 
 // unchanged is what [Site.change] says when it has begun nothing. remove says something else: it has closed the machine before that.

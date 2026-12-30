@@ -269,7 +269,9 @@ func TestCtrlCDuringASmallChange(t *testing.T) {
 	cut := func(y *yard, want string) context.Context {
 		ctx, stop := context.WithCancel(context.Background())
 		y.step = func(what string) {
-			if what == want {
+			y.mu.Lock()
+			defer y.mu.Unlock()
+			if what == want && (want != "to the door: "+door.AskEnd || y.codes > 0) {
 				stop()
 			}
 		}
@@ -292,7 +294,7 @@ func TestCtrlCDuringASmallChange(t *testing.T) {
 	y = newYard(t)
 	y.add("win-2", windowsJobs...)
 	errs, code = y.removeWith(cut(y, "to the door: "+door.AskRemove), "win-2", "")
-	see(t, errs, "win-2 stays closed. dmc agent add win-2 tests it and opens it again.", "Stopped.")
+	see(t, errs, "win-2 stays closed. dmc agent add win-2 opens it again.", "Stopped.")
 	if code != codeStopped || y.happened() != "unpin" {
 		t.Errorf("exit code %d, %s", code, y.happened())
 	}
@@ -331,10 +333,11 @@ func TestTheSameNameTwice(t *testing.T) {
 		y := newYard(t)
 		y.join("win-2") // one from before
 		y.addWith(context.Background(), "win-2", &answers{lines: windowsJobs, before: map[int]func(){6: func() {
+			does(y, site.Ask{Want: site.Unpin, New: true})
 			does(y, site.Ask{Want: site.Put, New: true, Plan: plan(true)})
 			y.join("win-2")
 		}}})
-		if y.happened() != "restart" || y.joined["win-2"] == nil {
+		if y.happened() != "unpin, restart" || y.joined["win-2"] == nil {
 			t.Errorf("%s, the door knows %v", y.happened(), y.joined)
 		}
 		y.shut("win-2")
@@ -426,7 +429,7 @@ func TestALineIsOnlyForAMachineThatIsClosed(t *testing.T) {
 
 // The controller answers, and does not know the machine: that does not pass by waiting.
 func TestTheControllerDoesNotKnowTheMachine(t *testing.T) {
-	const says = "it does not have win-2 of machines.d/win-2.toml yet. win-2 takes no new job until it is tested. Restart the controller on its machine: systemctl --user restart"
+	const says = "it does not have win-2 of machines.d/win-2.toml yet. win-2 takes no new job until dmc agent add opens it. Restart the controller on its machine: systemctl --user restart"
 	y := newYard(t)
 	y.onCode = func(y *yard) { y.join("win-2"); y.lost = "win-2" }
 	_, errs, code := y.add("win-2", windowsJobs...)
@@ -518,7 +521,7 @@ func TestANameThatDoesNotFit(t *testing.T) {
 	}
 	y.jobs = nil
 	_, errs, _ = y.add("win-2")
-	see(t, errs, "win-2 takes no new job until it is tested. Restart the controller on its machine: systemctl --user restart dmc-controller.service.")
+	see(t, errs, "win-2 takes no new job until dmc agent add opens it. Restart the controller on its machine: systemctl --user restart dmc-controller.service.")
 }
 
 // ssh shows the fingerprint of a new machine, and a person compares it: also when his configuration says that ssh shall take any.

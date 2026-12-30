@@ -19,6 +19,7 @@ import (
 
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/door"
+	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/sched"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
@@ -118,10 +119,21 @@ func (s *Site) code(ctx context.Context, machine string) (string, int64, error) 
 
 // unpin forgets the key of a machine. fresh: it is one from before, and not that of a machine which somebody has added meanwhile. One that is
 // configured is closed before that, so that no new job comes while it is taken out; so is one whose file is gone while the controller still has it. Not
-// one that dmc cannot take out: it stays, and may go on over ssh. When neither the files nor the controller have it, a mark that was left goes too.
+// one that dmc cannot take out: it stays, and may go on over ssh. When neither the files nor the controller have it, a mark that was left goes too. So
+// does that of one without an agent of its own, once the controller has it like that too: dmc agent add would never come to its end there.
 func (s *Site) unpin(ctx context.Context, machine string, fresh bool) error {
 	m, err := conf.LoadMachines(s.Config)
 	gone := false
+	if err == nil && !fresh && agentless(m, machine) {
+		if _, err = s.door(ctx, door.Ask{Want: door.AskRemove, Machine: machine}); err != nil {
+			return err
+		}
+		// Before its restart the controller can still have it as one with an agent of its own, which nobody has tested.
+		if a, silent := s.lookAgain(ctx); silent != nil || !agentlessNow(a, machine) {
+			return nil
+		}
+		return s.unmark(machine)
+	}
 	switch {
 	case err != nil && fresh:
 		return err
@@ -145,6 +157,17 @@ func (s *Site) unpin(ctx context.Context, machine string, fresh bool) error {
 		err = s.unmark(machine)
 	}
 	return err
+}
+
+// agentless tells whether a machine has no agent of its own: it is inside another one, or the controller runs on it.
+func agentless(m *conf.Machines, name string) bool {
+	return m.Here == name || slices.ContainsFunc(m.Sched.Machines, func(c sched.MachineConfig) bool { return c.Name == name && c.Parent != "" })
+}
+
+// agentlessNow tells the same of the running controller.
+func agentlessNow(a *view.Answer, name string) bool {
+	m := machine(a, name)
+	return m != nil && (m.Parent != "" || name == a.Controller.Machine)
 }
 
 // sshd looks whether an ssh server answers behind the agent. It says its version first, so nobody has to sign in. A server may count that

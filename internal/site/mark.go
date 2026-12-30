@@ -1,6 +1,7 @@
 package site
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,16 +18,22 @@ import (
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/view"
 )
 
-// note is what a mark says beside being there, see conf.MarkName. Two things hold as long as only this package makes and removes marks:
+// note is what a mark says beside being there, see conf.MarkName. A machine without a mark is settled: nobody has a key of it at the door, or the
+// one who has is accepted, and no join code of it is good. That holds as long as only this package makes and removes marks, and all else here rests on
+// it, also for a machine that takes no jobs: somebody can write a runner for it at any time. So
 //
-//   - A machine with a runner is open only when the test has passed for the computer that has its key at the door now, or when it was well
-//     before and nobody has joined since.
-//   - While a join code of a machine is good, that machine has a mark, and the controller keeps it closed from its first runner on. Whoever has
-//     the line can use it for another computer, also after the dmc agent add that has printed it is over.
+//   - a mark comes before a join code. Whoever has the line can use it for another computer, also after the dmc agent add that has printed it is over.
+//   - a mark goes only when nobody has joined since it was made, or when the one who has is accepted: the test has passed for that computer, or, where
+//     nothing can be tested, a person was told of it and takes it. Or when the door has forgotten the key and the code.
+//   - a mark that is written anew keeps who was there before.
+//
+// With a mark and a runner the machine is closed. To open it needs more than an accepted computer: when a runner has an ssh, the test, or that it was
+// well before with the same runners; else that somebody has said that its jobs are only typed there, and that its agent has connected.
 //
 // A pause is not a part of that. It belongs to the owner alone: he sets and ends it whenever he likes, and nothing here follows from it.
 type note struct {
-	Since time.Time `json:"since,omitzero"` // when the computer had joined that was at the door as the mark was made; zero: none had
+	Since time.Time `json:"since,omitzero"` // when the computer had joined that was accepted last; zero: none was, or nobody knows
+	Line  time.Time `json:"line,omitzero"`  // when the newest join code was made: a join belongs to that one, and not to another dmc agent add that still waits
 	Jobs  bool      `json:"jobs,omitempty"` // the files or the controller had a runner for it, or the controller did not say: there can be jobs on it
 	// Ways are those of [Ways] when the machine was open by right: it took jobs, and had no mark before. They are what the controller had then, and
 	// not what the files said: in a way that only those have it was never open.
@@ -45,6 +52,30 @@ func joined(d *door.Machine) time.Time {
 // others it would be open for jobs in a way that it never was.
 func (n *note) unused(since time.Time, ways []string) bool {
 	return n != nil && len(n.Ways) > 0 && n.Since.Equal(since) && slices.Equal(n.Ways, ways)
+}
+
+// came tells whether the computer that joined then has done so after the mark was made. A mark that does not say who was there before counts as that too.
+func (n *note) came(since time.Time) bool {
+	return n != nil && !since.IsZero() && !since.Equal(n.Since)
+}
+
+// Quoted is a name that another computer has given itself, fit for a sentence: nobody shall take a part of it for words of dmc.
+func Quoted(text string) string {
+	return `"` + strings.ReplaceAll(view.Clean(text, 40), `"`, "'") + `"`
+}
+
+// Account goes on after "joined": what the computer has said of itself.
+func Account(d *door.Machine) string {
+	if d.User == "" {
+		return "and does not name its account"
+	}
+	return "and calls its account " + Quoted(d.User)
+}
+
+// newcomer refuses to open a machine as which this computer has joined, because nobody has said that it is the right one. more can add to that.
+func newcomer(name string, d *door.Machine, more string) error {
+	return &unsure{fmt.Errorf("%s is not tested, so it stays closed. A computer joined as %[1]s on %s by the clock of the controller, %s. Nobody has said yet that it is the right one.%s Type dmc agent add %[1]s again",
+		name, d.Since.Local().Format("2006-01-02 at 15:04"), Account(d), more)}
 }
 
 // marked returns nil when there is no mark. One that cannot be read is there, and says nothing.
@@ -137,7 +168,8 @@ func (s *Site) closed(ctx context.Context, name string) error {
 	}
 }
 
-// invite makes a join code. First the machine is closed, then the controller has said so, and only then there is a code.
+// invite makes a join code. First the machine is closed, then the controller has said so, and only then there is a code. The one before ends before
+// this looks who is there: whoever joins after that look has used the new one.
 func (s *Site) invite(ctx context.Context, name, kind string, a *Answer) (err error) {
 	// The file before everything else: a new code ends the one before.
 	if a.Address, a.Hash, err = s.file(kind); err != nil {
@@ -155,7 +187,15 @@ func (s *Site) invite(ctx context.Context, name, kind string, a *Answer) (err er
 		return err
 	}
 	if err = s.closed(ctx, name); err == nil {
+		_, err = s.door(ctx, door.Ask{Want: door.AskEnd, Machine: name})
+	}
+	if err == nil {
 		a.Door, err = s.who(ctx, name)
+	}
+	if err == nil {
+		n := cmp.Or(s.marked(name), &note{})
+		n.Line = time.Now().UTC().Round(0)
+		a.Line, err = n.Line, s.mark(name, *n)
 	}
 	if err == nil {
 		a.Code, a.LeftS, err = s.code(ctx, name)
@@ -178,8 +218,11 @@ func (s *Site) invite(ctx context.Context, name, kind string, a *Answer) (err er
 // open removes the mark, and nothing else opens an untested machine. It ends the code first, and the door waits with that for a join that is at
 // work: who is there afterwards is there to stay. since is when the computer had joined that was tested, and tried are the ways that the test has
 // found good. Without a test only a machine loses its mark that was well, and whose line nobody has used, or one
-// for which neither the files nor the running controller have a runner.
-func (s *Site) open(ctx context.Context, name string, since time.Time, tested bool, tried []string, a *Answer) (err error) {
+// for which neither the files nor the running controller have a runner. typed: its jobs are only typed there, which counts when no runner of it has an ssh.
+// Then since is when the computer had joined whose agent has connected, and told says that a person takes that one for the machine. Whether that is needed
+// is decided here, from the mark and the door, and not by the one who asks: that can be another run than the one that has printed the line. A machine
+// without a runner has nothing that could be closed, so that is no refusal: it only keeps its mark.
+func (s *Site) open(ctx context.Context, name string, since time.Time, tested, typed, told bool, tried []string, a *Answer) (err error) {
 	m, err := conf.LoadMachines(s.Config)
 	if err != nil {
 		return err
@@ -203,17 +246,26 @@ func (s *Site) open(ctx context.Context, name string, since time.Time, tested bo
 	if err != nil {
 		return err
 	}
-	ways := Ways(v, name)
-	switch now := joined(a.Door); {
+	ways, now := Ways(v, name), joined(a.Door)
+	came := n.came(now)
+	switch {
 	case tested && !slices.Equal(ways, tried):
 		return &unsure{fmt.Errorf("the runners of %s, or the ssh of one, have changed since the test began, so nobody has tested how jobs get there now", name)}
 	case n == nil:
 		return nil // it is open by right
+	case len(ways) == 0 && came && !(told && now.Equal(since)):
+		return nil
 	case tested && now.Equal(since), n.unused(now, ways), len(ways) == 0:
 	case tested:
 		return &unsure{fmt.Errorf("the key of %s has changed since the test began: another computer may have used the line. %s stays closed", name, name)}
-	default:
+	case Afar(v, name), !typed && !came:
 		return &unsure{fmt.Errorf("%s is not tested, so it stays closed", name)}
+	case typed && (told || !came) && !now.Equal(since):
+		return &unsure{fmt.Errorf("the key of %s has changed since its agent has connected: another computer may have used the line. %s stays closed", name, name)}
+	case came && a.Door.Reports == 0:
+		return newcomer(name, a.Door, " It is not connected now, and an agent that comes another way says nothing about it.")
+	case came && !(typed && told):
+		return newcomer(name, a.Door, "")
 	}
 	if err := s.unmark(name); err != nil {
 		return fmt.Errorf("%s stays closed, because its mark cannot be removed: %w", name, err)

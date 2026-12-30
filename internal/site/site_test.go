@@ -188,7 +188,7 @@ func (p *place) Look(ctx context.Context) (*view.Answer, error) {
 		p.later = nil
 		later()
 	}
-	a := &view.Answer{Running: p.jobs}
+	a := &view.Answer{Running: p.jobs, Controller: view.Controller{Machine: p.running.Here}}
 	untested, err := conf.Untested(p.Config) // the real one does that at each tick
 	if err != nil {
 		return nil, err
@@ -453,10 +453,18 @@ func TestTheLabelDocker(t *testing.T) {
 	p.put("machines.d/linux-7.toml", "[node.linux-7]\nkind = \"linux\"\nreserve = { cpu = 2, ram = 2 }\n")
 	p.Restart(context.Background())
 	p.refused(Ask{Want: Docker, Machine: "linux-7"}, "has no runner")
+	// Of two runners the one gets it through which the machine is tested.
+	p.put("machines.d/linux-7.toml", "[node.linux-7]\nkind = \"linux\"\nreserve = { cpu = 2, ram = 2 }\n[runner.typed]\nnode = \"linux-7\"\nlabels = [\"linux\"]\n[runner.z]\nnode = \"linux-7\"\nlabels = [\"x64\"]\nssh = \"linux-7\"\n")
+	p.Restart(context.Background())
+	p.ok(Ask{Want: Docker, Machine: "linux-7"})
+	if text := p.files()["linux-7.toml"]; !strings.Contains(text, `["x64", "docker"]`) {
+		t.Errorf("%s", text)
+	}
 }
 
 func TestRemoving(t *testing.T) {
 	p := newPlace(t)
+	p.door()
 	win := planned("win-2", "windows", true)
 	win.WSL = true
 	p.ok(Ask{Want: Put, New: true, Machine: "win-2", Plan: win})

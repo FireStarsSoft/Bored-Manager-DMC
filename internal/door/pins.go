@@ -191,11 +191,12 @@ func (p *pins) has(machine string) bool {
 	return slices.ContainsFunc(p.all(), func(o pinned) bool { return o.Machine == machine })
 }
 
-// set gives a machine this key and this account in place of those that it had. When it returns without an error, that is on the disk.
+// set gives a machine this key and this account in place of those that it had. When it returns without an error, that is on the disk. since is kept to the
+// nanosecond: by it dmc agent add tells one join from the next.
 func (p *pins) set(machine string, f pin.Fingerprint, user string, since time.Time) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.put(append(p.without(machine), pinned{machine, roleAgent, f.String(), user, since.UTC().Truncate(time.Second), f}))
+	return p.put(append(p.without(machine), pinned{machine, roleAgent, f.String(), user, since.UTC().Round(0), f}))
 }
 
 // remove takes the key of a machine away, if it has one. When it returns without an error, that is on the disk.

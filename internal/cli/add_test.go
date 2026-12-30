@@ -84,7 +84,7 @@ type yard struct {
 	slow    func(m *conf.Machines) bool // with this it starts, and does not answer the other half in time
 	lost    string                      // the controller does not know this machine
 	good    string                      // the machine for which a code is good
-	onEnd   func(y *yard) string        // just before the door says that the code has ended, or why it has not
+	onEnd   func(y *yard) string        // just before the door says that the code has ended, or why it has not. Not before the first code
 	cut     string                      // the connection to the other half breaks when this has been asked, once
 	halves  sync.WaitGroup              // the other halves that are at work
 	deaf    int                         // so many questions the door does not answer
@@ -338,7 +338,7 @@ func (y *yard) Look(context.Context) (*view.Answer, error) {
 
 // shown is the answer of the controller. The caller holds mu.
 func (y *yard) shown() *view.Answer {
-	a, marks := &view.Answer{Format: view.Version, Made: time.Now(), Running: y.jobs}, slices.Clone(y.marksNow())
+	a, marks := &view.Answer{Format: view.Version, Made: time.Now(), Running: y.jobs, Controller: view.Controller{Machine: y.running.Here}}, slices.Clone(y.marksNow())
 	marks = slices.DeleteFunc(marks, func(name string) bool { return !y.running.Sched.TakesJobs(name) })
 	for i, c := range y.running.Sched.Machines {
 		if c.Name == y.lost {
@@ -367,6 +367,9 @@ func (y *yard) shown() *view.Answer {
 		}
 		if y.overSSH[c.Name] {
 			m.Lost, m.Agent, m.Open, m.Closed = false, "0.2.0", true, nil
+			if y.read[c.Name] {
+				m.Read = time.Now()
+			}
 		}
 		if m.Untested = slices.Contains(marks, c.Name); m.Untested || slices.Contains(marks, c.Parent) {
 			if m.Open = false; m.Closed == nil || m.Closed.Kind == "disk" {
@@ -485,7 +488,7 @@ func (y *yard) atTheDoor(c net.Conn) {
 		if y.good == q.Machine {
 			y.good = ""
 		}
-		if y.onEnd != nil {
+		if y.onEnd != nil && y.codes > 0 {
 			if why := y.onEnd(y); why != "" {
 				a = door.Answer{Why: why}
 			}
@@ -580,7 +583,7 @@ func TestAddingAMachine(t *testing.T) {
 		"\nwin-2:\n  System     Windows\n  For        It runs jobs that other computers send\n  Key        ~/.ssh/id_ed25519.pub\n  Projects   shop\n  Jobs       Windows jobs\n  Kept free  2 threads, 10 GiB of RAM, 20 GiB of each drive\n",
 		"win-2 becomes m5, in ~/.config/dmc/machines.d/win-2.toml on the controller.", "The controller restarts", "Create it? [y/N]",
 		"Smart App Control", "On win-2, as the person who uses it", "It works once, until ", "Waiting for win-2. Ctrl+C only ends the waiting",
-		"  ok    Joined         as anna", "  ok    First report   16 threads, 64 GiB of RAM, 96 GiB of disk free", "  ok    SSH server     answers on win-2",
+		"  ok    Joined         and calls its account \"anna\"", "  ok    First report   16 threads, 64 GiB of RAM, 96 GiB of disk free", "  ok    SSH server     answers on win-2",
 		"Add this to ", "  1  Add it for me\n  2  I have added it myself\nYour choice: ", "If ssh asks about a fingerprint, it must be the one on the screen of win-2.", "Starting a test command on win-2. This can take up to 3 minutes.", "the line is down: x", "Trying again", "  ok    ssh win-2      works, as anna; jobs start on the drive C:",
 		"win-2 is open for jobs. dmc run gets the seat and starts the command there:",
 		`dmc run --project shop --name build --desc "Build" --size m --runner win-2 --there -- <command>`, "Jobs use C: (NVMe, 96 of 475 GiB free)", "on win-2, in cmd:\n", `  "%LocalAppData%\dmc-agent\dmc-agent.exe" drive`)
@@ -940,7 +943,7 @@ func TestRemovingAMachine(t *testing.T) {
 	y.jobs, y.rights = nil, nil
 	errs, code = y.remove("win-2")
 	see(t, errs, "win-2 is removed.", `on win-2, in cmd: "%LocalAppData%\dmc-agent\dmc-agent.exe" uninstall`, "Host win-2", "ssh-keygen -R win-2")
-	if code != codeOK || y.happened() != "unpin, restart" || y.file("win-2.toml") != "" || len(y.marks()) > 0 {
+	if code != codeOK || y.happened() != "unpin, restart, unpin" || y.file("win-2.toml") != "" || len(y.marks()) > 0 {
 		t.Errorf("exit code %d, %s, marks %q", code, y.happened(), y.marks())
 	}
 	errs, code = y.remove("win-2")

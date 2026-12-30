@@ -84,7 +84,7 @@ func TestTheMarkOfAMeasuredMachine(t *testing.T) {
 		y.join("win-2")
 	}
 	_, errs, code = y.add("win-2", "2", "y")
-	see(t, errs, "it does not have the runner big of machines.d/more.toml yet. win-2 takes no new job until it is tested. Restart the controller")
+	see(t, errs, "it does not have the runner big of machines.d/more.toml yet. win-2 takes no new job until dmc agent add opens it. Restart the controller")
 	if strings.Count(errs, "ype dmc agent add win-2 again") != 1 {
 		t.Errorf("it says twice what to type:\n%s", errs)
 	}
@@ -105,7 +105,7 @@ func TestTheControllerHasAnotherAlias(t *testing.T) {
 	y.Restart(context.Background())
 	runner("win-2")
 	_, errs, code := y.add("win-2", "n", "", "2")
-	see(t, errs, `the running controller has win-2 in another way than its files: it still has ssh = "old-box" for the runner big, and machines.d/jobs.toml says "win-2". win-2 takes no new job until it is tested.`,
+	see(t, errs, `the running controller has win-2 in another way than its files: it still has ssh = "old-box" for the runner big, and machines.d/jobs.toml says "win-2". win-2 takes no new job until dmc agent add opens it.`,
 		"Restart the controller on its machine: systemctl --user restart dmc-controller.service. Then type dmc agent add win-2 again\n")
 	if code != codeAway || y.happened() != "" || len(y.tried) > 0 {
 		t.Errorf("exit code %d, %s, ssh was asked for %q", code, y.happened(), y.tried)
@@ -123,7 +123,7 @@ func TestTheControllerHasAnotherAlias(t *testing.T) {
 	y.measured("win-2")
 	runner("win-2")
 	_, errs, code = y.add("win-2", "n", "", "2")
-	see(t, errs, "it does not have the runner big of machines.d/jobs.toml yet. win-2 takes no new job until it is tested. Restart the controller")
+	see(t, errs, "it does not have the runner big of machines.d/jobs.toml yet. win-2 takes no new job until dmc agent add opens it. Restart the controller")
 	unseen(t, errs, "is open")
 	if code != codeAway || len(y.tried) > 0 || len(y.marks()) != 1 {
 		t.Errorf("exit code %d, ssh was asked for %q, marks %q", code, y.tried, y.marks())

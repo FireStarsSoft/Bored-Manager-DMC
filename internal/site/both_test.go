@@ -47,7 +47,7 @@ func TestWhatTheControllerHasNotRead(t *testing.T) {
 			p.restarts, q.Machine = 0, "linux-9"
 			had, _ := p.Look(context.Background())
 			a := p.ask(q)
-			shut := " linux-9 takes no new job until it is tested."
+			shut := " linux-9 takes no new job until dmc agent add opens it."
 			if c.same {
 				shut = ""
 			}
@@ -100,7 +100,7 @@ func TestAMarkKeepsTheWaysOfTheController(t *testing.T) {
 	} {
 		p := with9(t, text("old-box"))
 		c.during(p, func() { p.put("machines.d/linux-9.toml", text("new-box")) })
-		p.refused(agree, "in another way than its files", "linux-9 takes no new job until it is tested")
+		p.refused(agree, "in another way than its files", "linux-9 takes no new job until dmc agent add opens it")
 		want := []string{way("linux-9", "linux-9", c.was)}
 		if n := p.marked("linux-9"); n == nil || !slices.Equal(n.Ways, want) || p.machine("linux-9").Open {
 			t.Fatalf("%s: the mark is %+v", name, n)
@@ -173,14 +173,14 @@ func TestAJobOnAMachineThatTheFilesDoNotHave(t *testing.T) {
 	p := with9(t, windowsNode+inner+strings.Replace(itsRunner, `node = "linux-9"`, `node = "linux-9/wsl"`, 1))
 	p.jobs = []view.Job{{ID: "j6", Machine: "linux-1"}, {ID: "j7", Machine: "linux-9/wsl"}, {ID: "j8", Machine: "linux-9/wsl"}}
 	p.put("machines.d/linux-9.toml", windowsNode)
-	if a, want := p.ask(agree), differs+"it still has linux-9/wsl, and the files do not. linux-9 takes no new job until it is tested. Do not restart the controller yet: j7 has a seat on linux-9/wsl, which the files do not have, and without it the controller does not start. Put linux-9/wsl back into the files, or wait until j7 is over (dmc drop j7 removes one that is stuck). Then type dmc agent add linux-9 again"; a.OK || a.Back || a.Why != want {
+	if a, want := p.ask(agree), differs+"it still has linux-9/wsl, and the files do not. linux-9 takes no new job until dmc agent add opens it. Do not restart the controller yet: j7 has a seat on linux-9/wsl, which the files do not have, and without it the controller does not start. Put linux-9/wsl back into the files, or wait until j7 is over (dmc drop j7 removes one that is stuck). Then type dmc agent add linux-9 again"; a.OK || a.Back || a.Why != want {
 		t.Errorf("%+v, want %q", a, want)
 	}
 	if n := p.marked("linux-9"); n == nil || !n.Jobs {
 		t.Errorf("the mark is %+v", n)
 	}
 	p.jobs = p.jobs[:1]
-	p.refused(agree, "it still has linux-9/wsl, and the files do not. linux-9 takes no new job until it is tested. Restart the controller on its machine")
+	p.refused(agree, "it still has linux-9/wsl, and the files do not. linux-9 takes no new job until dmc agent add opens it. Restart the controller on its machine")
 
 	// The job is on another machine than the one that is asked for, and what is wrong with that hides it.
 	start := func() *place {

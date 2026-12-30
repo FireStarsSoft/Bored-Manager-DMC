@@ -34,7 +34,9 @@ type Ask struct {
 	Plan    *conf.Plan `json:"plan,omitempty"`    // put
 	New     bool       `json:"new,omitempty"`     // put, unpin: the machine must not be configured yet; put without it: it must be
 	Tested  bool       `json:"tested,omitempty"`  // open: a job has reached the machine. Without it only one opens that was well before its line
-	Since   time.Time  `json:"since,omitzero"`    // open: when the computer had joined that was tested; zero: it comes over ssh
+	Typed   bool       `json:"typed,omitempty"`   // open: jobs run there only when they are typed there, so nothing can be tested. It counts when no runner has an ssh
+	Told    bool       `json:"told,omitempty"`    // open, where nothing is tested: a person has been told of the computer that has joined then, see Known.Joined, and takes it for the machine
+	Since   time.Time  `json:"since,omitzero"`    // open: when the computer had joined that was tested, or without a test the one that has connected; zero: it comes over ssh
 	Ways    []string   `json:"ways,omitempty"`    // open: those of Known that were tested
 }
 
@@ -49,7 +51,7 @@ const (
 	Docker = "docker" // give the runner of a machine the label docker; the controller restarts
 	Remove = "remove" // take the file away; the controller restarts
 	Invite = "invite" // close the machine for jobs, and then make a join code for it
-	Open   = "open"   // make the join code of the machine useless, and open it when it is still the one that was tested, or takes no jobs
+	Open   = "open"   // make the join code of the machine useless, and open it when it is still the one that was tested, or gets its jobs only typed there and is still the one that has connected. One that takes no jobs keeps its mark when somebody has joined, and nobody was told
 	Unpin  = "unpin"  // close the machine, forget its key, and cut all its connections
 )
 
@@ -65,6 +67,7 @@ type Answer struct {
 	Hash    string        `json:"hash,omitempty"`    // file, invite: the SHA-256 of the program, 64 digits
 	Code    string        `json:"code,omitempty"`    // secret
 	LeftS   int64         `json:"left_s,omitempty"`
+	Line    time.Time     `json:"line,omitzero"` // invite: names this code; who: names the newest one, which a computer that has just joined has used. An older half says neither
 }
 
 // Known is what the files and the door of the controller say of a machine. The running controller can have it in another way, see Agree.
@@ -83,18 +86,35 @@ type Known struct {
 	Marked  bool          `json:"marked,omitempty"`  // dmc agent add has not come to its end, and the machine takes no job until then. Also without There
 	Opened  bool          `json:"opened,omitempty"`  // but it had a runner before that, so there can be jobs on it
 	Well    bool          `json:"well,omitempty"`    // agree: it was open before that, and nobody has joined or changed its runners since: open works without a test
+	Joined  bool          `json:"joined,omitempty"`  // agree: the computer in Door is not accepted yet: it has joined since the machine got its mark, or nobody knows that it has not
+	Typed   bool          `json:"typed,omitempty"`   // agree: it has runners, and none with an ssh. Open works with Typed then; an older half does not say it, and would never open the machine again
 	Ways    []string      `json:"ways,omitempty"`    // agree: its runners, and where their ssh leads. Only to compare, see the function of this name
 	ByHand  string        `json:"by_hand,omitempty"` // why dmc agent remove cannot take it out, and how somebody does it; empty: it can
 }
 
-// Runner is the one through which the machine gets jobs and is tested: its own, or else one of a machine inside it. nil: it is only measured.
-// Both halves have to see that alike, or one closes a machine that the other one never tests.
-func (k *Known) Runner() *Runner {
-	i := max(0, slices.IndexFunc(k.Runners, func(r Runner) bool { return r.Machine == k.Machine }))
-	if i >= len(k.Runners) {
-		return nil
+// Runner is the one through which the machine gets jobs and is tested: one to which an ssh leads comes first, and then its own before one of a machine
+// inside it. nil: it is only measured. Both halves have to see that alike, or one closes a machine that the other one never tests.
+func (k *Known) Runner() (first *Runner) {
+	rank := func(r *Runner) (n int) {
+		if Goes(r.SSH) {
+			n = 2
+		}
+		if r.Machine == k.Machine {
+			n++
+		}
+		return n
 	}
-	return &k.Runners[i]
+	for i := range k.Runners {
+		if r := &k.Runners[i]; first == nil || rank(r) > rank(first) {
+			first = r
+		}
+	}
+	return first
+}
+
+// Afar is the function of this name, for the files.
+func (k *Known) Afar() bool {
+	return slices.ContainsFunc(k.Runners, func(r Runner) bool { return Goes(r.SSH) })
 }
 
 // Runner is one on the machine or on those inside it.
@@ -204,6 +224,9 @@ func (s *Site) do(ctx context.Context, ask Ask, a *Answer) (err error) {
 		a.Address, a.Hash, err = s.file(ask.Kind)
 	case Who:
 		a.Door, err = s.who(ctx, ask.Machine)
+		if n := s.marked(ask.Machine); n != nil { // after the door: the mark has the code before somebody can use it
+			a.Line = n.Line
+		}
 	case SSHD:
 		err = s.sshd(ctx, ask.Machine)
 	case Put:
@@ -215,7 +238,7 @@ func (s *Site) do(ctx context.Context, ask Ask, a *Answer) (err error) {
 	case Invite:
 		err = s.alone(func() error { return s.invite(ctx, ask.Machine, ask.Kind, a) })
 	case Open:
-		err = s.alone(func() error { return s.open(ctx, ask.Machine, ask.Since, ask.Tested, ask.Ways, a) })
+		err = s.alone(func() error { return s.open(ctx, ask.Machine, ask.Since, ask.Tested, ask.Typed, ask.Told, ask.Ways, a) })
 	case Unpin:
 		err = s.alone(func() error { return s.unpin(ctx, ask.Machine, ask.New) })
 	default:

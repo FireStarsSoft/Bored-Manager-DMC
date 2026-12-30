@@ -75,10 +75,13 @@ type adding struct {
 	jobs, containers bool // wanted
 	labelled         bool // the runner of a Linux machine has the label docker
 	invited          bool // a line was printed in this run
+	told             bool // he has heard of the computer that has joined, and that is the one: it has used the line of this run, or he has said so
 	again            bool // it is well, and joins once more all the same
 	closes           bool // the other half closes the machine before it forgets the key
 	short            bool // something was left out that was wanted: the exit code says it
 	untold           bool // the other half may have closed the machine for a line, and nobody has been told
+
+	named time.Time // when the computer had joined of which he has heard since the line was there
 }
 
 func agentAdd(c command, args []string, s streams) int {
@@ -178,7 +181,11 @@ func (a *adding) now() (*view.Machine, *view.Answer, error) {
 
 // closed says that this command has closed the machine for its line.
 func (a *adding) closed() {
-	a.tell("%s takes no new job from now on, until it is tested. Jobs that run there go on.", a.name)
+	until := "it is tested"
+	if !a.jobs {
+		until = "its agent has connected"
+	}
+	a.tell("%s takes no new job from now on, until %s. Jobs that run there go on.", a.name, until)
 }
 
 // agree asks the other half what it knows, when its files and the running controller say the same of the machine. Otherwise that half closes it, says how
@@ -266,6 +273,13 @@ func (a *adding) run(ctx context.Context) error {
 		if why := conf.WrongMachine(a.name); why != "" {
 			return wrong("%s", why)
 		}
+	case k.Marked && (k.Inside != "" || k.Here):
+		if err := a.lone(ctx); err != nil {
+			return err
+		}
+	}
+	switch {
+	case !k.There:
 	case k.Inside != "":
 		return wrong("%s is inside %s and has no agent of its own: dmc agent add %s", a.name, k.Inside, k.Inside)
 	case k.Here:
@@ -277,10 +291,33 @@ func (a *adding) run(ctx context.Context) error {
 	return a.create(ctx)
 }
 
+// lone ends what an earlier run has begun, before somebody has put the machine into another one, or the controller onto it: no agent of its own will come.
+func (a *adding) lone(ctx context.Context) error {
+	ok, err := a.yes(ctx, "%s is still closed for jobs, because dmc agent add has not come to its end. It has no agent of its own any more. Forget its key at the door, and keep it closed no longer?", a.name)
+	if err != nil || !ok {
+		return err
+	}
+	if _, err := a.there(ctx, site.Ask{Want: site.Unpin}); err != nil {
+		return err
+	}
+	m, _, _ := a.settled(ctx, false) // without an answer the next line says so
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	a.tell("Its key is forgotten. %s", a.says())
+	if m != nil && m.Untested {
+		a.tell("The running controller still has it as it was before. Restart the controller, then type dmc agent add %s again. If it says this once more after that, update dmc on the controller.", a.name)
+	}
+	return nil
+}
+
 // line lets a computer in and brings it to its end.
 func (a *adding) line(ctx context.Context) error {
 	if err := a.invite(ctx); err != nil {
 		return err
+	}
+	if !a.jobs && a.k.Joined {
+		return a.newcomer(ctx)
 	}
 	return a.finish(ctx)
 }
@@ -361,18 +398,8 @@ func (a *adding) known(ctx context.Context) error {
 	if r == nil {
 		return a.watched(ctx)
 	}
-	if err := a.reachable(); err != nil {
-		return err
-	}
-	a.jobs = true
-	if r.Machine != a.name {
-		in := a.name + " itself"
-		if a.kind == view.KindWindows {
-			in = "Windows itself"
-		}
-		a.tell("Only %s takes jobs. For jobs in %s write a runner into ~/.config/dmc/%s, then type dmc agent add %s again.", r.Machine, in, a.k.File, a.name)
-	}
-	if a.k.Well {
+	a.jobs = a.k.Afar()
+	if a.k.Well { // before all that a test would need
 		ok, err := a.yes(ctx, "%s was open before dmc closed it, and no other computer has joined since. Open it again as it was?", a.name)
 		if err != nil {
 			return err
@@ -382,6 +409,28 @@ func (a *adding) known(ctx context.Context) error {
 				return err
 			}
 			return a.open(ctx)
+		}
+	}
+	typed, err := a.typedThere(ctx)
+	if err != nil {
+		return err
+	}
+	if typed {
+		return a.measure(ctx)
+	}
+	if err := a.reachable(); err != nil {
+		return err
+	}
+	if r.Machine != a.name {
+		in, own := a.name+" itself", slices.IndexFunc(a.k.Runners, func(r site.Runner) bool { return r.Machine == a.name })
+		if a.kind == view.KindWindows {
+			in = "Windows itself"
+		}
+		if own < 0 {
+			a.tell("Only %s takes jobs. For jobs in %s write a runner into ~/.config/dmc/%s, then type dmc agent add %s again.", r.Machine, in, a.k.File, a.name)
+		} else {
+			own := a.k.Runners[own]
+			a.tell("The runner %s in %s has no ssh, so jobs run in %s only when they are typed there. For jobs from another computer write ssh = %q there, then type dmc agent add %s again.", own.Name, own.File, in, a.name, a.name)
 		}
 	}
 	if a.kind == view.KindWindows {
@@ -394,6 +443,9 @@ func (a *adding) known(ctx context.Context) error {
 		}
 	}
 	if a.k.Door != nil {
+		if a.k.Joined {
+			a.tell("A computer joined as %s %s. No test has passed for it yet. When ssh asks about a fingerprint in the test, compare it with the one on the screen of %s. If that computer is not %s, make a new line.", a.name, when(a.k.Door), a.name, a.name)
+		}
 		if _, err := a.there(ctx, site.Ask{Want: site.SSHD}); err == nil {
 			switch a.again, err = a.yes(ctx, "Make a new line for %s?", a.name); {
 			case err != nil:
@@ -414,14 +466,28 @@ func (a *adding) reachable() error {
 	if r == nil {
 		return &failure{codeAway, fmt.Errorf("somebody has taken away the runners of %s meanwhile. Type dmc agent add %s again", a.name, a.name)}
 	}
-	if !goes(r.SSH) {
+	if !site.Goes(r.SSH) {
 		return &failure{codeWrong, fmt.Errorf("the runner %s in %s has no ssh, so no other computer can send jobs there. Write ssh = %q there, then type dmc agent add %s again: it says when to restart the controller", r.Name, r.File, a.name, a.name)}
 	}
 	return nil
 }
 
-// goes tells whether an ssh of a runner leads there from another computer.
-func goes(ssh string) bool { return ssh != "" && ssh != "local" }
+// typedThere tells whether jobs run on the machine only when they are typed there, and are meant to: no runner of it has an ssh. Then there is no way to
+// test, and only its agent has to connect.
+func (a *adding) typedThere(ctx context.Context) (bool, error) {
+	if a.k.Afar() {
+		return false, nil
+	}
+	if !a.k.Typed { // it would close the machine for a line, and never open it again
+		a.tell("The runners of %s have no ssh. Update dmc on the controller if jobs shall run there only when they are typed there: the one there cannot open such a machine.", a.name)
+		return false, nil
+	}
+	ok, err := a.yes(ctx, "The runners of %s have no ssh, so jobs run there only when they are typed there. Shall it stay like that, and only its agent connect?", a.name)
+	if ctx.Err() == nil {
+		err = nil // without an answer he hears how the other way goes
+	}
+	return ok, err
+}
 
 // watched is a machine that is only measured, and may take jobs from now on.
 func (a *adding) watched(ctx context.Context) (err error) {
@@ -430,15 +496,7 @@ func (a *adding) watched(ctx context.Context) (err error) {
 		return err
 	}
 	if !a.jobs {
-		if a.k.Door != nil && a.k.Door.Reports > 0 {
-			switch a.again, err = a.yes(ctx, "Make a new line for %s?", a.name); {
-			case err != nil:
-				return err
-			case !a.again:
-				return a.finish(ctx)
-			}
-		}
-		return a.line(ctx)
+		return a.measure(ctx)
 	}
 	p := conf.Propose(a.name, a.kind)
 	p.ID, p.InnerID = a.k.ID, a.k.Next[0]
@@ -458,6 +516,92 @@ func (a *adding) watched(ctx context.Context) (err error) {
 		return err
 	}
 	return a.line(ctx)
+}
+
+// typed: jobs run on the machine, and only those that are typed there. See typedThere.
+func (a *adding) typed() bool { return !a.jobs && len(a.k.Runners) > 0 }
+
+// measure connects the agent of a machine, and nothing for jobs.
+func (a *adding) measure(ctx context.Context) (err error) {
+	if a.k.Joined {
+		return a.newcomer(ctx)
+	}
+	works := a.k.Door != nil && a.k.Door.Reports > 0
+	if !works && a.k.Marked && len(a.k.Runners) > 0 { // the agent from before its line can be back, and that one is enough to open it
+		m, _, err := a.now()
+		works = err == nil && m != nil && !m.Gone()
+		a.d.close()
+	}
+	if works {
+		switch a.again, err = a.yes(ctx, "Make a new line for %s?", a.name); {
+		case err != nil:
+			return err
+		case !a.again:
+			return a.finish(ctx)
+		}
+	}
+	return a.line(ctx)
+}
+
+// newcomer is a machine that nobody can test, and as which a computer has joined that nobody has taken for it yet: the run that has printed the line was
+// ended too early, or it was refused. That can be another computer that has used the line. An agent that comes another way says nothing about it. It is
+// asked for a machine without a runner too: somebody can write one at any time, and then it would be open for that computer.
+func (a *adding) newcomer(ctx context.Context) error {
+	d := a.k.Door
+	m, _, err := a.now()
+	a.d.close() // a question comes next
+	if err != nil {
+		return err
+	}
+	text := fmt.Sprintf("A computer joined as %s %s. Nobody has said yet that it is the right one.", a.name, when(d))
+	if d.Reports == 0 {
+		a.tell("%s It is not connected now. A new line lets %s join again, and after that the key of that computer is no longer good.", text, a.name)
+		a.again, err = a.yes(ctx, "Make a new line for %s?", a.name)
+		if err != nil {
+			return err
+		}
+		if !a.again {
+			a.tell("%s When that computer is connected, dmc agent add %s asks whether it is %s.", a.says(), a.name, a.name)
+			return errShut
+		}
+		return a.line(ctx)
+	}
+	a.tell("%s It is connected now.", text)
+	if m != nil && !m.Gone() && !m.Read.IsZero() {
+		says := level(m)
+		if m.Address != "" {
+			says = "the address " + site.Quoted(m.Address) + ", " + says
+		}
+		if m.Host != "" {
+			says = "the name " + site.Quoted(m.Host) + ", " + says
+		}
+		a.tell("An agent reports to the controller as %s, and says of its computer: %s. When another agent of %s comes over ssh, this can be from that one.", a.name, says, a.name)
+	}
+	a.tell("To see whether the agent on %s itself is connected, type on %s:", a.name, a.typedOn())
+	a.tell("  %s status", a.agent())
+	if a.told, err = a.yes(ctx, "Is that computer %s?", a.name); err != nil {
+		return err
+	}
+	if a.told {
+		return a.finish(ctx)
+	}
+	a.tell("Then %s has to join again with a new line, and after that the key of that computer is no longer good.", a.name)
+	a.again = true
+	return a.line(ctx)
+}
+
+// when goes on after "joined": the time, and what the computer has said of itself.
+func when(d *door.Machine) string {
+	return "on " + d.Since.Local().Format("2006-01-02 at 15:04") + ", " + site.Account(d)
+}
+
+// level says how much a machine has.
+func level(m *view.Machine) string {
+	text := round(view.Threads(m.Total.CPU)) + " threads, " + round(view.GiB(m.Total.Mem)) + " GiB of RAM"
+	if m.Disk != nil {
+		text += ", " + round(view.GiB(*m.Disk)) + " GiB of disk free"
+	}
+	return text
 }
 
 // file is the one that was written last for this machine.
@@ -504,7 +648,7 @@ func (a *adding) invite(ctx context.Context) error {
 	}
 	// Whoever has the line can use it for another computer than the one from before, also after this command has ended. So the other half closes a
 	// machine for jobs before there is a code, whatever works there today.
-	a.untold = a.jobs && !a.k.Marked && len(a.k.Runners) > 0
+	a.untold = !a.k.Marked && len(a.k.Runners) > 0
 	r, err := a.there(ctx, site.Ask{Want: site.Invite, Kind: a.kind})
 	if err == nil {
 		err = ctx.Err()
@@ -547,12 +691,11 @@ func (a *adding) invite(ctx context.Context) error {
 	a.tell("Waiting for %s. Ctrl+C only ends the waiting; dmc agent add %s goes on from here.", a.name, a.name)
 
 	// A new key at the door is a machine that has joined. The key from before is enough when its agent is there again, but not for one that
-	// was well: it has to join once more.
-	had := r.Door
+	// was well: it has to join once more. Where nothing is tested after this, it has to report: one that only stands there says nothing yet.
+	had, line := r.Door, r.Line
 	here := func(d *door.Machine) bool {
-		return d != nil && (had == nil || !d.Since.Equal(had.Since) || !a.again && (d.Reports > 0 || d.Stands))
+		return d != nil && (had == nil || !d.Since.Equal(had.Since) || !a.again && (d.Reports > 0 || d.Stands && !a.typed()))
 	}
-	var user string
 	joined := false
 	err = a.wait(ctx, lookPause, func() (bool, error) {
 		r, err := a.there(ctx, site.Ask{Want: site.Who})
@@ -566,16 +709,25 @@ func (a *adding) invite(ctx context.Context) error {
 			}
 			return false, nil
 		}
-		a.k.Door, user, joined = r.Door, r.Door.User, true
+		// The code of another run can have ended this one, and then the computer has used that. Who was accepted before stays that.
+		joined = true
+		fresh := had == nil || !r.Door.Since.Equal(had.Since)
+		a.told = fresh && r.Line.Equal(line) // an older half names none, neither before nor now
+		a.k.Joined = !a.told && (a.k.Joined || a.k.Door == nil || !r.Door.Since.Equal(a.k.Door.Since))
+		a.k.Door, a.named = r.Door, r.Door.Since
+		switch {
+		case a.told:
+			a.step("ok", "Joined", "%s", site.Account(r.Door))
+		case fresh:
+			a.step("ok", "Joined", "%s. It is not known whether it used this line", when(r.Door))
+		default:
+			a.step("ok", "Connected", "with the key from before: it joined %s", when(r.Door))
+		}
 		return true, nil
 	})
 	if err != nil || !joined {
 		return err
 	}
-	if user == "" {
-		user = "an account that it does not name"
-	}
-	a.step("ok", "Joined", "as %s", user)
 	return nil
 }
 
@@ -590,7 +742,7 @@ func (a *adding) unused(ctx context.Context) error {
 		return errShut
 	case err != nil:
 		return err
-	case !a.jobs:
+	case len(a.k.Runners) == 0:
 		return errShut
 	}
 	if _, _, err := a.settled(ctx, false); err != nil {
@@ -632,7 +784,20 @@ func (a *adding) wait(ctx context.Context, pause time.Duration, look func() (boo
 // finish waits for the parts of a machine, tests the way for jobs, and opens it.
 func (a *adding) finish(ctx context.Context) error {
 	refused, trouble := "", ""
+	typed := a.typed()
 	err := a.wait(ctx, lookPause, func() (bool, error) {
+		if !a.jobs && a.told {
+			// The agent from before can still be there, and that one says nothing about the computer that has joined. No test follows that would see it.
+			r, err := a.there(ctx, site.Ask{Want: site.Who})
+			switch {
+			case err != nil:
+				return false, err
+			case r.Door == nil || !r.Door.Since.Equal(a.k.Door.Since):
+				return true, nil // it is another one by now: the other half does not open the machine, and says why
+			case r.Door.Reports == 0:
+				return false, nil
+			}
+		}
 		m, _, err := a.now()
 		if err != nil {
 			return false, err
@@ -653,11 +818,7 @@ func (a *adding) finish(ctx context.Context) error {
 		if m.Gone() || m.Read.IsZero() || m.Refused != "" {
 			return false, nil
 		}
-		text := round(view.Threads(m.Total.CPU)) + " threads, " + round(view.GiB(m.Total.Mem)) + " GiB of RAM"
-		if m.Disk != nil {
-			text += ", " + round(view.GiB(*m.Disk)) + " GiB of disk free"
-		}
-		a.step("ok", "First report", "%s", text)
+		a.step("ok", "First report", "%s", level(m))
 		return true, nil
 	})
 	if err != nil {
@@ -672,10 +833,21 @@ func (a *adding) finish(ctx context.Context) error {
 	}
 	if !a.jobs {
 		// Its mark has kept it closed for the case that somebody writes a runner for it meanwhile.
-		if _, err := a.there(ctx, site.Ask{Want: site.Open}); err != nil {
+		q := site.Ask{Want: site.Open, Typed: typed, Told: a.told}
+		if a.k.Door != nil {
+			q.Since = a.k.Door.Since
+		}
+		r, err := a.there(ctx, q)
+		if err != nil {
 			return again(err)
 		}
+		if typed {
+			return a.open(ctx)
+		}
 		a.tell("%s is measured, and takes no jobs. dmc machines shows it.", a.name)
+		if r.Door != nil && !(a.told && r.Door.Since.Equal(q.Since)) { // somebody can have joined just now, and an older half never says that somebody has
+			a.tell("The computer that has the key of %s now joined %s.", a.name, when(r.Door))
+		}
 		return nil
 	}
 
@@ -704,6 +876,9 @@ func (a *adding) finish(ctx context.Context) error {
 	if r.Door == nil {
 		a.tell("%s has no key at the door any more: somebody has removed it meanwhile. %s", a.name, a.says())
 		return errShut
+	}
+	if !r.Door.Since.Equal(a.named) { // as late as it can be: somebody can have joined since anything was said of that
+		a.tell("The computer that is tested now joined as %s %s.", a.name, when(r.Door))
 	}
 	a.k.Door = r.Door
 	ways, err := a.test(ctx)
@@ -768,7 +943,7 @@ func (a *adding) test(ctx context.Context) (ways []string, err error) {
 	}
 	tried := []string{a.alias}
 	for _, r := range a.k.Runners {
-		if goes(r.SSH) && !slices.Contains(tried, r.SSH) {
+		if site.Goes(r.SSH) && !slices.Contains(tried, r.SSH) {
 			tried = append(tried, r.SSH)
 			if _, err := a.leads(ctx, r); err != nil {
 				return nil, err
@@ -1093,8 +1268,13 @@ func (a *adding) open(ctx context.Context) error {
 	if project == "" {
 		project = "<project>"
 	}
-	a.tell("%s is open for jobs. dmc run gets the seat and starts the command there:", a.name)
-	a.tell(`  dmc run --project %s --name build --desc "Build" --size m --runner %s --there -- <command>`, project, a.job)
+	if a.jobs {
+		a.tell("%s is open for jobs. dmc run gets the seat and starts the command there:", a.name)
+		a.tell(`  dmc run --project %s --name build --desc "Build" --size m --runner %s --there -- <command>`, project, a.job)
+	} else {
+		a.tell("%s is open for jobs. dmc run gets the seat and starts the command, typed on %s:", a.name, a.k.Runner().Machine)
+		a.tell(`  dmc run --project %s --name build --desc "Build" --size m --runner %s -- <command>`, project, a.job)
+	}
 	for i := range v.Machines {
 		if in := &v.Machines[i]; in.Parent == a.name && !in.Open && in.Closed != nil {
 			a.tell("Jobs for %s wait until that is open too: %s", in.Name, in.Closed.Why)
@@ -1102,7 +1282,7 @@ func (a *adding) open(ctx context.Context) error {
 	}
 	var used []string
 	for _, d := range m.Drives {
-		if !d.Gone {
+		if a.jobs && !d.Gone { // dmc chooses a drive only for --there
 			used = append(used, driveText(d))
 		}
 	}
@@ -1221,7 +1401,7 @@ func (a *adding) removed(ctx context.Context, err error) int {
 		text := ""
 		if r, err := a.there(still, site.Ask{Want: site.Look}); err == nil && r.Look != nil && r.Look.Marked {
 			if m, _, err := a.settled(still, true); err == nil && m != nil && m.Untested {
-				text = fmt.Sprintf(" dmc agent add %s tests it and opens it again.", a.name)
+				text = fmt.Sprintf(" dmc agent add %s opens it again.", a.name)
 			}
 		}
 		a.tell("%s%s", a.says(), text)

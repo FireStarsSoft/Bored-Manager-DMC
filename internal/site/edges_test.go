@@ -68,8 +68,8 @@ func TestARunnerThatSomebodyWrites(t *testing.T) {
 		t.Error("the mark is gone")
 	}
 	p.Restart(context.Background())
-	if p.ok(open); p.marked("linux-9") != nil {
-		t.Error("it takes no jobs, and has a mark")
+	if p.ok(open); p.marked("linux-9") == nil {
+		t.Error("it takes no jobs now, but nobody was told who has joined, and the mark is gone")
 	}
 
 	// The same when the controller is older: it would leave the machine open.
@@ -96,8 +96,19 @@ func TestOnlyTheOneInsideHasARunner(t *testing.T) {
 		t.Errorf("it is tested through %+v", r)
 	}
 	k.Runners = append(k.Runners, Runner{Name: "own", Machine: "win-2"})
+	if r := k.Runner(); r.Name != "wsl" {
+		t.Errorf("no test gets to %+v", r)
+	}
+	k.Runners[1].SSH = "local"
+	if r := k.Runner(); r.Name != "wsl" || !k.Afar() {
+		t.Errorf("no test gets to %+v", r)
+	}
+	k.Runners[1].SSH = "win-2"
 	if r := k.Runner(); r.Name != "own" {
 		t.Errorf("its own runner comes first, and not %+v", r)
+	}
+	if k.Runners[0].SSH, k.Runners[1].SSH = "", "local"; k.Runner().Name != "own" || k.Afar() {
+		t.Errorf("jobs are only typed there: %+v", k.Runner())
 	}
 	if r := (&Known{Machine: "win-2"}).Runner(); r != nil {
 		t.Errorf("%+v", r)
@@ -116,7 +127,7 @@ func TestNobodyKnowsWhichFilesTheControllerHas(t *testing.T) {
 	if m := p.machine("linux-9"); m.Open || !m.Untested {
 		t.Errorf("nobody has tested it: %+v", m)
 	}
-	p.refused(Ask{Want: Open, Machine: "linux-9"}, "takes no new job until it is tested")
+	p.refused(Ask{Want: Open, Machine: "linux-9"}, "takes no new job until dmc agent add opens it")
 
 	p = with9(t, onlyNode+itsRunner)
 	p.broken = broken()
@@ -219,9 +230,9 @@ func TestANameThatCannotBeMarked(t *testing.T) {
 	p.jobs = []view.Job{{ID: "j7", Machine: "lab/7"}}
 	p.put("machines.d/lab.toml", onlyNode+itsRunner)
 	named := Ask{Want: Agree, Machine: "linux-9"}
-	p.refused(named, "linux-9 takes no new job until it is tested. Do not restart the controller yet: j7 has a seat on lab/7, which the files do not have")
+	p.refused(named, "linux-9 takes no new job until dmc agent add opens it. Do not restart the controller yet: j7 has a seat on lab/7, which the files do not have")
 	p.jobs = nil
-	p.refused(named, "linux-9 takes no new job until it is tested. Restart the controller on its machine")
+	p.refused(named, "linux-9 takes no new job until dmc agent add opens it. Restart the controller on its machine")
 	if p.Restart(context.Background()); p.machine("linux-9").Open {
 		t.Error("nobody has tested it")
 	}

@@ -71,7 +71,7 @@ func TestStatus(t *testing.T) {
 		"untested": {with(func(s *host.Status) {
 			s.Here = []wire.Here{{Machine: "win-2", Closed: "untested"}, {Machine: "win-2/wsl", Closed: "untested"}}
 		}),
-			"win-2 is connected to 192.0.2.10:7443, 2 ms. No job runs here. It is only measured.\nNo new job comes yet: win-2 is not tested. On the computer from which you manage your machines this tests it and opens it: dmc agent add win-2\n"},
+			"win-2 is connected to 192.0.2.10:7443, 2 ms. No job runs here. It is only measured.\nNo new job comes yet: win-2 is closed. On the computer from which you manage your machines this opens it: dmc agent add win-2\n"},
 		"a newer version": {with(func(s *host.Status) { s.Version, s.Offer = "0.3.1", &host.Offer{Offer: wire.Offer{Version: "0.4.0"}} }),
 			"win-2 is connected to 192.0.2.10:7443, 2 ms. No job runs here. It is only measured.\nThe door has dmc-agent 0.4.0, and this is 0.3.1. To put it in its place when no job runs here: " + here + " update\n"},
 		"a newer version that did not work": {with(func(s *host.Status) { s.Offer = &host.Offer{Offer: wire.Offer{Version: "0.4.0"}, Broken: true} }),

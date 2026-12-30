@@ -58,6 +58,9 @@ func TestCommandsThatChange(t *testing.T) {
 		for i := range a.Machines {
 			a.Machines[i].Untested = a.Machines[i].Name == "win-1"
 		}
+		for i := range a.Runners {
+			a.Runners[i].SSH = a.Runners[i].Name
+		}
 		with(t, func(kind string, _ []byte) (wire.Answer, error) {
 			if kind == wire.KindRead {
 				return pack(a), nil
@@ -67,6 +70,23 @@ func TestCommandsThatChange(t *testing.T) {
 		if _, errs, code := main("resume", name); code != 0 || errs != "dmc: "+says {
 			t.Errorf("resume %s: %d, %q", name, code, errs)
 		}
+	}
+	// Where jobs are only typed there is no test, so none is promised.
+	_, a := example(t, "job.json")
+	for i := range a.Machines {
+		a.Machines[i].Untested = a.Machines[i].Name == "win-1"
+	}
+	for i := range a.Runners {
+		a.Runners[i].SSH = ""
+	}
+	with(t, func(kind string, _ []byte) (wire.Answer, error) {
+		if kind == wire.KindRead {
+			return pack(a), nil
+		}
+		return wire.Answer{}, nil
+	})
+	if _, errs, code := main("resume", "win-1"); code != 0 || errs != "dmc: win-1 is no longer paused, but it stays closed: win-1 is not tested yet. dmc agent add win-1 opens it\n" {
+		t.Errorf("resume win-1, without an ssh: %d, %q", code, errs)
 	}
 	for _, args := range []string{"release j7", "drop j7", "pause win-1", "allow lab-1 --project shop --until 2026-12-31"} {
 		with(t, says(wire.Answer{Code: 2, Reason: "only the owner may do that"}))

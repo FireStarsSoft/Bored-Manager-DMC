@@ -280,7 +280,7 @@ func TestARemovalThatFails(t *testing.T) {
 	y.add("win-2", windowsJobs...)
 	y.refuses = func(m *conf.Machines) bool { return m.Tree("win-2") == nil }
 	errs, code := y.remove("win-2")
-	see(t, errs, "the file of win-2 is back", "win-2 stays closed. dmc agent add win-2 tests it and opens it again.")
+	see(t, errs, "the file of win-2 is back", "win-2 stays closed. dmc agent add win-2 opens it again.")
 	if code != codeAway || y.happened() != "unpin, restart, restart" {
 		t.Errorf("exit code %d, %s", code, y.happened())
 	}
@@ -344,7 +344,7 @@ func TestRemovingAMachineThatComesOverSSH(t *testing.T) {
 	errs, code := y.remove("win-2")
 	see(t, errs, "win-2 has no key at the door, so nothing was cut.", "win-2 is removed.", "on the controller: the lines for win-2 in ~/.ssh/authorized_keys")
 	unseen(t, errs, "is forgotten")
-	if code != codeOK || y.happened() != "unpin, restart" {
+	if code != codeOK || y.happened() != "unpin, restart, unpin" {
 		t.Errorf("exit code %d, %s", code, y.happened())
 	}
 }
@@ -353,7 +353,7 @@ func TestRemovingANameThatNoNewMachineCanHave(t *testing.T) {
 	y := newYard(t)
 	y.write("machines.d/big.toml", "[node.Big-Box]\nkind = \"windows\"\nreserve = { cpu = 1, ram = 1, commit = 1 }\n[runner.big]\nnode = \"Big-Box\"\nlabels = [\"windows\"]\n")
 	y.Restart(context.Background())
-	if errs, code := y.remove("Big-Box"); code != codeOK || y.happened() != "unpin, restart" || y.file("big.toml") != "" {
+	if errs, code := y.remove("Big-Box"); code != codeOK || y.happened() != "unpin, restart, unpin" || y.file("big.toml") != "" {
 		t.Errorf("exit code %d, %s\n%s", code, y.happened(), errs)
 	}
 }
@@ -444,7 +444,7 @@ func TestAKeyWithoutAnAgentHasNotJoined(t *testing.T) {
 		}
 		return ""
 	}
-	if _, errs, code = y.add("win-2", "", "2"); code != codeOK || !strings.Contains(errs, "Joined") {
+	if _, errs, code = y.add("win-2", "", "2"); code != codeOK || !strings.Contains(errs, "Connected") || strings.Contains(errs, "Joined") {
 		t.Errorf("exit code %d\n%s", code, errs)
 	}
 }
