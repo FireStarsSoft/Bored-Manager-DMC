@@ -178,20 +178,22 @@ func TestWhatDoesNotCome(t *testing.T) {
 			_, seen[name], _ = strings.Cut(out, w.name+": ")
 		}
 		for status, part := range map[int]string{404: "there is no release at ", 403: "limits how often", 429: "limits how often", 500: "a problem of its own (it says 500)", 503: "a problem of its own (it says 503)"} {
-			g.status = status
+			g.let(func() { g.status = status })
 			try(fmt.Sprint(status), part, "Nothing was installed.")
 		}
-		g.status = 0
+		g.let(func() { g.status = 0 })
 
-		g.latest = ""
+		g.let(func() { g.latest = "" })
 		try("no release", "there is no release at ", "README.md there says how to build dmc from its source.")
-		g.latest = "v0.3.0"
+		g.let(func() { g.latest = "v0.3.0" })
 
-		g.cut = true
+		g.let(func() { g.cut = true })
 		try("a cut", map[string]string{unix.name: "the download did not work", powershell.name: "Nothing was installed."}[w.name])
-		g.cut = false
+		g.let(func() { g.cut = false })
 
 		change := func(name, version string, listed bool) { // the programs, and with listed their hashes too
+			g.mu.Lock()
+			defer g.mu.Unlock()
 			for _, a := range assets {
 				if strings.HasPrefix(a, "dmc-linux") || strings.HasPrefix(a, "dmc-windows") {
 					g.releases["v0.3.0"][a] = built(t, name, version)
@@ -207,7 +209,7 @@ func TestWhatDoesNotCome(t *testing.T) {
 		try("a program that does not start", "does not start on this computer.", "Nothing was replaced.")
 		change("other", "0.3.0", true)
 		try("another program", "does not start on this computer.", "Nothing was replaced.")
-		g.releases["v0.3.0"]["SHA256SUMS"] = []byte("<html>nothing of this kind</html>\n")
+		g.let(func() { g.releases["v0.3.0"]["SHA256SUMS"] = []byte("<html>nothing of this kind</html>\n") })
 		try("no such file", "this release has no file dmc-")
 
 		l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -682,7 +684,7 @@ func TestAnotherProtocol(t *testing.T) {
 		}
 	}()
 	defer l.Close()
-	g.away = "https://" + l.Addr().String()
+	g.let(func() { g.away = "https://" + l.Addr().String() })
 	out, code := c.run(t, unix.line(g, ""))
 	see(t, out, "the download did not work")
 	if code != 1 || len(came) > 0 {

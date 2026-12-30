@@ -11,7 +11,9 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -366,8 +368,11 @@ func TestALookAtThePort(t *testing.T) {
 	if err := lookAt(t.Context(), stand(func(c net.Conn) { c.Close() })); err != errTurnedAway {
 		t.Errorf("one that does not know this computer: %v", err)
 	}
-	if err := lookAt(t.Context(), stand(func(c net.Conn) { c.(*net.TCPConn).SetLinger(0); c.Close() })); err != errTurnedAway {
-		t.Errorf("one that breaks it off: %v", err)
+	breaks := stand(func(c net.Conn) { c.(*net.TCPConn).SetLinger(0); c.Close() })
+	for range 5 { // the end comes out of the dial or of the read, as it happens
+		if err := lookAt(t.Context(), breaks); err != errTurnedAway {
+			t.Fatalf("one that breaks it off: %v", err)
+		}
 	}
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -376,6 +381,28 @@ func TestALookAtThePort(t *testing.T) {
 	l.Close()
 	if err := lookAt(t.Context(), l.Addr().(*net.TCPAddr).AddrPort()); err == nil || err == errTurnedAway {
 		t.Errorf("nobody listens: %v", err)
+	}
+}
+
+// Which end comes first is not in the hands of a test, so each error is built here.
+func TestWhatAResetIs(t *testing.T) {
+	for name, c := range map[string]struct {
+		err  error
+		want bool
+	}{
+		"a reset":                    {syscall.ECONNRESET, true},
+		"the number of Windows":      {syscall.Errno(10054), runtime.GOOS == "windows"},
+		"nobody listens":             {syscall.ECONNREFUSED, false},
+		"nobody listens, on Windows": {syscall.Errno(10061), false},
+		"nothing answers in time":    {os.ErrDeadlineExceeded, false},
+	} {
+		inner := c.err
+		if no, ok := inner.(syscall.Errno); ok { // as package net wraps it
+			inner = os.NewSyscallError("connect", no)
+		}
+		if got := wasReset(&net.OpError{Op: "dial", Net: "tcp4", Err: inner}); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
 	}
 }
 

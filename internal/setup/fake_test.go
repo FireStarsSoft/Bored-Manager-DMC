@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,13 +44,14 @@ type bench struct {
 	refuse    string
 	place     error
 
+	turn    sync.Mutex // is held while event works: this program and the unit of an update speak at the same time
 	mu      sync.Mutex
 	said    []string
 	runs    []string // commands that only ask or that belong to the user
 	shows   []string // commands in the terminal
 	gets    []string
 	waits   *Waits                                                // nil: short ones
-	event   func(line string, command bool)                       // is called with all that is said, and with each command before it runs
+	event   func(line string, command bool)                       // is called with all that is said, and with each command before it runs, one after the other. It says and runs nothing itself
 	reply   func(line string) (out string, err error, known bool) // what the system of a test says; nil: as usual
 	shown   func(line string) error                               // what a command in the terminal does
 	stop    func()                                                // ends the agent; nil: it does not run
@@ -126,7 +128,13 @@ const (
 // ofVersion is such a program that says its version, and versionOf reads what the file of one says.
 func ofVersion(kind, version string) string { return kind + ", version " + version }
 
+// A whole program is a copy of this test, perhaps with something at its end. Its version is short, and another one for another file: the status
+// has it in it, and is written many times in a second.
 func versionOf(text string) (kind, version string) {
+	if len(text) > 1<<20 {
+		h := sha256.Sum256([]byte(text))
+		return "whole", "0.0.0-" + hex.EncodeToString(h[:4])
+	}
 	kind, version, ok := strings.Cut(text, ", version ")
 	if !ok {
 		version = text
@@ -199,10 +207,17 @@ func (b *bench) optionsOf(self string) Options {
 	}
 }
 
-func (b *bench) say(line string) {
+// happens tells event of something. A test may end the goroutine in it.
+func (b *bench) happens(line string, command bool) {
+	b.turn.Lock()
+	defer b.turn.Unlock()
 	if b.event != nil {
-		b.event(line, false)
+		b.event(line, command)
 	}
+}
+
+func (b *bench) say(line string) {
+	b.happens(line, false)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.said = append(b.said, strings.TrimRight(line, "\n"))
@@ -259,9 +274,7 @@ func (b *bench) show(_ context.Context, name string, args ...string) error {
 
 func (b *bench) run(ctx context.Context, name string, args ...string) (string, error) {
 	line := strings.Join(append([]string{name}, args...), " ")
-	if b.event != nil {
-		b.event(line, true)
-	}
+	b.happens(line, true)
 	if err := ctx.Err(); err != nil { // as exec does it: the command does not even start
 		return "", err
 	}
@@ -291,7 +304,7 @@ func (b *bench) start() {
 	if err != nil || kind == deadAgent || kind == endsAgent {
 		return
 	}
-	config := b.config()
+	config, status := b.config(), b.files.Status // it keeps them, whatever another shell of the user has later
 	over, ended := make(chan struct{}), make(chan struct{})
 	b.mu.Lock()
 	b.stop = func() { close(over); <-ended }
@@ -323,20 +336,27 @@ func (b *bench) start() {
 				b.mu.Unlock()
 			}
 			j, _ := json.Marshal(s)
-			os.MkdirAll(filepath.Dir(b.files.Status), 0o700)
-			if os.WriteFile(b.files.Status+".half", j, 0o600) == nil {
-				os.Rename(b.files.Status+".half", b.files.Status)
+			os.MkdirAll(filepath.Dir(status), 0o700)
+			if os.WriteFile(status+".half", j, 0o600) == nil {
+				os.Rename(status+".half", status)
 			}
 			select {
 			case <-over:
 				if !b.force {
-					os.Remove(b.files.Status)
+					os.Remove(status)
 				}
 				return
 			case <-time.After(20 * time.Millisecond):
 			}
 		}
 	}()
+}
+
+// isKept says from now on why no agent is connected.
+func (b *bench) isKept(why string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.keeps = why
 }
 
 func (b *bench) kill() {

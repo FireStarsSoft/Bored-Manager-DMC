@@ -179,9 +179,11 @@ func TestTheAgentFromBeforeIsBackWhereJobsAreTyped(t *testing.T) {
 	y.opens(false)
 
 	// With a new line it is his own computer that opens it, and not the agent from before, nor the key that is there.
-	y.onCode = func(y *yard) {
-		time.AfterFunc(100*time.Millisecond, func() { y.mu.Lock(); y.joins("anna", 1); y.mu.Unlock() })
-	}
+	y.lock(func() {
+		y.onCode = func(y *yard) {
+			time.AfterFunc(100*time.Millisecond, func() { y.mu.Lock(); y.joins("anna", 1); y.mu.Unlock() })
+		}
+	})
 	_, errs, code = y.add("pc", "y", "y")
 	see(t, errs, append(joined, "Waiting for pc.", "Joined         and calls its account \"anna\"", "First report", "pc is open for jobs")...)
 	if code != codeOK || y.happened() != "code" {
@@ -234,9 +236,11 @@ func TestSomebodyHasJoinedMeanwhileWhereJobsAreTyped(t *testing.T) {
 
 			// The one that is there does not count as the one that the new line is for.
 			y = before()
-			y.onCode = func(y *yard) {
-				time.AfterFunc(100*time.Millisecond, func() { y.mu.Lock(); y.joins("anna", 1); y.mu.Unlock() })
-			}
+			y.lock(func() {
+				y.onCode = func(y *yard) {
+					time.AfterFunc(100*time.Millisecond, func() { y.mu.Lock(); y.joins("anna", 1); y.mu.Unlock() })
+				}
+			})
 			_, errs, code = y.add("pc", "y", "n")
 			see(t, errs, append(told, "Waiting for pc.", "Joined         and calls its account \"anna\"", "pc is open for jobs")...)
 			if code != codeOK || y.happened() != "code" {

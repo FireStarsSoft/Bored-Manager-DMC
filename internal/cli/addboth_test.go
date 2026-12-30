@@ -281,7 +281,7 @@ func TestTheSeatsAreNotKnown(t *testing.T) {
 	bothRestarts(t, func(y *yard, is string) {
 		y.jobs = []view.Job{{ID: "j7", Machine: "pc"}}
 		looks := 0
-		y.step = func(what string) {
+		y.eachStep(func(what string) {
 			if what != "to the other half: "+site.Look {
 				return
 			}
@@ -290,7 +290,7 @@ func TestTheSeatsAreNotKnown(t *testing.T) {
 				y.cut = site.Look
 				y.mu.Unlock()
 			}
-		}
+		})
 		errs, code := y.remove("win-2")
 		see(y.T, errs, is+"How to go on is not known now: the connection to the controller was cut. Type dmc agent remove win-2 again\n")
 		unseen(y.T, errs, "systemctl")

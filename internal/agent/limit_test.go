@@ -52,7 +52,7 @@ func TestLimitAmounts(t *testing.T) {
 				w.Given = c.given
 				r := d.ready(w)
 				r.round.Containers = []read.Container{{ID: id("1"), Name: "shop-j1-web", Job: "j1", Running: true, Measured: true, Limit: c.has, Use: c.use}}
-				pass(4) // once, although it goes on lacking
+				d.pass(4) // once, although it goes on lacking
 				got := said[wire.Limited](d.link, wire.KindLimited)
 				if c.silent {
 					if len(r.limits)+len(got) != 0 {
@@ -109,7 +109,7 @@ func TestLimitTouchesNothingElse(t *testing.T) {
 				c.seat(&w)
 				r := d.ready(w)
 				r.round.Containers = []read.Container{c.victim, mine}
-				pass(3)
+				d.pass(3)
 				if len(r.limits) != 1 || r.limits[0].id != mine.ID {
 					t.Errorf("%+v", r.limits)
 				}
@@ -128,27 +128,27 @@ func TestOlderThanTheSeat(t *testing.T) {
 			{ID: id("3"), Name: "y", Compose: "shop-j7", Running: true, Measured: true},
 			{ID: id("4"), Name: "shop-stopped"},
 		}
-		pass(2)
+		d.pass(2)
 		w := on1("shop", "j7")
 		w.Containers = []string{"shop-db", "shop-stopped"}
 		d.link.seats(w)
-		pass(1)
+		d.pass(1)
 		r.round.Containers[3].Running = true
 		r.round.Containers = append(r.round.Containers, read.Container{ID: id("5"), Name: "shop-db", Running: true, Measured: true})
-		pass(1)
+		d.pass(1)
 		d.link.connect(linux1) // the controller restarts, and the agent has not forgotten
 		d.link.seats(w)
-		pass(2)
+		d.pass(2)
 		if len(r.limits) != 1 || r.limits[0].id != id("5") {
 			t.Errorf("only the container that is newer than the seat: %+v", r.limits)
 		}
 
 		// The seat stays, but now it names something else that stands there already.
 		r.round.Containers = append(r.round.Containers, read.Container{ID: id("6"), Name: "shop-web", Running: true, Measured: true})
-		pass(1)
+		d.pass(1)
 		w.Containers = []string{"shop-web"}
 		d.link.seats(w)
-		pass(2)
+		d.pass(2)
 		if len(r.limits) != 1 {
 			t.Errorf("another name makes another seat: %+v", r.limits)
 		}
@@ -158,11 +158,11 @@ func TestOlderThanTheSeat(t *testing.T) {
 			r := d.readers["linux-1"]
 			r.round.Containers = []read.Container{{ID: id("1"), Name: "shop-db", Running: true, Measured: true}, {ID: id("2"), Name: "shop-web", Running: true, Measured: true}}
 			d.link.connect(linux1)
-			pass(2)
+			d.pass(2)
 			w := on1("shop", "j1")
 			w.Containers, w.Old = []string{"shop-db", "shop-web"}, []string{id("1")}
 			d.link.seats(w)
-			pass(1)
+			d.pass(1)
 			if len(r.limits) != 0 {
 				t.Errorf("nobody can prove that one of them is newer than the seat: %+v", r.limits)
 			}
@@ -171,7 +171,7 @@ func TestOlderThanTheSeat(t *testing.T) {
 				t.Errorf("the work is still that of the job: %+v", rep)
 			}
 			r.round.Containers = append(r.round.Containers, read.Container{ID: id("3"), Name: "shop-web", Running: true, Measured: true})
-			pass(1)
+			d.pass(1)
 			if len(r.limits) != 1 || r.limits[0].id != id("3") {
 				t.Errorf("a new one is limited: %+v", r.limits)
 			}
@@ -180,13 +180,13 @@ func TestOlderThanTheSeat(t *testing.T) {
 	t.Run("a container that starts in the round in which the seat comes", func(t *testing.T) {
 		inBubble(t, func(t *testing.T, d *desk) {
 			r := d.start()
-			pass(1)
+			d.pass(1)
 			r.during = func() {
 				r.during = nil
 				d.link.seats(on1("shop", "j1"))
 				r.round.Containers = []read.Container{{ID: id("1"), Name: "x", Job: "j1", Running: true, Measured: true}}
 			}
-			pass(1)
+			d.pass(1)
 			if len(r.limits) != 1 {
 				t.Errorf("it is new: %+v", r.limits)
 			}
@@ -212,7 +212,7 @@ func TestSeatGoneMeanwhile(t *testing.T) {
 				r := d.ready(on1("shop", "j1"))
 				r.round.Containers = two
 				c.do(d, r)
-				pass(3)
+				d.pass(3)
 				if len(r.limits) != c.want {
 					t.Errorf("%d limits, want %d", len(r.limits), c.want)
 				}
@@ -232,13 +232,13 @@ func TestLimitedArrives(t *testing.T) {
 			}
 			return wire.Answer{}, nil
 		}
-		pass(4) // it goes with the report after
+		d.pass(4) // it goes with the report after
 		got := said[wire.Limited](d.link, wire.KindLimited)
 		if len(got) != 3 || got[0].Error != "no such container" || len(r.limits) != 1 {
 			t.Errorf("said again until it arrives, set only once: %+v, %+v", got, r.limits)
 		}
 		d.link.answer = nil
-		pass(3)
+		d.pass(3)
 		if got := said[wire.Limited](d.link, wire.KindLimited); len(got) != 1 {
 			t.Errorf("%+v", got)
 		}
@@ -259,7 +259,7 @@ func TestOldAfterAnotherWatch(t *testing.T) {
 		{"not watched for a while", func(d *desk) {
 			d.link.connect()
 			d.link.seats()
-			pass(2)
+			d.pass(2)
 			d.link.connect(linux1)
 		}},
 	} {
@@ -267,13 +267,13 @@ func TestOldAfterAnotherWatch(t *testing.T) {
 			inBubble(t, func(t *testing.T, d *desk) {
 				r := d.ready()
 				r.round.Containers = []read.Container{{ID: id("1"), Name: "chat-db", Running: true, Measured: true}}
-				pass(1)
+				d.pass(1)
 				c.do(d)
 				w := on1("chat", "j7")
 				w.Containers = []string{"chat-db"}
 				d.link.seats(w)
 				said[wire.Report](d.link, wire.KindReport)
-				pass(2)
+				d.pass(2)
 				if len(r.limits) != 0 {
 					t.Errorf("the old one is limited: %+v", r.limits)
 				}
@@ -283,7 +283,7 @@ func TestOldAfterAnotherWatch(t *testing.T) {
 					}
 				}
 				r.round.Containers = append(r.round.Containers, read.Container{ID: id("2"), Name: "chat-db", Running: true, Measured: true})
-				pass(1)
+				d.pass(1)
 				if len(r.limits) != 1 || r.limits[0].id != id("2") {
 					t.Errorf("the new one is limited: %+v", r.limits)
 				}
@@ -296,10 +296,10 @@ func TestOldAfterAnotherWatch(t *testing.T) {
 			r.round.NoDocker = errors.New("away")
 			r.round.Containers = nil
 			d.start(on1("shop", "j1"))
-			pass(2)
+			d.pass(2)
 			r.round.NoDocker = nil
 			r.round.Containers = []read.Container{{ID: id("1"), Name: "x", Job: "j1", Running: true, Measured: true}}
-			pass(2)
+			d.pass(2)
 			if len(r.limits) != 0 {
 				t.Errorf("it was there when Docker answered first: %+v", r.limits)
 			}
@@ -321,12 +321,12 @@ func TestSlowLimits(t *testing.T) {
 			r := d.ready(on1("shop", "j1"))
 			d.reports(1)
 			r.round.Containers, r.slow = many(25), time.Hour
-			pass(3)
+			d.pass(3)
 			d.reports(3)
 			if len(r.limits) != 3 || r.limits[2].id != r.limits[0].id || len(said[wire.Limited](d.link, wire.KindLimited)) != 0 {
 				t.Errorf("one try in a round, and nothing is said yet: %+v", r.limits)
 			}
-			pass(1) // that one is given up, and the next one has its turn
+			d.pass(1) // that one is given up, and the next one has its turn
 			got := said[wire.Limited](d.link, wire.KindLimited)
 			if len(got) != 1 || got[0].Error == "" || got[0].Container != r.limits[0].id || r.limits[3].id == r.limits[0].id {
 				t.Errorf("said %+v, asked %+v", got, r.limits)
@@ -337,7 +337,7 @@ func TestSlowLimits(t *testing.T) {
 		inBubble(t, func(t *testing.T, d *desk) {
 			r := d.ready(on1("shop", "j1"))
 			r.round.Containers, r.slow = many(3), 900*time.Millisecond
-			pass(3)
+			d.pass(3)
 			got := said[wire.Limited](d.link, wire.KindLimited)
 			if len(got) != 3 || got[0].Error+got[1].Error+got[2].Error != "" {
 				t.Errorf("all have one in the end: %+v", got)
@@ -348,10 +348,10 @@ func TestSlowLimits(t *testing.T) {
 		inBubble(t, func(t *testing.T, d *desk) {
 			r := d.ready(on1("shop", "j1"))
 			r.round.Containers, r.slow = many(1), time.Hour
-			pass(1)
+			d.pass(1)
 			r.round.Containers = many(1)
 			r.round.Containers[0].Limit = view.Amount{CPU: 2000, Mem: 4 * gib}
-			pass(2)
+			d.pass(2)
 			got := said[wire.Limited](d.link, wire.KindLimited)
 			if len(got) != 1 || got[0].Error != "" || got[0].Limit != r.limits[0].to || len(r.limits) != 1 {
 				t.Errorf("it is told who has set it: %+v, asked %+v", got, r.limits)

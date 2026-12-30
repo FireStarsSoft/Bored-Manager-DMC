@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,7 +25,8 @@ import (
 // The program of the tests is also dmc-agent, and every command that the tests let it hold: "in <folder of the test> <word> ...".
 func TestMain(m *testing.M) {
 	if len(os.Args) > 3 && os.Args[1] == "in" {
-		os.Exit(actAs(os.Args[2], os.Args[3], os.Args[4:]))
+		// Not os.Exit: with -race that waits for a second when the exit code is 0, and what this program has left undone goes on in the meantime.
+		syscall.Exit(actAs(os.Args[2], os.Args[3], os.Args[4:]))
 	}
 	os.Exit(m.Run())
 }
@@ -206,7 +208,7 @@ func command(word string, args []string) int {
 			add(args[1], "ran\n")
 		}
 		n, _ := strconv.ParseUint(args[0], 0, 32)
-		os.Exit(int(uint32(n)))
+		return int(uint32(n))
 	case "echo": // stdin comes back, and stderr has another text of its own
 		done := make(chan struct{})
 		go func() {
@@ -288,9 +290,14 @@ func command(word string, args []string) int {
 			}
 			time.Sleep(5 * time.Millisecond)
 		}
-	case "brood": // new processes all the time
+	case "brood": // new processes all the time, and always some that are just beginning: more at once only use up a small computer
+		room := make(chan struct{}, 16)
 		for {
-			exec.Command(self, os.Args[1], os.Args[2], "exit", "0", args[0]).Start()
+			room <- struct{}{}
+			go func() {
+				exec.Command(self, os.Args[1], os.Args[2], "exit", "0", args[0]).Run()
+				<-room
+			}()
 			time.Sleep(2 * time.Millisecond)
 		}
 	case "grow":
@@ -609,9 +616,37 @@ func (c *caller) ends(what string, exit int64) End {
 	return End{}
 }
 
+// explains adds to a failure of the test what the caller was told, and what more says.
+func (c *caller) explains(more func() string) {
+	c.t.Cleanup(func() {
+		if c.t.Failed() {
+			c.t.Logf("%s\nnotes: %s", more(), c.notes.String())
+		}
+	})
+}
+
+// calm is what the caller was told, without the words about a line in trouble: on a slow computer they can come at any time.
+func (c *caller) calm() string {
+	var rest strings.Builder
+	for l := range strings.Lines(c.notes.String()) {
+		if !trouble.MatchString(l) {
+			rest.WriteString(l)
+		}
+	}
+	return rest.String()
+}
+
+var trouble = regexp.MustCompile(`^((the line is down: )?(nothing came for \d+ s|the connection was cut)|` +
+	`(j\d+ (may run|goes on over) there\. )?Trying again|the line is up again)\n$`)
+
 func until(t *testing.T, what string, is func() bool) {
 	t.Helper()
-	for end := time.Now().Add(20 * time.Second); !is(); time.Sleep(5 * time.Millisecond) {
+	within(t, 20*time.Second, what, is)
+}
+
+func within(t *testing.T, most time.Duration, what string, is func() bool) {
+	t.Helper()
+	for end := time.Now().Add(most); !is(); time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("waited for nothing: ", what)
 		}

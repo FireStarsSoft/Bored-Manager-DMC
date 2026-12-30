@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,17 +31,19 @@ type gaps struct {
 	at   int    // the step before which somebody acts; 0: nobody does
 	name string // of that step
 	acts func(g *gaps)
-	busy bool // somebody acts, or the test itself looks: that is no step
-	line bool // a new line is wanted for a machine that is well
+	turn chan struct{} // is full while somebody acts, or the test itself looks: that is no step
+	line bool          // a new line is wanted for a machine that is well
 	stop func()
-	due  int // so many looks more, and the computer that this run waits for joins
-	mine int // the number of the code that it has
+	due  int // so many looks more, and the computer that this run waits for joins. Guarded by mu
+	mine int // the number of the code that it has. Likewise
 
 	fair  map[string]time.Time // a machine may be open for the computer that has joined then
 	owner map[string]time.Time // the pauses of the owner, as he has set them last
 	usual string               // the ssh with which it was open by right
 	named bool                 // somebody has changed the file by hand
-	bad   bool
+
+	said sync.Mutex // guards bad, and name while it changes
+	bad  bool
 }
 
 const gapped = "win-2"
@@ -49,38 +52,50 @@ var everyGap = flag.Bool("gaps", false, "let everybody act in every gap of dmc a
 
 // before is called before each step.
 func (g *gaps) before(step string) {
-	if g.busy {
+	select {
+	case g.turn <- struct{}{}:
+	default:
 		return
 	}
-	g.busy = true
-	defer func() { g.busy = false }()
+	defer func() { <-g.turn }()
 	g.holds("before " + step)
 	if g.n++; g.n == g.at {
+		g.said.Lock()
 		g.name = step
+		g.said.Unlock()
 		g.acts(g)
 		g.holds("after somebody has acted before " + step)
 	}
 	if g.n > g.at+100 { // nothing goes on, and nobody waits for that for ever
 		g.stop()
 	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	if step != "to the other half: "+site.Who || g.due == 0 {
 		return
 	}
 	if g.due--; g.due == 0 {
-		g.mu.Lock()
 		if g.good == gapped && g.codes == g.mine {
 			g.join(gapped)
 		} else {
 			g.stop() // the line is not good any more, so he gives up
 		}
-		g.mu.Unlock()
 	}
 }
 
 // pastes is what a run does with its line: somebody pastes it a little later.
 func (g *gaps) pastes(*yard) { g.due, g.mine = 3, g.codes }
 
+// let changes how the yard works from now on.
+func (g *gaps) let(change func()) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	change()
+}
+
 func (g *gaps) wrong(format string, args ...any) {
+	g.said.Lock()
+	defer g.said.Unlock()
 	if !g.bad {
 		g.bad = true
 		g.Errorf("%s, in step %d (%s): %s", g.what, g.at, g.name, fmt.Sprintf(format, args...))
@@ -195,10 +210,11 @@ func (w *told) Write(b []byte) (int, error) {
 		if !c.text.Match(b) {
 			continue
 		}
+		g.mu.Lock()
 		if until := g.owner[gapped]; !until.IsZero() && time.Until(until) < 100*time.Millisecond {
+			g.mu.Unlock()
 			continue // his pause has just run out, perhaps between the look and this line
 		}
-		g.mu.Lock()
 		var m *view.Machine
 		if g.running != nil {
 			m = machineOf(g.shown(), gapped)
@@ -267,18 +283,24 @@ func (g *gaps) types(remove bool, stopped func(stop func())) (text string, code 
 
 // second is a run of somebody else, over connections of his own.
 func (g *gaps) second(remove bool, stopped func(stop func())) {
-	first, asked, line, code := g.asked.open, g.looked, g.line, g.onCode
-	defer func() { g.asked.open, g.looked, g.line, g.onCode = first, asked, line, code }()
-	g.asked.open, g.line = false, true
+	first := g.asked.opens(false)
+	defer func() { g.asked.opens(first) }()
+	g.mu.Lock()
+	asked, line, code := g.looked, g.line, g.onCode
+	g.line = true
+	g.mu.Unlock()
+	defer g.let(func() { g.looked, g.line, g.onCode = asked, line, code })
 	if stopped != nil { // he ends it as soon as he has his line
 		stopped(func() {})
 	}
 	g.types(remove, func(stop func()) {
-		if stopped != nil {
-			g.onCode = func(*yard) { stop() }
-		} else {
-			g.onCode = func(y *yard) { y.join(gapped) }
-		}
+		g.let(func() {
+			if stopped != nil {
+				g.onCode = func(*yard) { stop() }
+			} else {
+				g.onCode = func(y *yard) { y.join(gapped) }
+			}
+		})
 	})
 }
 
@@ -320,14 +342,14 @@ func TestAnybodyInAnyGap(t *testing.T) {
 		{"another computer uses the line", func(g *gaps) { g.joins() }},
 		{"dmc agent remove", func(g *gaps) { g.second(true, nil) }},
 		{"dmc agent remove that fails", func(g *gaps) {
-			g.refuses = func(m *conf.Machines) bool { return m.Tree(gapped) == nil }
+			g.let(func() { g.refuses = func(m *conf.Machines) bool { return m.Tree(gapped) == nil } })
 			g.second(true, nil)
-			g.refuses = nil
+			g.let(func() { g.refuses = nil })
 		}},
 		{"dmc agent remove that fails after the controller has forgotten the machine", func(g *gaps) {
-			g.slow = func(m *conf.Machines) bool { return m.Tree(gapped) == nil }
+			g.let(func() { g.slow = func(m *conf.Machines) bool { return m.Tree(gapped) == nil } })
 			g.second(true, nil)
-			g.slow = nil
+			g.let(func() { g.slow = nil })
 		}},
 		{"the controller restarts", func(g *gaps) { g.restarts() }},
 		{"the controller starts without the machine, and then with it", func(g *gaps) {
@@ -339,7 +361,7 @@ func TestAnybodyInAnyGap(t *testing.T) {
 		}},
 		{"somebody changes the file by hand", func(g *gaps) { g.edits(false) }},
 		{"somebody changes the file by hand and restarts the controller", func(g *gaps) { g.edits(true) }},
-		{"the controller does not answer", func(g *gaps) { g.away = 3 }},
+		{"the controller does not answer", func(g *gaps) { g.let(func() { g.away = 3 }) }},
 		{"the door does not answer the other half", func(g *gaps) {
 			g.mu.Lock()
 			defer g.mu.Unlock()
@@ -350,9 +372,11 @@ func TestAnybodyInAnyGap(t *testing.T) {
 			defer g.mu.Unlock()
 			g.broken = 1
 		}},
-		{"the connection to the other half is cut", func(g *gaps) { g.cut = "any" }},
+		{"the connection to the other half is cut", func(g *gaps) { g.let(func() { g.cut = "any" }) }},
 		{"Ctrl+C", func(g *gaps) { g.stop() }},
 		{"nobody uses the line", func(g *gaps) {
+			g.mu.Lock()
+			defer g.mu.Unlock()
 			if g.left, g.onCode = 0, nil; g.due > 0 {
 				g.due = 0
 				g.stop()
@@ -387,7 +411,8 @@ func TestAnybodyInAnyGap(t *testing.T) {
 		{"one that the owner has paused for an hour", true, func(g *gaps) { g.works(); g.pauses(time.Now().Add(time.Hour)) }},
 	}
 	run := func(t *testing.T, what string, line, passes bool, is, acts func(g *gaps), at int) *gaps {
-		g := &gaps{yard: newYard(t), what: what, at: at, acts: acts, line: line, stop: func() {}, busy: true, fair: map[string]time.Time{}, owner: map[string]time.Time{}}
+		g := &gaps{yard: newYard(t), what: what, at: at, acts: acts, line: line, stop: func() {}, turn: make(chan struct{}, 1), fair: map[string]time.Time{}, owner: map[string]time.Time{}}
+		g.turn <- struct{}{}
 		lookPause, sshdPause, openMost, tickMost = time.Millisecond, time.Millisecond, 20*time.Millisecond, 20*time.Millisecond
 		g.tick, g.site.Back = 0, 50*time.Millisecond
 		g.onCode, g.usual, g.leads["box-2"] = g.pastes, gapped, gapped
@@ -395,10 +420,13 @@ func TestAnybodyInAnyGap(t *testing.T) {
 			g.start = func() (string, error) { return "", errors.New("no") }
 		}
 		is(g)
-		g.step, g.busy = g.before, false
+		g.eachStep(g.before)
+		<-g.turn
 		text, code := g.types(false, func(stop func()) { g.stop = stop })
+		g.turn <- struct{}{} // whoever acts goes on for a while after a run that was stopped, and then the other half does
+		<-g.turn
 		g.halves.Wait()
-		g.busy = true
+		g.turn <- struct{}{}
 		g.holds("at the end")
 		for name, until := range g.owner {
 			if got, ok := g.pausedUntil(name); !ok && (until.IsZero() || time.Until(until) > 0) || ok && got.Sub(until).Abs() > 2*time.Second {
@@ -418,8 +446,10 @@ func TestAnybodyInAnyGap(t *testing.T) {
 			return g
 		}
 		// Whatever has happened, the same command once more brings it to its end.
-		g.away, g.deaf, g.broken, g.cut, g.left = 0, 0, 0, "", 900
-		g.onCode, g.start = func(y *yard) { y.join(gapped) }, func() (string, error) { return "C:", nil }
+		g.let(func() {
+			g.away, g.deaf, g.broken, g.cut, g.left = 0, 0, 0, "", 900
+			g.onCode, g.start = func(y *yard) { y.join(gapped) }, func() (string, error) { return "C:", nil }
+		})
 		if g.named { // as he was told, or by himself
 			g.reads()
 			g.holds("after the controller has read the files")
@@ -474,8 +504,7 @@ func (g *gaps) works() {
 }
 
 func (g *gaps) restarts() {
-	first := g.asked.open
-	g.asked.open = false
+	first := g.asked.opens(false)
 	g.Restart(context.Background())
-	g.asked.open = first
+	g.asked.opens(first)
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -235,9 +236,15 @@ func TestTheCopyGoesTheWayOfAJob(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
+	l, err := net.Listen("tcp4", "127.0.0.1:0") // a port of the system itself can be one that says nothing at all
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := l.Addr().(*net.TCPAddr).Port
+	l.Close()
 	dir := t.TempDir()
 	config, file := filepath.Join(dir, "config"), filepath.Join(dir, "file")
-	if err := errors.Join(os.WriteFile(config, []byte("Host win-2\n  HostName 127.0.0.1\n  Port 1\n"), 0o600), os.WriteFile(file, []byte("x"), 0o600)); err != nil {
+	if err := errors.Join(os.WriteFile(config, fmt.Appendf(nil, "Host win-2\n  HostName 127.0.0.1\n  Port %d\n", port), 0o600), os.WriteFile(file, []byte("x"), 0o600)); err != nil {
 		t.Fatal(err)
 	}
 	_, err = goThere(context.Background(), time.Minute, scp, append([]string{"-F", config}, scpArgs(ssh, "win-2", file, "b/c")...))

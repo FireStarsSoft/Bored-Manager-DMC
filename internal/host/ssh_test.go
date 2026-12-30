@@ -228,13 +228,13 @@ func TestWhatKeepsTheComputerAwake(t *testing.T) {
 		t.Errorf("at the end: held %d times, asked %d times", held, times)
 	}
 	count := 0
-	for _, text := range *said {
+	for _, text := range said() {
 		if strings.Contains(text, "may go to sleep while a job runs here: not now") {
 			count++
 		}
 	}
 	if count != 1 {
-		t.Errorf("%q", *said)
+		t.Errorf("%q", said())
 	}
 }
 

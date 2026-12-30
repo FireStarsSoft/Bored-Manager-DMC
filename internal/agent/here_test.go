@@ -3,7 +3,6 @@ package agent
 import (
 	"reflect"
 	"testing"
-	"testing/synctest"
 
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/link"
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/wire"
@@ -24,28 +23,28 @@ func TestWhatTheControllerSaysOfHere(t *testing.T) {
 		}
 		says = paused
 		d.start()
-		pass(1)
+		d.pass(1)
 		here("the first report", paused)
 		says = nil
-		pass(2)
+		d.pass(2)
 		here("nothing new", paused)
 		says = []wire.Here{{Machine: "linux-1", ID: "m3"}}
-		pass(1)
+		d.pass(1)
 		here("it is open", says)
 		says = nil
 		d.link.state = link.State{}
-		pass(2)
+		d.pass(2)
 		here("without a connection", []wire.Here{{Machine: "linux-1", ID: "m3"}})
 
 		d.start() // over a new connection
 		here("before the first answer", []wire.Here{{Machine: "linux-1", ID: "m3"}})
-		pass(1)
+		d.pass(1)
 		here("an older controller", nil)
 
 		says, d.link.answer = paused, func(string, any) (wire.Answer, error) { return wire.Answer{Code: 2, Reason: "no", Here: says}, nil }
-		pass(1)
+		d.pass(1)
 		here("a report that was not used", paused)
-		synctest.Wait()
+		d.settle()
 	})
 }
 
@@ -65,17 +64,17 @@ func TestAnOfferLastsAsLongAsItIsSaid(t *testing.T) {
 		first, next := &wire.Offer{Version: "0.4.0", Size: 5, Sum: "a"}, &wire.Offer{Version: "0.4.0", Size: 5, Sum: "b"}
 		says = first
 		d.start()
-		pass(1)
+		d.pass(1)
 		offer("the first report", first)
 		says = next
-		pass(1)
+		d.pass(1)
 		offer("another file", next)
 		code = 2
-		pass(1)
+		d.pass(1)
 		offer("a report that was not used", next)
 		says = nil
-		pass(1)
+		d.pass(1)
 		offer("none any more", nil)
-		synctest.Wait()
+		d.settle()
 	})
 }

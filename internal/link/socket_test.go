@@ -317,8 +317,6 @@ func TestGateway(t *testing.T) {
 		}
 	})
 	t.Run("the end of ssh while a write hangs", func(t *testing.T) {
-		defer func(d time.Duration) { lastWords = d }(lastWords)
-		lastWords = 50 * time.Millisecond
 		w := openGateway(t, t.Context(), agent, "")
 		reads(t, w.said, gate)
 		w.hang(t)

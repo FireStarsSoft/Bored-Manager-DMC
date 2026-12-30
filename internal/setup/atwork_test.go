@@ -212,6 +212,7 @@ func TestTheWayBackWhileAJobUsesTheNewProgram(t *testing.T) {
 	for _, word := range []string{wordHold, wordJob} {
 		t.Run(word, func(t *testing.T) {
 			b, d := newBench(t), newDoor(t)
+			b.waits = &Waits{Start: 2 * time.Second, Door: 5 * time.Second, Server: time.Second} // a whole program takes longer to begin
 			b.installed(d, nil)
 			b.real()
 			before, err := sum(b.target())

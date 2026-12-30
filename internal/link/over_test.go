@@ -28,6 +28,13 @@ func TestGaugeOf(t *testing.T) {
 	}
 }
 
+// hasEnded tells whether the program behind a connection has ended, while the connection still waits for that itself.
+func (p *process) hasEnded() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.gone
+}
+
 // overThere starts a stand-in and measures with it, as dmc does over ssh.
 func overThere(t *testing.T, ctx context.Context, args ...string) (b speed.Both, err error) {
 	t.Helper()
@@ -40,7 +47,7 @@ func overThere(t *testing.T, ctx context.Context, args ...string) (b speed.Both,
 	}
 	b, err = GaugeOver(ctx, conn)
 	p := conn.(*process)
-	until(t, "the program there has ended", func() bool { return p.cmd.ProcessState != nil })
+	until(t, "the program there has ended", p.hasEnded)
 	return b, err
 }
 
@@ -103,7 +110,7 @@ func TestAnEndWhileNothingComes(t *testing.T) {
 		}
 		stop()
 		p := conn.(*process)
-		until(t, "it is killed", func() bool { return p.cmd.ProcessState != nil })
+		until(t, "it is killed", p.hasEnded)
 	}
 }
 

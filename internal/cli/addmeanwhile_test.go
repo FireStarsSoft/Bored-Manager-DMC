@@ -64,12 +64,12 @@ func (y *yard) shut(name string) {
 // busy begins another change, which holds the lock of the other half until free is called.
 func (y *yard) busy() (free func()) {
 	began, end, over := make(chan bool), make(chan bool), make(chan bool)
-	y.step = func(what string) {
+	y.eachStep(func(what string) {
 		if what == "restart" {
 			began <- true
 			<-end
 		}
-	}
+	})
 	p := conf.Propose("other-1", view.KindWindows)
 	p.ID = "m8"
 	go func() {
@@ -101,11 +101,11 @@ func TestALineThatNobodyHasUsed(t *testing.T) {
 	stopped := func(y *yard, answers string) {
 		y.Helper()
 		ctx, stop := context.WithCancel(context.Background())
-		y.onCode = func(*yard) { stop() }
+		y.lock(func() { y.onCode = func(*yard) { stop() } })
 		if _, errs, code := y.addWith(ctx, "win-2", strings.NewReader(answers)); code != codeStopped {
 			y.Fatalf("exit code %d\n%s", code, errs)
 		}
-		y.onCode = nil
+		y.lock(func() { y.onCode = nil }) // what the run has begun can still be at work
 		y.shut("win-2")
 	}
 	const question = "win-2 was open before dmc closed it, and no other computer has joined since. Open it again as it was? [y/N]"
@@ -120,7 +120,7 @@ func TestALineThatNobodyHasUsed(t *testing.T) {
 	}
 	// Somebody has used it since: only the test opens it, and nobody is asked.
 	stopped(y, "y\n\n")
-	y.join("win-2")
+	y.lock(func() { y.join("win-2") })
 	y.tested("win-2")
 	_, errs, _ = y.add("win-2", "n", "", "2")
 	unseen(t, errs, question)
@@ -237,14 +237,14 @@ func TestSomebodyJoinsBeforeItsLineIsMade(t *testing.T) {
 
 	y = newYard(t)
 	once := true
-	y.step = func(what string) {
+	y.eachStep(func(what string) {
 		if what == "to the other half: sshd" && once {
 			once = false
 			y.mu.Lock()
 			y.join("win-2")
 			y.mu.Unlock()
 		}
-	}
+	})
 	if _, errs, code := y.add("win-2", windowsJobs...); code != codeOK || !y.isOpen("win-2") || !y.passed["win-2"].Equal(y.key("win-2")) {
 		t.Errorf("exit code %d\n%s", code, errs)
 	}
@@ -268,13 +268,13 @@ func TestTheKeyGoesBeforeTheTest(t *testing.T) {
 func TestCtrlCDuringASmallChange(t *testing.T) {
 	cut := func(y *yard, want string) context.Context {
 		ctx, stop := context.WithCancel(context.Background())
-		y.step = func(what string) {
+		y.eachStep(func(what string) {
 			y.mu.Lock()
 			defer y.mu.Unlock()
 			if what == want && (want != "to the door: "+door.AskEnd || y.codes > 0) {
 				stop()
 			}
-		}
+		})
 		return ctx
 	}
 	y := newYard(t)

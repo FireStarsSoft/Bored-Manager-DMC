@@ -224,7 +224,7 @@ func TestAProgramIsEndedAtOnce(t *testing.T) {
 		if took := time.Since(<-at); !errors.Is(err, speed.ErrCut) || took > grace/2 {
 			t.Errorf("%s: %v, %s after the end", what, err, took)
 		}
-		if p == nil || p.cmd.ProcessState == nil {
+		if p == nil || !p.hasEnded() {
 			t.Errorf("%s: the program is still there", what)
 		}
 	}

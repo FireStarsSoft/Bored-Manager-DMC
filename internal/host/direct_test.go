@@ -110,7 +110,7 @@ func TestAnUpdateWaitsForADirectConnection(t *testing.T) {
 	var a door.Answer
 	for end := time.Now().Add(20 * time.Second); !a.OK; time.Sleep(20 * time.Millisecond) { // until the agent stands at the door
 		if time.Now().After(end) {
-			t.Fatalf("nobody can come: %+v\n%s", a, strings.Join(*said, "\n"))
+			t.Fatalf("nobody can come: %+v\n%s", a, strings.Join(said(), "\n"))
 		}
 		c, err := net.Dial("tcp4", owner.Addr().String())
 		if err != nil {

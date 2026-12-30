@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -80,7 +81,8 @@ func usedCPU(t *testing.T, q Request, _ int) time.Duration {
 	return time.Duration(a.user+a.kernel) * 100
 }
 
-// block keeps everybody else from a file, as a virus scanner can.
+// block keeps everybody else from a file, as a virus scanner can. Where it can be read although it is locked, it is broken instead, and its holder
+// cannot write it anew.
 func block(t *testing.T, path string) (release func()) {
 	t.Helper()
 	name, _ := windows.UTF16PtrFromString(path)
@@ -88,10 +90,27 @@ func block(t *testing.T, path string) (release func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return func() { windows.CloseHandle(h) }
+	release = sync.OnceFunc(func() { windows.CloseHandle(h) })
+	t.Cleanup(release) // the test can end before it, and nobody can remove the file until then
+	if _, err := os.ReadFile(path); err != nil {
+		return release
+	}
+	release()
+	until(t, "a moment without a write", func() bool { return os.Mkdir(path+".tmp", 0o700) == nil })
+	b, err := os.ReadFile(path) // now nobody writes it
+	if err == nil {
+		err = os.WriteFile(path, []byte("no JSON"), 0o600)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	release = sync.OnceFunc(func() { os.WriteFile(path, b, 0o600); os.Remove(path + ".tmp") })
+	t.Cleanup(release)
+	return release
 }
 
-// closed looks who has rights: this account, SYSTEM and the administrators. A folder does not take any from the one above.
+// closed looks who has rights: this account, SYSTEM and the administrators. A folder does not take any from the one above. It compares the
+// accounts and not their text: Windows has short names for some, such as LA for the first administrator.
 func closed(t *testing.T, path string, folder bool) {
 	t.Helper()
 	name, _ := windows.UTF16PtrFromString(path)
@@ -107,21 +126,44 @@ func closed(t *testing.T, path string, folder bool) {
 		t.Errorf("%s: %v", path, err)
 		return
 	}
+	text := rights.String()
+	if control, _, err := rights.Control(); err != nil || folder && control&windows.SE_DACL_PROTECTED == 0 {
+		t.Errorf("%s takes the rights of the folder above: %s, %v", path, text, err)
+	}
+	list, _, err := rights.DACL()
+	if err != nil || list == nil { // without a list everybody has all rights
+		t.Errorf("%s has no list of rights: %s, %v", path, text, err)
+		return
+	}
 	u, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := rights.String()
-	if folder && !strings.HasPrefix(text, "D:P") {
-		t.Errorf("%s takes the rights of the folder above: %s", path, text)
-	}
-	if n := strings.Count(text, "("); n != 3 {
-		t.Errorf("%s has %d entries: %s", path, n, text)
-	}
-	for _, who := range []string{u.User.Sid.String(), "SY", "BA"} {
-		if !strings.Contains(text, ";;;"+who+")") {
-			t.Errorf("%s has nothing for %s: %s", path, who, text)
+	missing := map[string]bool{u.User.Sid.String(): true}
+	for _, kind := range []windows.WELL_KNOWN_SID_TYPE{windows.WinLocalSystemSid, windows.WinBuiltinAdministratorsSid} {
+		who, err := windows.CreateWellKnownSid(kind)
+		if err != nil {
+			t.Fatal(err)
 		}
+		missing[who.String()] = true
+	}
+	for i := range uint32(list.AceCount) {
+		var e *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(list, i, &e); err != nil {
+			t.Fatal(err)
+		}
+		if e.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE { // the account stands elsewhere in some of the others
+			t.Errorf("%s has an entry of another kind, %d: %s", path, e.Header.AceType, text)
+			continue
+		}
+		who := (*windows.SID)(unsafe.Pointer(&e.SidStart)).String()
+		if !missing[who] {
+			t.Errorf("%s has an entry for %s, or a second one: %s", path, who, text)
+		}
+		delete(missing, who)
+	}
+	for who := range missing {
+		t.Errorf("%s has nothing for %s: %s", path, who, text)
 	}
 }
 
@@ -258,7 +300,7 @@ func TestTreeName(t *testing.T) {
 // link puts a junction at a place: for it nobody needs special rights.
 func link(t *testing.T, at, to string) {
 	t.Helper()
-	if out, err := exec.Command("cmd", "/c", "mklink", "/J", at, to).CombinedOutput(); err != nil {
+	if out, err := fromOutside([]string{"cmd", "/c", "mklink", "/J", at, to}).CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
 }

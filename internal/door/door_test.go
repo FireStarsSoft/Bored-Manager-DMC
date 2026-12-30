@@ -458,21 +458,20 @@ func TestABacklogEndsWithTheConnection(t *testing.T) {
 // After a power cut this computer can be up before it has its address.
 func TestItListensLater(t *testing.T) {
 	n := 0
-	var p *port
+	var listens atomic.Bool
 	work(t, func(o *Options) {
 		listen := o.Listen
 		o.Listen = func() (net.Listener, error) {
 			if n++; n <= 100 {
 				return nil, errors.New("listen tcp 192.0.2.10:7443: cannot assign requested address")
 			}
-			l, err := listen()
-			p = l.(*port)
-			return l, err
+			listens.Store(true)
+			return listen()
 		}
 	}, func(d *desk) {
 		time.Sleep(499 * time.Second)
-		if logs := d.said(); p != nil || len(logs) != 2 || !strings.Contains(logs[1], "tries again every 5 s: listen tcp 192.0.2.10:7443: cannot assign requested address") {
-			t.Errorf("listens %v, and has said %q", p != nil, logs)
+		if logs := d.said(); listens.Load() || len(logs) != 2 || !strings.Contains(logs[1], "tries again every 5 s: listen tcp 192.0.2.10:7443: cannot assign requested address") {
+			t.Errorf("listens %v, and has said %q", listens.Load(), logs)
 		}
 		time.Sleep(time.Second)
 		d.report(wantReport)

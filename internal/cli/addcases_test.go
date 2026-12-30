@@ -311,7 +311,7 @@ func TestRemovingWaitsUntilItIsClosed(t *testing.T) {
 	y := newYard(t)
 	y.add("win-2", windowsJobs...)
 	y.tick = 40 * time.Millisecond
-	y.step = func(what string) {
+	y.eachStep(func(what string) {
 		if what != "restart" {
 			return
 		}
@@ -320,7 +320,7 @@ func TestRemovingWaitsUntilItIsClosed(t *testing.T) {
 		if m := machineOf(y.shown(), "win-2"); m == nil || m.Open {
 			t.Errorf("it is taken out while it is open: %+v", m)
 		}
-	}
+	})
 	if _, code := y.remove("win-2"); code != codeOK {
 		t.Errorf("exit code %d", code)
 	}

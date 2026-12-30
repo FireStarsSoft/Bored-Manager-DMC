@@ -110,6 +110,13 @@ func (f *folder) Load() (*store.Saved, error) {
 	return f.last, f.fail
 }
 
+// stored is the state that was saved last; nil: none was.
+func (f *folder) stored() *store.Saved {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.last
+}
+
 // let changes how it works from now on.
 func (f *folder) let(change func()) {
 	f.mu.Lock()

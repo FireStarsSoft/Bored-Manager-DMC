@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -174,7 +175,9 @@ func block(t *testing.T, path string) (release func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return func() { os.WriteFile(path, b, 0o600); os.Remove(path + ".tmp") }
+	release = sync.OnceFunc(func() { os.WriteFile(path, b, 0o600); os.Remove(path + ".tmp") })
+	t.Cleanup(release) // the test can end before it
+	return release
 }
 
 func closed(t *testing.T, path string, _ bool) {
@@ -219,12 +222,21 @@ func TestHoldOutOfMemory(t *testing.T) {
 	if own, its := score(p.pid(q)), score(pidIn(t, p.read("ticks"))); its != min(own+300, 1000) {
 		t.Errorf("the holder has %d, and the command %d", own, its)
 	}
+	// With -race the holder is three times as large. The seat is always so many times larger than it that the score decides, and not its own size.
+	b, _ := os.ReadFile(fmt.Sprintf("/proc/%d/status", p.pid(q)))
+	_, size, _ := strings.Cut(string(b), "VmRSS:")
+	var kib int64
+	if fmt.Sscan(size, &kib); kib == 0 {
+		t.Fatalf("nobody knows how large the holder is: %s", b)
+	}
+	const usual = 120 << 20
+	mem := max(usual, 10*kib<<10)
 	c.Stop()
 	c.Stop()
 	c.Wait()
 
-	q = newRequest([]string{"sh", "-c", `i=0; while [ $i -lt 400 ]; do sh -c "sleep 2; :" & i=$((i+1)); done; wait`})
-	q.Mem = 120 << 20
+	q = newRequest([]string{"sh", "-c", fmt.Sprintf(`i=0; while [ $i -lt %d ]; do sh -c "sleep 2; :" & i=$((i+1)); done; wait`, 400*mem/usual)})
+	q.Mem = mem
 	if e := p.call(q, nil).Wait(); e.What != Ended {
 		t.Errorf("%+v", e)
 	}

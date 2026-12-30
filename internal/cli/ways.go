@@ -8,8 +8,10 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/FireStarsSoft/Bored-Manager-DMC/internal/conf"
@@ -345,6 +347,13 @@ func ownAddresses() (list []string) {
 // errTurnedAway: somebody listens there, and does not want this computer.
 var errTurnedAway = errors.New("it has closed the connection at once")
 
+// wasReset tells whether the other side has broken the connection off. On Windows that has a number of its own, 10054, which package syscall does
+// not name on every system.
+func wasReset(err error) bool {
+	no := syscall.Errno(0)
+	return errors.As(err, &no) && (no == syscall.ECONNRESET || runtime.GOOS == "windows" && no == 10054)
+}
+
 // lookAt tells whether somebody lets this computer in there. It says nothing, so an ssh server there never hears of it. An agent takes each
 // connection before it sees from where that is, and closes it then; one that may stay hears nothing for a moment.
 func lookAt(ctx context.Context, at netip.AddrPort) error {
@@ -352,6 +361,9 @@ func lookAt(ctx context.Context, at netip.AddrPort) error {
 	defer stop()
 	conn, err := new(net.Dialer).DialContext(ctx, "tcp4", at.String())
 	if err != nil {
+		if wasReset(err) { // it can be so quick that the end is there before the connection counts as made
+			return errTurnedAway
+		}
 		return err
 	}
 	defer conn.Close()

@@ -260,6 +260,8 @@ func TestAnotherInstallBetweenAProgramAndItsUnit(t *testing.T) {
 			if update.ended == nil || !strings.Contains(line, " show dmc-agent-update") {
 				return false
 			}
+			b.turn.Unlock() // the unit says things too on its way to its end
+			defer b.turn.Lock()
 			b.updateEnds()
 			return true
 		}, otherAgent, Failed, ". This ends here, because " + takenThen + ".\n"},

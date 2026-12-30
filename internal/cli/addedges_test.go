@@ -173,11 +173,11 @@ func TestCtrlCWhileTheLineIsMade(t *testing.T) {
 	y := newYard(t)
 	y.add("win-2", windowsJobs...)
 	ctx, stop := context.WithCancel(context.Background())
-	y.step = func(what string) {
+	y.eachStep(func(what string) {
 		if what == "to the other half: "+site.Invite {
 			stop()
 		}
-	}
+	})
 	_, errs, code := y.addWith(ctx, "win-2", strings.NewReader("y\n\n\n"))
 	see(t, errs, "Make a new line for win-2?", "win-2 takes no new job from now on, until it is tested. Jobs that run there go on.", "Stopped. What is done stays; dmc agent add win-2 goes on from here.")
 	if code != codeStopped {

@@ -18,15 +18,15 @@ import (
 // scale measures nothing, and writes down when it was asked to.
 type scale struct {
 	Gauge
-	mu     sync.Mutex // guards all below
+	mu     *sync.Mutex // of the desk, for all below
 	begins []time.Time
 	keys   []string
 	takes  time.Duration
 	fails  error
 }
 
-func newScale() *scale {
-	s := &scale{takes: time.Second}
+func newScale(mu *sync.Mutex) *scale {
+	s := &scale{mu: mu, takes: time.Second}
 	s.Measure = func(ctx context.Context, key string) (int64, int64, error) {
 		s.mu.Lock()
 		s.begins, s.keys = append(s.begins, time.Now()), append(s.keys, key)
@@ -42,12 +42,7 @@ func newScale() *scale {
 	return s
 }
 
-func (s *scale) count() int {
-	synctest.Wait()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return len(s.begins)
-}
+func (s *scale) count() int { return len(s.begins) }
 
 // yes is a controller that always lets the agent measure.
 func yes(kind string, _ any) (wire.Answer, error) {
@@ -59,8 +54,8 @@ func yes(kind string, _ any) (wire.Answer, error) {
 
 func gaugeBubble(t *testing.T, f func(t *testing.T, d *desk, s *scale)) {
 	t.Helper()
-	s := newScale()
-	inBubbleWith(t, func(o *Options) { o.Gauge = &s.Gauge }, func(t *testing.T, d *desk) {
+	var s *scale
+	inBubbleWith(t, func(d *desk, o *Options) { s = newScale(&d.mu); o.Gauge = &s.Gauge }, func(t *testing.T, d *desk) {
 		d.link.answer = yes
 		f(t, d, s)
 	})
@@ -69,30 +64,29 @@ func gaugeBubble(t *testing.T, f func(t *testing.T, d *desk, s *scale)) {
 func TestWhenAnAgentMeasures(t *testing.T) {
 	gaugeBubble(t, func(t *testing.T, d *desk, s *scale) {
 		d.start()
-		pass(1) // the first report
+		d.pass(1) // the first report
 		if got := said[wire.Gauged](d.link, wire.KindGauged); len(got) != 0 {
 			t.Errorf("it knows nothing yet, and says %+v", got)
 		}
-		time.Sleep(9 * time.Second)
+		d.wait(9 * time.Second)
 		if s.count() != 0 {
 			t.Fatal("too soon")
 		}
-		time.Sleep(6 * time.Second)
+		d.wait(6 * time.Second)
 		if s.count() != 1 || s.keys[0] != "k1" {
 			t.Fatalf("%d times", s.count())
 		}
-		time.Sleep(time.Second)
-		synctest.Wait()
+		d.wait(time.Second)
 		got := said[wire.Gauged](d.link, wire.KindGauged)
 		if len(got) != 1 || got[0].Bits != 236e6 || got[0].Back != 948e6 || got[0].Why != "" || got[0].Ago > 1000 {
 			t.Errorf("%+v", got)
 		}
 		began := s.begins[0]
-		time.Sleep(time.Until(began.Add(3*time.Hour + 59*time.Minute)))
+		d.wait(time.Until(began.Add(3*time.Hour + 59*time.Minute)))
 		if s.count() != 1 {
 			t.Errorf("again after less than four hours")
 		}
-		time.Sleep(2 * time.Minute)
+		d.wait(2 * time.Minute)
 		if s.count() != 2 {
 			t.Errorf("not again after four hours")
 		}
@@ -103,12 +97,12 @@ func TestWhenAnAgentMeasures(t *testing.T) {
 func TestANewConnection(t *testing.T) {
 	gaugeBubble(t, func(t *testing.T, d *desk, s *scale) {
 		d.start()
-		time.Sleep(time.Minute)
+		d.wait(time.Minute)
 		said[wire.Gauged](d.link, wire.KindGauged)
-		time.Sleep(2 * time.Hour)
+		d.wait(2 * time.Hour)
 		d.link.connect(linux1)
 		d.link.seats()
-		pass(20)
+		d.pass(20)
 		got := said[wire.Gauged](d.link, wire.KindGauged)
 		if s.count() != 1 || len(got) != 1 || got[0].Bits != 236e6 || got[0].Ago < (2*time.Hour).Milliseconds() || got[0].Ago > (2*time.Hour+time.Minute).Milliseconds() {
 			t.Errorf("%d times, %+v", s.count(), got)
@@ -120,7 +114,7 @@ func TestANewConnection(t *testing.T) {
 func TestTheComputerHasSlept(t *testing.T) {
 	gaugeBubble(t, func(t *testing.T, d *desk, s *scale) {
 		d.start()
-		time.Sleep(40 * time.Minute)
+		d.wait(40 * time.Minute)
 		said[wire.Gauged](d.link, wire.KindGauged)
 		if s.count() != 1 {
 			t.Fatalf("%d times", s.count())
@@ -134,12 +128,12 @@ func TestTheComputerHasSlept(t *testing.T) {
 		if g, _ := s.said(); g.Ago < (10 * time.Hour).Milliseconds() {
 			t.Errorf("it says that this was %d ms ago", g.Ago)
 		}
-		time.Sleep(10 * time.Second)
+		d.wait(10 * time.Second)
 		if s.count() != 2 {
 			t.Error("it is not measured again")
 		}
 		// Somebody sets the clock back. That makes nothing newer.
-		time.Sleep(time.Hour)
+		d.wait(time.Hour)
 		s.Gauge.mu.Lock()
 		s.wall = s.wall.Add(5 * time.Hour)
 		s.Gauge.mu.Unlock()
@@ -152,19 +146,19 @@ func TestTheComputerHasSlept(t *testing.T) {
 func TestAfterAFailure(t *testing.T) {
 	gaugeBubble(t, func(t *testing.T, d *desk, s *scale) {
 		d.start()
-		time.Sleep(time.Minute)
+		d.wait(time.Minute)
 		s.fails = errors.New("the line stood still")
-		time.Sleep(4 * time.Hour)
+		d.wait(4 * time.Hour)
 		got := said[wire.Gauged](d.link, wire.KindGauged)
 		if s.count() != 2 || len(got) != 2 || got[1].Why != "the line stood still" || got[1].Bits != 236e6 || got[1].Ago < (3*time.Hour).Milliseconds() {
 			t.Errorf("the numbers from before stay, with their age: %+v", got)
 		}
-		time.Sleep(time.Until(s.begins[1].Add(29*time.Minute + 50*time.Second)))
+		d.wait(time.Until(s.begins[1].Add(29*time.Minute + 50*time.Second)))
 		if s.count() != 2 {
 			t.Error("again after less than half an hour")
 		}
 		s.fails = nil
-		time.Sleep(20 * time.Second)
+		d.wait(20 * time.Second)
 		if got := said[wire.Gauged](d.link, wire.KindGauged); s.count() != 3 || len(got) != 1 || got[0].Why != "" || got[0].Ago > 1000 {
 			t.Errorf("after half an hour: %d times, %+v", s.count(), got)
 		}
@@ -182,8 +176,7 @@ func TestTheControllerSaysNotNow(t *testing.T) {
 			return wire.Answer{}, nil
 		}
 		d.start()
-		time.Sleep(21 * time.Minute)
-		synctest.Wait()
+		d.wait(21 * time.Minute)
 		if s.count() != 0 || len(asked) != 5 {
 			t.Fatalf("%d times, asked at %v", s.count(), asked)
 		}
@@ -206,21 +199,18 @@ func TestTheControllerSaysNotNow(t *testing.T) {
 			return wire.Answer{}, nil
 		}
 		d.start(wire.Watch{ID: "j1", Machine: "linux-1", Gauge: true})
-		time.Sleep(10 * time.Hour)
-		synctest.Wait()
+		d.wait(10 * time.Hour)
 		if n != 1 {
 			t.Errorf("asked %d times", n)
 		}
 		said[wire.Report](d.link, wire.KindReport)
-		time.Sleep(time.Minute)
-		synctest.Wait()
+		d.wait(time.Minute)
 		if reports := len(said[wire.Report](d.link, wire.KindReport)); reports < 11 {
 			t.Errorf("only %d reports in a minute after that", reports)
 		}
 		d.link.connect(linux1)
 		d.link.seats()
-		time.Sleep(time.Hour)
-		synctest.Wait()
+		d.wait(time.Hour)
 		if n != 2 || s.count() != 0 {
 			t.Errorf("asked %d times", n)
 		}
@@ -231,22 +221,23 @@ func TestTheControllerSaysNotNow(t *testing.T) {
 func TestAJobWaits(t *testing.T) {
 	gaugeBubble(t, func(t *testing.T, d *desk, s *scale) {
 		d.start()
-		time.Sleep(time.Minute)
+		d.wait(time.Minute)
 		mark := wire.Watch{ID: "j1", Machine: "linux-1", Given: view.Amount{CPU: 1}, Gauge: true}
 		said[wire.Gauged](d.link, wire.KindGauged)
 		d.link.seats(mark)
-		time.Sleep(100 * time.Millisecond)
+		d.wait(100 * time.Millisecond)
 		if got := said[wire.Gauged](d.link, wire.KindGauged); s.count() != 1 || len(got) != 1 || got[0].Bits == 0 {
 			t.Errorf("less than half an hour: %d times, %+v", s.count(), got)
 		}
 		d.link.seats() // it has ended
-		time.Sleep(30 * time.Minute)
+		d.wait(30 * time.Minute)
 		d.link.seats(mark)
+		d.settle()
 		if s.count() != 2 {
 			t.Errorf("after half an hour: %d times", s.count())
 		}
 		d.link.seats(mark, wire.Watch{ID: "j2", Machine: "linux-1"}) // the same mark
-		time.Sleep(time.Minute)
+		d.wait(time.Minute)
 		if got := said[wire.Gauged](d.link, wire.KindGauged); len(got) != 1 {
 			t.Errorf("%+v", got)
 		}
@@ -258,13 +249,12 @@ func TestReportsWhileItMeasures(t *testing.T) {
 	gaugeBubble(t, func(t *testing.T, d *desk, s *scale) {
 		s.takes = 30 * time.Second
 		d.start()
-		time.Sleep(20 * time.Second)
+		d.wait(20 * time.Second)
 		if s.count() != 1 {
 			t.Fatal("it does not measure")
 		}
 		said[wire.Report](d.link, wire.KindReport)
-		time.Sleep(20 * time.Second)
-		synctest.Wait()
+		d.wait(20 * time.Second)
 		if n := len(said[wire.Report](d.link, wire.KindReport)); n < 3 {
 			t.Errorf("%d reports", n)
 		}
@@ -275,15 +265,15 @@ func TestReportsWhileItMeasures(t *testing.T) {
 func TestAnAgentThatCannotMeasure(t *testing.T) {
 	gaugeBubble(t, func(t *testing.T, d *desk, s *scale) {
 		why := "speed_gb_per_day is 0"
-		s.Ready = func() string { return why }
+		s.Ready = locked(&d.mu, func() string { return why })
 		d.start(wire.Watch{ID: "j1", Machine: "linux-1", Gauge: true})
-		time.Sleep(time.Hour)
+		d.wait(time.Hour)
 		got := said[wire.Gauged](d.link, wire.KindGauged)
 		if s.count() != 0 || len(said[wire.Gauge](d.link, wire.KindGauge)) != 0 || len(got) == 0 || got[0].Why != why || got[0].Bits != 0 {
 			t.Errorf("%d times, %+v", s.count(), got)
 		}
 		why = ""
-		time.Sleep(time.Minute)
+		d.wait(time.Minute)
 		if s.count() != 1 {
 			t.Error("it can now, and does not")
 		}
@@ -294,7 +284,8 @@ func TestAnAgentThatCannotMeasure(t *testing.T) {
 // cut gives no other one; and it outlives an agent that the controller did not want.
 func TestTheMostInADay(t *testing.T) {
 	for name, captured := range map[string]bool{"always yes": false, "yes, then a cut, and now and then it refuses the agent": true} {
-		s := newScale()
+		mu := new(sync.Mutex) // there is no desk: the agents have the fakes for themselves
+		s := newScale(mu)
 		var told int
 		if captured {
 			s.fails, s.takes = errors.New("the line was cut"), 400*time.Millisecond
@@ -303,12 +294,12 @@ func TestTheMostInADay(t *testing.T) {
 			ends := time.Now().Add(24 * time.Hour)
 			for n := 0; time.Now().Before(ends); n++ {
 				ctx, stop := context.WithDeadline(context.Background(), ends)
-				l := &fakeLink{up: make(chan wire.Welcome, 1), lines: make(chan wire.Line), answer: yes}
+				l := &fakeLink{mu: mu, up: make(chan wire.Welcome, 1), lines: make(chan wire.Line), answer: yes}
 				over := make(chan struct{})
 				go func() {
 					defer close(over)
 					Run(ctx, Options{Link: l, Gauge: &s.Gauge, Computer: func() wire.Computer { return wire.Computer{} },
-						Open: func(wire.Watched) (read.Reader, error) { return &fakeReader{}, nil }})
+						Open: func(wire.Watched) (read.Reader, error) { return &fakeReader{mu: mu}, nil }})
 				}()
 				l.connect(wire.Watched{Name: "linux-1", Kind: view.KindLinux})
 				l.seats()
@@ -374,16 +365,17 @@ func TestTheEndOfAnAgentThatMeasures(t *testing.T) {
 		over = true
 		return 0, 0, errors.New("the line was cut")
 	}}
-	inBubbleWith(t, func(o *Options) { o.Gauge = g }, func(t *testing.T, d *desk) {
+	inBubbleWith(t, func(_ *desk, o *Options) { o.Gauge = g }, func(t *testing.T, d *desk) {
 		d.link.answer = yes
 		d.start()
-		time.Sleep(20 * time.Second)
-		synctest.Wait()
+		d.wait(20 * time.Second)
 		if !begun {
 			t.Fatal("it does not measure")
 		}
 		d.stop()
-		if err := <-d.end; err != nil || !over {
+		var err error
+		d.away(func() { err = <-d.end })
+		if err != nil || !over {
 			t.Errorf("%v; the measurement has ended before the agent: %v", err, over)
 		}
 	})

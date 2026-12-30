@@ -27,9 +27,9 @@ func TestOneReportForAllMachines(t *testing.T) {
 		d.readers["win-1/wsl"].round.Containers = []read.Container{{ID: id("1"), Name: "x", Job: "j1", Running: true, Measured: true, Limit: view.Amount{CPU: 1, Mem: 1}}}
 		d.link.connect(windows...)
 		d.link.seats(w)
-		synctest.Wait()
+		d.settle()
 		d.reports(0) // the first round is only the base for CPU
-		pass(3)
+		d.pass(3)
 		for _, r := range d.reports(3) {
 			if len(r.Readings) != 2 || r.Readings[0].Machine != "win-1" || r.Readings[1].Machine != "win-1/wsl" {
 				t.Fatalf("readings: %+v", r.Readings)
@@ -54,17 +54,17 @@ func TestShow(t *testing.T) {
 		if len(d.shown) != 1 || len(d.shown[0].Seats) != 1 || d.shown[0].Seats[0].ID != "j1" || d.shown[0].Report != nil {
 			t.Fatalf("after the seats: %+v", d.shown)
 		}
-		pass(1)
+		d.pass(1)
 		if s := d.shown[len(d.shown)-1]; len(d.shown) != 2 || s.Refused != "no" || s.Report != nil || !s.Used.IsZero() || len(s.Seats) != 1 {
 			t.Fatalf("after a report that was refused: %+v", s)
 		}
 		code = 0
-		pass(1)
+		d.pass(1)
 		if s := d.shown[len(d.shown)-1]; s.Refused != "" || s.Report == nil || s.Report.Readings[0].Machine != "linux-1" || s.Used.Sub(began) != 10*time.Second || s.Ping <= 0 {
 			t.Errorf("after one that was used: %+v", s)
 		}
 		d.link.seats()
-		synctest.Wait()
+		d.settle()
 		if s := d.shown[len(d.shown)-1]; len(s.Seats) != 0 || s.Report == nil {
 			t.Errorf("after the job: %+v", s)
 		}
@@ -92,7 +92,7 @@ func TestWhatCannotBeRead(t *testing.T) {
 				c.set(d.readers["win-1/wsl"])
 				d.link.connect(windows...)
 				d.link.seats()
-				pass(1)
+				d.pass(1)
 				r := d.reports(1)[0]
 				trouble := ""
 				if len(r.Troubles) == 1 && r.Troubles[0].Machine == "win-1/wsl" {
@@ -109,7 +109,7 @@ func TestWhatCannotBeRead(t *testing.T) {
 			d.readers["linux-1"].round.NoDocker = broken
 			d.link.connect(wire.Watched{Name: "linux-1", Kind: view.KindLinux})
 			d.link.seats()
-			pass(1)
+			d.pass(1)
 			if r := d.reports(1)[0]; len(r.Readings) != 1 || len(r.Troubles) != 0 {
 				t.Errorf("%+v", r)
 			}
@@ -122,22 +122,22 @@ func TestWhatCannotBeRead(t *testing.T) {
 			r := d.readers["linux-1"]
 			d.link.connect(unlabelled)
 			d.link.seats(on1("shop", "j1"))
-			pass(1)
+			d.pass(1)
 			d.reports(1)
 			r.round.NoDocker = broken
-			pass(1)
+			d.pass(1)
 			unlabelled.Temp = true // the controller wants it read in another way: the agent still knows
 			r.reads = 0
 			d.link.connect(unlabelled)
 			d.link.seats(on1("shop", "j1"))
-			pass(1)
+			d.pass(1)
 			for _, r := range d.reports(2) {
 				if len(r.Readings) != 0 || len(r.Troubles) != 1 || r.Troubles[0].Reason != "Docker does not answer: broken. If it is gone from this machine for good, start the agent again" {
 					t.Errorf("%+v", r)
 				}
 			}
 			r.round.NoDocker = nil
-			pass(1)
+			d.pass(1)
 			if r := d.reports(1)[0]; len(r.Readings) != 1 || len(r.Troubles) != 0 {
 				t.Errorf("%+v", r)
 			}
@@ -147,12 +147,12 @@ func TestWhatCannotBeRead(t *testing.T) {
 		inBubble(t, func(t *testing.T, d *desk) {
 			d.open = broken
 			d.start()
-			pass(2)
+			d.pass(2)
 			if r := d.reports(3)[2]; len(r.Troubles) != 1 || len(d.logs) != 1 {
 				t.Errorf("%+v, log %q", r, d.logs)
 			}
 			d.open = nil
-			pass(2) // the first round of the new reader has nothing to say
+			d.pass(2) // the first round of the new reader has nothing to say
 			if r := d.reports(1)[0]; len(r.Readings) != 1 || len(r.Troubles) != 0 {
 				t.Errorf("%+v", r)
 			}
@@ -167,7 +167,7 @@ func TestDockerIsAskedWhileAJobShowsNoWork(t *testing.T) {
 		asked := func(what string, rounds int, want ...bool) {
 			t.Helper()
 			r.fresh = nil
-			pass(rounds)
+			d.pass(rounds)
 			if !slices.Equal(r.fresh, want) {
 				t.Errorf("%s: %v, want %v", what, r.fresh, want)
 			}
@@ -202,7 +202,7 @@ func TestOneMachineOfEachKind(t *testing.T) {
 		d.readers["linux-1"], d.readers["other"] = again, again
 		d.link.connect(windows[0], windows[1], wire.Watched{Name: "other", Kind: view.KindWSL}, wire.Watched{Name: "win-1", Kind: view.KindWindows, Temp: true})
 		d.link.seats()
-		pass(1)
+		d.pass(1)
 		if r := d.reports(1)[0]; len(r.Readings) != 2 || len(r.Troubles) != 0 || r.Readings[1].Machine != "win-1/wsl" || again.reads != 2 {
 			t.Errorf("%d rounds of the second kind, %+v", again.reads, r)
 		}
@@ -235,7 +235,7 @@ func TestKilledForMemory(t *testing.T) {
 		r := d.start(on1("shop", "j1"), on1("chat", "j2"))
 		r.killed = map[string]bool{id("1"): true, id("2"): true, id("4"): true, id("5"): true}
 		r.round.Containers = []read.Container{runs("1", "j1", 0), runs("2", "j1", 3), runs("3", "j1", 0), runs("4", "", 0), runs("6", "j2", 0)}
-		pass(1)
+		d.pass(1)
 		d.reports(1)
 		r.round.Containers = []read.Container{stopped("1", "j1"), stopped("2", "j1"), stopped("3", "j1"), stopped("4", ""), stopped("5", "j1"), runs("6", "j2", 0)}
 		return r
@@ -243,7 +243,7 @@ func TestKilledForMemory(t *testing.T) {
 	t.Run("once", func(t *testing.T) {
 		inBubble(t, func(t *testing.T, d *desk) {
 			r := begin(d)
-			pass(4)
+			d.pass(4)
 			// Not that of nobody, and not the one that was never seen to run.
 			if want := []string{id("1"), id("2"), id("3")}; !slices.Equal(r.why, want) {
 				t.Errorf("asked about %q", r.why)
@@ -257,13 +257,13 @@ func TestKilledForMemory(t *testing.T) {
 	t.Run("again until it has arrived", func(t *testing.T) {
 		inBubble(t, func(t *testing.T, d *desk) {
 			begin(d)
-			pass(1)
+			d.pass(1)
 			d.link.answer = func(string, any) (wire.Answer, error) { return wire.Answer{Code: 69}, nil }
-			pass(2)
+			d.pass(2)
 			d.link.answer = func(string, any) (wire.Answer, error) { return wire.Answer{}, link.ErrCut }
-			pass(1)
+			d.pass(1)
 			d.link.answer = nil
-			pass(2)
+			d.pass(2)
 			if got := kills(d, 6); len(got) != 8 || got[7] != "4: j1 c2 3" {
 				t.Errorf("%q", got)
 			}
@@ -273,9 +273,9 @@ func TestKilledForMemory(t *testing.T) {
 		inBubble(t, func(t *testing.T, d *desk) {
 			begin(d)
 			d.link.connect(linux1) // and its seats come later
-			pass(2)
+			d.pass(2)
 			d.link.seats(on1("shop", "j1"), on1("chat", "j2"))
-			pass(2)
+			d.pass(2)
 			if got := kills(d, 2); !slices.Equal(got, []string{"0: j1 c1 1", "0: j1 c2 3"}) {
 				t.Errorf("%q", got)
 			}
@@ -284,11 +284,11 @@ func TestKilledForMemory(t *testing.T) {
 	t.Run("the seat has ended", func(t *testing.T) {
 		inBubble(t, func(t *testing.T, d *desk) {
 			begin(d)
-			pass(1)
+			d.pass(1)
 			d.link.seats(on1("chat", "j2"))
-			pass(1)
+			d.pass(1)
 			d.link.seats(on1("shop", "j1"), on1("chat", "j2"))
-			pass(1)
+			d.pass(1)
 			if got := kills(d, 3); got != nil {
 				t.Errorf("%q", got)
 			}
@@ -301,7 +301,7 @@ func TestLook(t *testing.T) {
 		w := on1("shop", "j1")
 		w.Containers, w.Compose, w.Look = []string{"shop-db"}, "shop-e2e", true
 		r := d.start()
-		pass(1)
+		d.pass(1)
 		r.round.Containers = []read.Container{
 			{ID: id("1"), Name: "shop-db"}, // stopped
 			{ID: id("2"), Name: "x", Compose: "shop-e2e", Running: true, Measured: true},
@@ -314,13 +314,13 @@ func TestLook(t *testing.T) {
 			return wire.Answer{}, nil
 		}
 		d.link.seats(w)
-		pass(2)
+		d.pass(2)
 		want := wire.Seen{ID: "j1", Containers: []string{id("1"), id("2")}}
 		if got := said[wire.Seen](d.link, wire.KindSeen); !reflect.DeepEqual(got, []wire.Seen{want, want}) {
 			t.Errorf("not stored, so it is said again: %+v", got)
 		}
 		d.link.answer = nil
-		pass(3)
+		d.pass(3)
 		if got := said[wire.Seen](d.link, wire.KindSeen); len(got) != 1 {
 			t.Errorf("stored, so it is said no more: %+v", got)
 		}
@@ -329,7 +329,7 @@ func TestLook(t *testing.T) {
 		r.round.Containers = append(r.round.Containers, read.Container{ID: id("4"), Name: "shop-db", Running: true, Measured: true})
 		d.link.connect(linux1)
 		d.link.seats(w)
-		pass(1)
+		d.pass(1)
 		if got := said[wire.Seen](d.link, wire.KindSeen); !reflect.DeepEqual(got, []wire.Seen{want}) {
 			t.Errorf("the first look counts: %+v", got)
 		}
@@ -338,7 +338,7 @@ func TestLook(t *testing.T) {
 		}
 		w.Look, w.Old = false, nil // even when it forgets the old ones
 		d.link.seats(w)
-		pass(1)
+		d.pass(1)
 		if len(r.limits) != 1 || r.limits[0].id != id("4") {
 			t.Errorf("only the new container is limited: %+v", r.limits)
 		}
@@ -349,11 +349,11 @@ func TestLook(t *testing.T) {
 			w.Compose, w.Look = "shop-e2e", true
 			r := d.start()
 			r.during = func() { r.during = nil; d.link.seats(w) }
-			pass(1)
+			d.pass(1)
 			if got := said[wire.Seen](d.link, wire.KindSeen); len(got) != 0 {
 				t.Errorf("that round did not ask Docker for the stopped ones: %+v", got)
 			}
-			pass(1)
+			d.pass(1)
 			if got := said[wire.Seen](d.link, wire.KindSeen); len(got) != 1 {
 				t.Errorf("the next one did: %+v", got)
 			}
@@ -365,12 +365,12 @@ func TestLook(t *testing.T) {
 			w.Compose, w.Look = "shop-e2e", true
 			d.readers["linux-1"].round.NoDocker = errors.New("away")
 			d.start(w)
-			pass(2)
+			d.pass(2)
 			if got := said[wire.Seen](d.link, wire.KindSeen); len(got) != 0 {
 				t.Errorf("without Docker nothing is known: %+v", got)
 			}
 			d.readers["linux-1"].round.NoDocker = nil
-			pass(1)
+			d.pass(1)
 			if got := said[wire.Seen](d.link, wire.KindSeen); len(got) != 1 || got[0].Containers == nil {
 				t.Errorf("an empty list, not null: %+v", got)
 			}
@@ -382,13 +382,13 @@ func TestConnection(t *testing.T) {
 	t.Run("nothing is said before the seats are known", func(t *testing.T) {
 		inBubble(t, func(t *testing.T, d *desk) {
 			d.link.connect(linux1)
-			pass(3)
+			d.pass(3)
 			d.reports(0)
 			d.link.seats()
-			pass(1)
+			d.pass(1)
 			d.reports(1)
 			d.link.connect(linux1)
-			pass(3)
+			d.pass(3)
 			d.reports(0)
 		})
 	})
@@ -398,7 +398,7 @@ func TestConnection(t *testing.T) {
 				d.start()
 				d.link.connect(linux1)
 				d.link.seats()
-				pass(1)
+				d.pass(1)
 				d.reports(1)
 			})
 		}
@@ -406,18 +406,18 @@ func TestConnection(t *testing.T) {
 	t.Run("without one it reads on and keeps no old reports", func(t *testing.T) {
 		inBubble(t, func(t *testing.T, d *desk) {
 			r := d.start()
-			pass(1)
+			d.pass(1)
 			d.reports(1)
 			d.link.state.Up = false
 			before := r.reads
-			pass(10)
+			d.pass(10)
 			if r.reads != before+10 {
 				t.Errorf("%d rounds", r.reads-before)
 			}
 			d.reports(0)
 			d.link.connect(linux1)
 			d.link.seats()
-			pass(1)
+			d.pass(1)
 			d.reports(1)
 		})
 	})
@@ -426,7 +426,7 @@ func TestConnection(t *testing.T) {
 			r := d.start()
 			d.link.slow = 12 * time.Second
 			before := r.reads
-			pass(6)
+			d.pass(6)
 			if r.reads != before+6 {
 				t.Errorf("%d rounds", r.reads-before)
 			}
@@ -437,7 +437,7 @@ func TestConnection(t *testing.T) {
 		inBubble(t, func(t *testing.T, d *desk) {
 			d.start()
 			d.link.answer = func(string, any) (wire.Answer, error) { return wire.Answer{Code: 2, Reason: "duplicate kernel"}, nil }
-			pass(4)
+			d.pass(4)
 			if len(d.logs) != 1 || !strings.Contains(d.logs[0], "duplicate kernel") {
 				t.Errorf("%q", d.logs)
 			}
@@ -447,24 +447,24 @@ func TestConnection(t *testing.T) {
 		inBubble(t, func(t *testing.T, d *desk) {
 			d.link.connect(windows...)
 			d.link.seats()
-			pass(1)
+			d.pass(1)
 			d.reports(1)
 			d.link.connect(windows[0])
 			d.link.seats()
-			pass(1)
+			d.pass(1)
 			if r := d.reports(1)[0]; len(r.Readings) != 1 || !d.readers["win-1/wsl"].closed || d.readers["win-1"].closed {
 				t.Errorf("%+v", r)
 			}
 			d.link.connect(windows...)
 			d.link.seats()
-			pass(1)
+			d.pass(1)
 			d.reports(2)                         // a new machine begins with a round at once
 			d.readers["win-1"].during = func() { // the change comes while a round goes on
 				d.readers["win-1"].during = nil
 				d.link.connect(windows[0])
 				d.link.seats()
 			}
-			pass(1)
+			d.pass(1)
 			if r := d.reports(1)[0]; len(r.Readings) != 1 {
 				t.Errorf("%+v", r)
 			}
@@ -480,7 +480,7 @@ func TestEnd(t *testing.T) {
 		want error
 	}{
 		{"asked to stop", func(d *desk) { d.stop() }, nil},
-		{"asked to stop while it sends", func(d *desk) { d.link.slow = time.Hour; pass(1); d.stop() }, nil},
+		{"asked to stop while it sends", func(d *desk) { d.link.slow = time.Hour; d.pass(1); d.stop() }, nil},
 		{"the answer is bye", func(d *desk) {
 			d.link.answer = func(string, any) (wire.Answer, error) { return wire.Answer{}, link.ErrBye }
 		}, link.ErrBye},
@@ -492,7 +492,7 @@ func TestEnd(t *testing.T) {
 			inBubble(t, func(t *testing.T, d *desk) {
 				r := d.start()
 				c.do(d)
-				pass(1)
+				d.pass(1)
 				select {
 				case err := <-d.end:
 					if !errors.Is(err, c.want) || !r.closed {
@@ -508,7 +508,7 @@ func TestEnd(t *testing.T) {
 		inBubble(t, func(t *testing.T, d *desk) {
 			d.start()
 			d.link.say(wire.KindBye, wire.Bye{Again: true, Reason: "the controller restarts"})
-			pass(1)
+			d.pass(1)
 			d.reports(1)
 		})
 	})
@@ -542,7 +542,7 @@ func TestTheDrivesOfAReport(t *testing.T) {
 			{Drive: read.Drive{Name: "f", Folder: "/secret/f", Kind: "hdd"}, Size: 9, Free: 0}}
 		d.link.connect(windows...)
 		d.link.seats()
-		pass(1)
+		d.pass(1)
 		got, err := json.Marshal(d.reports(1)[0].Readings)
 		if err != nil {
 			t.Fatal(err)

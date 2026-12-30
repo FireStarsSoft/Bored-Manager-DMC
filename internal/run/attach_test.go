@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"testing/synctest"
@@ -19,16 +21,18 @@ import (
 // left is what a job has left on the other computer: what a list says, and what each command does when somebody connects.
 type left struct {
 	side
-	list []string
+	list []string        // guarded by mu of side while an attach goes on
 	asks []time.Duration // when the controller was asked something
 	does map[string]func(*session)
 }
 
 func (l *left) begin() {
 	l.do = func(n int, s *session) {
-		q := l.requests[n-1]
+		l.mu.Lock()
+		q, list := l.requests[n-1], l.list
+		l.mu.Unlock()
 		if q.Want == "list" {
-			for _, f := range l.list {
+			for _, f := range list {
 				s.frame('f', f)
 			}
 			s.frame('s', `{"what":"listed"}`)
@@ -67,6 +71,7 @@ func step(name, more string) string {
 
 // room is the controller for a seat that has lost its command, or will.
 type room struct {
+	mu       sync.Mutex // guards all below: a command can ask for the next thing before the last answer is there
 	job      view.Job
 	since    time.Time
 	quiet    time.Duration // the command from before counts as there for so long
@@ -77,6 +82,8 @@ type room struct {
 }
 
 func (c *room) on(_ int, kind string, body any) (wire.Answer, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.since.IsZero() {
 		c.since = time.Now()
 	}
@@ -130,7 +137,9 @@ func attach(t *testing.T, c *room, l *left, during func(f *fake)) (got outcome, 
 		start := time.Now()
 		got.exit = Attach(t.Context(), Options{Link: f, Stop: f.stop, Out: &out, Err: &errs}, b)
 		got.took, got.out, got.errs, printed = time.Since(start), out.String(), errs.String(), text.String()
-		l.asks = f.at
+		f.mu.Lock() // a last question can still be on its way
+		l.asks = slices.Clone(f.at)
+		f.mu.Unlock()
 		time.Sleep(time.Hour)
 	})
 	return got, printed
@@ -216,6 +225,8 @@ func TestAttachWaits(t *testing.T) {
 	r, l := &room{}, &left{list: []string{held}, does: ends}
 	got, _ = attach(t, r, l, func(*fake) {
 		time.Sleep(20 * time.Second)
+		l.mu.Lock()
+		defer l.mu.Unlock()
 		l.list = []string{main1}
 	})
 	check(t, got, 7, "DMC_RESULT id=j143 started=yes state=released exit=7 code=0 asked=8/6g")

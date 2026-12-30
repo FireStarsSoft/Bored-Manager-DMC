@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -24,12 +25,20 @@ func TestAMarkClosesAMachine(t *testing.T) {
 		if err := os.Mkdir(filepath.Dir(mark), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		var unreadable error
+		var mu sync.Mutex
+		var unreadable error // guarded by mu
+		breaks := func(err error) {
+			mu.Lock()
+			defer mu.Unlock()
+			unreadable = err
+		}
 		files := &folder{}
 		with := func(change func(o *Options), do func(d *desk)) {
 			t.Helper()
 			d := start(t, files, func(o *Options) {
 				o.Untested = func() ([]string, error) {
+					mu.Lock()
+					defer mu.Unlock()
 					if unreadable != nil {
 						return nil, unreadable
 					}
@@ -76,10 +85,10 @@ func TestAMarkClosesAMachine(t *testing.T) {
 			is(d, "with a pause of the owner", true)
 			w.pass(25 * time.Second)
 			is(d, "after dmc resume, and after a pause that has ended by itself", true)
-			unreadable = errors.New("the disk is broken")
+			breaks(errors.New("the disk is broken"))
 			w.pass(15 * time.Second)
 			is(d, "while the folder cannot be read", true)
-			unreadable = nil
+			breaks(nil)
 			w.pass(5 * time.Second)
 			said := 0
 			for _, l := range d.logs {
@@ -115,11 +124,10 @@ func TestAMarkClosesAMachine(t *testing.T) {
 		})
 		again("after a start without the machine")
 
-		unreadable = errors.New("the disk is broken")
-		if _, err := New(Options{Conf: office(), Store: files, Version: "0.2.0", Now: time.Now, Untested: func() ([]string, error) { return nil, unreadable }}); err == nil || !strings.Contains(err.Error(), "the disk is broken") {
+		broken := errors.New("the disk is broken")
+		if _, err := New(Options{Conf: office(), Store: files, Version: "0.2.0", Now: time.Now, Untested: func() ([]string, error) { return nil, broken }}); err == nil || !strings.Contains(err.Error(), "the disk is broken") {
 			t.Errorf("a start without knowing it: %v", err)
 		}
-		unreadable = nil
 		for _, saved := range []*folder{files, {}} { // before anybody can ask for something
 			c, err := New(Options{Conf: office(), Store: saved, Version: "0.2.0", Now: time.Now, Untested: func() ([]string, error) { return conf.Untested(config) }})
 			if err != nil {
@@ -158,15 +166,22 @@ func TestAnAgentHearsThatItIsUntested(t *testing.T) {
 func TestAMarkOfAMeasuredMachine(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		for _, runner := range []bool{false, true} {
-			var marks []string
+			var mu sync.Mutex
+			var marks []string // guarded by mu
 			d := start(t, &folder{}, func(o *Options) {
-				o.Untested = func() ([]string, error) { return marks, nil }
+				o.Untested = func() ([]string, error) {
+					mu.Lock()
+					defer mu.Unlock()
+					return marks, nil
+				}
 				o.Conf.Sched.Runners = slices.DeleteFunc(o.Conf.Sched.Runners, func(r sched.RunnerConfig) bool {
 					return r.Machine == "win-1" || r.Machine == "lab-1" && !runner // the one inside win-1 stays
 				})
 			})
 			w := d.staff()
+			mu.Lock()
 			marks = []string{"win-1", "lab-1"}
+			mu.Unlock()
 			w.pass(5 * time.Second)
 			for _, m := range d.owner().queue().Machines {
 				want := m.Name == "win-1" || m.Name == "lab-1" && runner

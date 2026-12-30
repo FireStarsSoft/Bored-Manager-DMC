@@ -63,11 +63,18 @@ func TestCleanOfALongText(t *testing.T) {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
-	long := strings.Repeat("\x1b]a", 4<<20/3)
-	start := time.Now()
-	Clean(long, 300)
-	if took := time.Since(start); took > 100*time.Millisecond { // it takes less than one
-		t.Errorf("took %s", took)
+	// It takes no longer than a text of which just a little is not looked at. The best of some counts, since other work takes time away too.
+	takes := func(bytes int) time.Duration {
+		text, best := strings.Repeat("\x1b]a", bytes/3), time.Hour
+		for range 5 {
+			start := time.Now()
+			Clean(text, 300)
+			best = min(best, time.Since(start))
+		}
+		return best
+	}
+	if short, long := takes(301*64+64), takes(1<<20); long > 10*short { // it is 54 times as long
+		t.Errorf("took %s, and a short one %s", long, short)
 	}
 }
 

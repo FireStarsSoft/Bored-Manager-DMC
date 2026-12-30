@@ -7,6 +7,7 @@ import (
 	"math"
 	"net"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -16,21 +17,33 @@ import (
 type end struct {
 	net.Conn // from which it reads
 	out      net.Conn
-	rate     float64 // bytes in a second that this side can send; 0: no limit
 	closed   *time.Time
+
+	mu   sync.Mutex
+	rate float64 // bytes in a second that this side can send; 0: no limit. Guarded by mu
 }
 
 func ends(rate float64) (a, b *end) {
 	r1, w1 := net.Pipe()
 	r2, w2 := net.Pipe()
-	return &end{r1, w2, rate, new(time.Time)}, &end{r2, w1, rate, new(time.Time)}
+	return &end{Conn: r1, out: w2, rate: rate, closed: new(time.Time)}, &end{Conn: r2, out: w1, rate: rate, closed: new(time.Time)}
+}
+
+// sends changes the rate from now on.
+func (e *end) sends(rate float64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.rate = rate
 }
 
 func (e *end) Write(b []byte) (n int, err error) {
 	for n < len(b) {
 		part := b[n:min(n+1000, len(b))]
-		if e.rate > 0 {
-			time.Sleep(time.Duration(float64(len(part)) / e.rate * 1e9))
+		e.mu.Lock()
+		rate := e.rate
+		e.mu.Unlock()
+		if rate > 0 {
+			time.Sleep(time.Duration(float64(len(part)) / rate * 1e9))
 		}
 		k, err := e.out.Write(part)
 		if n += k; err != nil {
@@ -118,7 +131,7 @@ func TestLessIsGiven(t *testing.T) {
 func TestTheBeginningIsLeftOut(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a, b := ends(1e5)
-		time.AfterFunc(1900*time.Millisecond, func() { a.rate = 2e6 })
+		time.AfterFunc(1900*time.Millisecond, func() { a.sends(2e6) })
 		go func() { Give(a, Bytes); a.Close() }()
 		if n, _, err := Take(b, Bytes); err != nil || !near(n.Rate().Bits, 16e6) || n.Micros != 6e6 {
 			t.Errorf("%+v, %v", n, err)
@@ -143,7 +156,7 @@ func TestTheOtherSideDoesNotStop(t *testing.T) {
 	}{
 		{"it gives on and on", func(a *end) { go io.Copy(io.Discard, a.Conn); io.Copy(a, zeros{}) },
 			func(b *end) error { _, _, err := Take(b, Bytes); return err }, nil, Time},
-		{"it gives more than may be", func(a *end) { a.rate = 0; go io.Copy(io.Discard, a.Conn); io.Copy(a, zeros{}) },
+		{"it gives more than may be", func(a *end) { a.sends(0); go io.Copy(io.Discard, a.Conn); io.Copy(a, zeros{}) },
 			func(b *end) error {
 				_, got, err := Take(b, 1e7)
 				if got > 1e7+1 {

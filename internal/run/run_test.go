@@ -1339,7 +1339,11 @@ func TestGivenAtTheEndOfTheTime(t *testing.T) {
 					a.Seat = &seat
 				}
 				return a, nil
-			}, func(f *fake) { f.state.Welcome.Round = c.round.Milliseconds() })
+			}, func(f *fake) {
+				f.mu.Lock()
+				defer f.mu.Unlock()
+				f.state.Welcome.Round = c.round.Milliseconds()
+			})
 			left := strings.Contains(f.kinds(), "leave")
 			if (got.exit == 0) != (looked < c.most) || left == (got.exit == 0) || got.took > c.most {
 				t.Errorf("looked after %v: exit code %d after %v, sent %s", looked, got.exit, got.took, f.kinds())

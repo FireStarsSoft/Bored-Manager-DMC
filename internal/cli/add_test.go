@@ -89,7 +89,26 @@ type yard struct {
 	halves  sync.WaitGroup              // the other halves that are at work
 	deaf    int                         // so many questions the door does not answer
 	broken  int                         // so many restarts do their work, and say that they have not
-	step    func(string)                // before each thing that is asked of something here, without mu
+
+	stepMu sync.Mutex   // guards onStep. Not mu: what it calls takes that itself
+	onStep func(string) // before each thing that is asked of something here. nil: nothing
+}
+
+// step is called before each thing that is asked of something here, without mu. What a run has begun can do that also after Ctrl+C has ended the run.
+func (y *yard) step(what string) {
+	y.stepMu.Lock()
+	act := y.onStep
+	y.stepMu.Unlock()
+	if act != nil {
+		act(what)
+	}
+}
+
+// eachStep lets act be called in each step from now on.
+func (y *yard) eachStep(act func(what string)) {
+	y.stepMu.Lock()
+	defer y.stepMu.Unlock()
+	y.onStep = act
 }
 
 func newYard(t *testing.T) *yard {
@@ -99,7 +118,7 @@ func newYard(t *testing.T) *yard {
 	}
 	y := &yard{T: t, dir: dir, home: filepath.Join(dir, "home"), paused: map[string]time.Time{}, joined: map[string]*door.Machine{},
 		sshd: func() string { return "" }, start: func() (string, error) { return "C:", nil }, user: "anna",
-		read: map[string]bool{}, passed: map[string]time.Time{}, overSSH: map[string]bool{}, left: 900, tick: 3 * time.Millisecond, leads: map[string]string{}, through: map[string]string{}, step: func(string) {}}
+		read: map[string]bool{}, passed: map[string]time.Time{}, overSSH: map[string]bool{}, left: 900, tick: 3 * time.Millisecond, leads: map[string]string{}, through: map[string]string{}}
 	t.Cleanup(func() { y.halves.Wait(); os.RemoveAll(dir) }) // one that is still at work has a file open
 	y.onCode = func(y *yard) { y.join("win-2") }
 	y.write("machines.toml", "[node.pc]\nid = \"m4\"\nkind = \"windows\"\nreserve = { cpu = 2, ram = 10, commit = 10 }\n[runner.pc]\nnode = \"pc\"\nlabels = [\"windows\"]\n")
@@ -149,12 +168,12 @@ func newYard(t *testing.T) *yard {
 		signIn: func(_ context.Context, alias string, _ io.Writer) (string, error) {
 			y.step("sign in")
 			y.did("sign in")
-			y.tried = append(y.tried, alias)
+			y.tries(alias)
 			return "anna", y.login
 		},
 		silent: func(_ context.Context, alias string) error {
 			y.step("sign in silently")
-			y.tried = append(y.tried, alias)
+			y.tries(alias)
 			return y.silent
 		},
 		start: func(_ context.Context, _ link.Dialer, m *view.Machine, project string, note func(string)) (string, error) {
@@ -244,6 +263,12 @@ func (y *yard) did(what string) {
 	y.events = append(y.events, what)
 }
 
+func (y *yard) tries(alias string) {
+	y.mu.Lock()
+	defer y.mu.Unlock()
+	y.tried = append(y.tried, alias)
+}
+
 // join is what the install line does. The caller holds mu.
 func (y *yard) join(name string) {
 	since := time.Now()
@@ -293,7 +318,7 @@ func (y *yard) Restart(context.Context) error {
 	y.mu.Lock()
 	defer y.mu.Unlock()
 	y.events = append(y.events, "restart")
-	if y.asked != nil && y.asked.open {
+	if y.asked != nil && y.asked.isOpen() {
 		y.Error("the controller restarts while a connection to it is open")
 	}
 	m, err := conf.LoadMachines(y.site.Config)
@@ -511,6 +536,7 @@ func (y *yard) atTheDoor(c net.Conn) {
 // add types dmc agent add with these answers.
 func (y *yard) add(name string, answers ...string) (out, errs string, code int) {
 	y.Helper()
+	answers = slices.Clip(answers) // it can be a part of a list that other tests use too
 	return y.addWith(context.Background(), name, strings.NewReader(strings.Join(append(answers, ""), "\n")))
 }
 
@@ -660,7 +686,7 @@ func TestGoingOn(t *testing.T) {
 	if code != codeStopped || y.isOpen("win-2") || len(y.marks()) != 1 {
 		t.Fatalf("exit code %d, open %v, marks %q", code, y.isOpen("win-2"), y.marks())
 	}
-	y.onCode = func(y *yard) { y.join("win-2") }
+	y.lock(func() { y.onCode = func(y *yard) { y.join("win-2") } })
 	out, errs, code := y.add("win-2", "", "2")
 	see(t, errs, "Which SSH key", "Joined", "win-2 is open for jobs")
 	unseen(t, errs, "has to be ended first") // there was never one

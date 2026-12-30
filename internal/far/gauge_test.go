@@ -83,7 +83,7 @@ func TestAnAgentMeasuresItsLine(t *testing.T) {
 			t.Errorf("%d, %d, %v", to, back, err)
 		}
 		// What TLS needs beside it is not counted.
-		if got, sent := m.written(), m.line.up.sent+m.line.down.sent; got < 12e6 || got > sent || got < sent*9/10 {
+		if got, sent := m.written(), m.line.went(); got < 12e6 || got > sent || got < sent*9/10 {
 			t.Errorf("%d bytes are written down, and %d went over the line", got, sent)
 		}
 	})

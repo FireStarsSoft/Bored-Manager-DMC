@@ -79,7 +79,9 @@ func TestAnUpdateWhateverIsDown(t *testing.T) {
 					case stopped:
 						b.kill()
 					case tries:
+						b.mu.Lock()
 						b.mute = b.began
+						b.mu.Unlock()
 					}
 					b.agentSays(c.agent != stopped, c.controller && c.door && c.agent == runs)
 					o := b.optionsOf(b.program(next))

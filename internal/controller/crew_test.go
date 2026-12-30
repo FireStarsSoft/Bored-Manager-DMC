@@ -183,9 +183,7 @@ func exit(code int64) *int64 { return &code }
 
 // seatsIn lists the seats of a stored state.
 func seatsIn(d interface{ Fatal(...any) }, f *folder) (out []sched.Job) {
-	f.mu.Lock()
-	last := f.last
-	f.mu.Unlock()
+	last := f.stored()
 	if last == nil {
 		return nil
 	}
