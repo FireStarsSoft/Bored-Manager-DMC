@@ -645,6 +645,7 @@ func TestDriveAway(t *testing.T) {
 	p.drives(d, e)
 	q := newRequest(p.do("tick", p.path("ticks")))
 	c := p.call(q, nil)
+	c.explains(func() string { return p.fares(q, p.on("d", q), "ticks", c) })
 	until(t, "the command", func() bool { return p.dots("ticks") > 0 })
 	// It is out of the list, and full: neither stops the command or keeps anybody from it.
 	d.Out, d.Free = true, 0

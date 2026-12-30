@@ -69,6 +69,7 @@ func TestDriveReplacedForAWhile(t *testing.T) {
 		})
 		t.Run("at work, "+word, func(t *testing.T) {
 			t.Parallel()
+			start := start // the test before runs beside this one
 			if word == "a late dmc run" {
 				start = func(p *place, q Request) *caller { return p.call(q, nil) }
 			}

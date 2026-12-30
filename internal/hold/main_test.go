@@ -196,6 +196,7 @@ func command(word string, args []string) int {
 	add := func(file, text string) {
 		f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
 			os.Exit(92)
 		}
 		f.WriteString(text)
@@ -623,6 +624,25 @@ func (c *caller) explains(more func() string) {
 			c.t.Logf("%s\nnotes: %s", more(), c.notes.String())
 		}
 	})
+}
+
+// fares tells for a failure how a command of the word tick stands, whose dots are in file. One that is there and prints nothing is suspended, gets
+// no time or waits because nobody takes its output, whatever its record says. The exit code of one that has ended says who has ended it: 1 is a
+// kill from outside, 92 is no file for its dots.
+func (p *place) fares(q Request, dir, file string, c *caller) string {
+	var pid int
+	fmt.Sscanf(p.read(file), "pid %d", &pid)
+	r, err := readRecord(dir)
+	n := p.dots(file)
+	time.Sleep(300 * time.Millisecond)
+	text := fmt.Sprintf("the record says %q since %v (%v), its holder is there: %v, the command is there: %v, %d dots and then %d",
+		r.State, r.Since, err, isHolder(p.pid(q), p.base), isHolder(pid, p.base), n, p.dots(file))
+	select {
+	case e := <-c.end:
+		text += fmt.Sprintf(", the caller has heard the end %+v", e)
+	default:
+	}
+	return text + fmt.Sprintf("\nstderr: %.500s", c.err.String())
 }
 
 // calm is what the caller was told, without the words about a line in trouble: on a slow computer they can come at any time.

@@ -21,8 +21,11 @@ func (p *place) answers() {
 	})
 }
 
+// slowDrive lets a drive be silent for so long that a slow computer has the time to answer when its drive does, and a line for longer than that.
+func (s *setup) slowDrive() { s.Times.Drive, s.Times.Silence = 2*time.Second, 6*time.Second }
+
 func hanging(t *testing.T) (*place, func(q Request, x End)) {
-	p := newPlace(t, func(s *setup) { s.Times.Drive = time.Second })
+	p := newPlace(t, func(s *setup) { s.slowDrive() })
 	p.drives(disk{Name: "d", Kind: "ssd", Size: 100, Free: 50})
 	return p, func(q Request, x End) {
 		t.Helper()
@@ -133,7 +136,7 @@ func TestDriveThatHangs(t *testing.T) {
 		select {
 		case s := <-said:
 			t.Errorf("%+v", s)
-		case <-time.After(2500 * time.Millisecond):
+		case <-time.After(p.s.Times.Drive + 1500*time.Millisecond):
 		}
 		q.Again = true
 		if s := hears(t, p.talk(q)); s.What != Refused || s.Code != 69 || s.Never {
@@ -308,7 +311,7 @@ func (c *caller) quickly(what string) End {
 	select {
 	case x := <-c.end:
 		return x
-	case <-time.After(8 * time.Second):
+	case <-time.After(c.a.Times.Drive + 7*time.Second):
 		c.t.Fatalf("%s waits for the drive; notes: %s", what, c.notes.String())
 	}
 	return End{}
@@ -320,7 +323,7 @@ func TestDriveThatHangsInAWrite(t *testing.T) {
 	t.Parallel()
 	start := func(t *testing.T, args ...string) (*place, Request, *caller, func()) {
 		t.Parallel()
-		p := newPlace(t, func(s *setup) { s.Times.Drive, s.Times.Grace = time.Second, 300*time.Millisecond })
+		p := newPlace(t, func(s *setup) { s.slowDrive(); s.Times.Grace = 300 * time.Millisecond })
 		p.drives(disk{Name: "d", Kind: "ssd", Size: 100, Free: 50})
 		q := newRequest(p.do(args[0], p.path("ran"), p.path("go")))
 		c := p.call(q, nil)
@@ -434,7 +437,7 @@ func TestDriveThatHangsInAWrite(t *testing.T) {
 	// It could not be started, and that is not in the record. When its holder is killed then, it still does not start.
 	t.Run("it cannot start", func(t *testing.T) {
 		t.Parallel()
-		p := newPlace(t, func(s *setup) { s.Bare, s.Times.Drive = true, time.Second })
+		p := newPlace(t, func(s *setup) { s.slowDrive(); s.Bare = true })
 		p.drives(disk{Name: "d", Kind: "ssd", Size: 100, Free: 50})
 		q := newRequest(p.do("exit", "7", p.path("ran")))
 		q.Want = wantRun
@@ -550,11 +553,12 @@ func TestCtrlCOverADeadLine(t *testing.T) {
 // One of two drives hangs, and what the other one says is in the list all the same, each time.
 func TestListWithADriveThatHangs(t *testing.T) {
 	t.Parallel()
-	p := newPlace(t, func(s *setup) { s.Times.Drive = 200 * time.Millisecond })
+	p := newPlace(t, func(s *setup) { s.Times.Drive = time.Second }) // each look lasts so long, and the drive that answers has no more either
 	p.drives(disk{Name: "d", Kind: "ssd", Size: 100, Free: 50}, disk{Name: "e", Kind: "ssd", Size: 100, Free: 50})
 	q := newRequest(p.do("tick", p.path("ticks")))
 	q.Drive = "e"
 	c := p.call(q, nil)
+	c.explains(func() string { return p.fares(q, p.on("e", q), "ticks", c) })
 	until(t, "the command", func() bool { return p.dots("ticks") > 0 })
 	s := q
 	s.Want, s.Step, s.Drive = wantRun, "s1", "d"
@@ -562,9 +566,10 @@ func TestListWithADriveThatHangs(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.hangs("disk-d/")
-	for range 12 { // it is no matter of luck
+	for i := range 12 { // it is no matter of luck
 		if all := p.list(q); len(all) != 2 || all[0].State != running || !all[0].Held || all[1].State != Away {
-			t.Fatalf("%+v", all)
+			b, _ := json.Marshal(all) // %+v writes only the names
+			t.Fatalf("look %d: %s", i, b)
 		}
 	}
 	p.answers()

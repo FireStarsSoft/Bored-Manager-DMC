@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -26,16 +27,18 @@ func apart(c *exec.Cmd) {
 	c.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS}
 }
 
-// isHolder looks whether the process is still the one that the test has started: a number comes back.
-func isHolder(pid int, _ string) bool {
+// isHolder looks whether the process is still one that the test with this folder has started: a number comes back, also as that of a program
+// of another test. The folder stands in the command line.
+func isHolder(pid int, base string) bool {
 	p, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if err != nil {
 		return false
 	}
 	defer windows.CloseHandle(p)
-	b := make([]uint16, 1000)
-	n := uint32(len(b))
-	return windows.QueryFullProcessImageName(p, 0, &b[0], &n) == nil && strings.HasSuffix(windows.UTF16ToString(b[:n]), ".test.exe") && isAlive(pid)
+	b := make([]windows.NTUnicodeString, 5<<10) // one, and behind it its text, which has at most 64 KiB
+	size := uint32(uintptr(len(b)) * unsafe.Sizeof(b[0]))
+	err = windows.NtQueryInformationProcess(p, windows.ProcessCommandLineInformation, unsafe.Pointer(&b[0]), size, &size)
+	return err == nil && strings.Contains(b[0].String(), base) && isAlive(pid)
 }
 
 // cannotSpawn names a process as the agent that lets nobody be its child, until mend.
@@ -277,6 +280,29 @@ func TestHoldWritesNoSecretOfARefusal(t *testing.T) {
 		t.Errorf("%+v", e)
 	}
 	until(t, "the output to go", func() bool { return p.gone(q) })
+}
+
+// The number of a holder that has ended is that of a program of another test now. That one goes on.
+func TestCleanLeavesOthersAlone(t *testing.T) {
+	t.Parallel()
+	p := newPlace(t, nil)
+	q := newRequest(p.do("tick", p.path("ticks")))
+	c := p.call(q, nil)
+	c.explains(func() string { return p.fares(q, p.record(q), "ticks", c) })
+	until(t, "the command", func() bool { return p.dots("ticks") > 0 })
+	for what, pid := range map[string]int{"holder": p.pid(q), "command": pidIn(t, p.read("ticks"))} {
+		if !isHolder(pid, p.base) {
+			t.Errorf("the %s is not known to its own test", what)
+		}
+		other := newPlace(t, nil)
+		other.file("test-j1.pid", strconv.Itoa(pid))
+		other.clean()
+		if !isAlive(pid) {
+			t.Fatalf("another test has ended the %s", what)
+		}
+	}
+	n := p.dots("ticks")
+	until(t, "more", func() bool { return p.dots("ticks") > n })
 }
 
 // Two trees never share a job object: the end of one would be that of the other.
