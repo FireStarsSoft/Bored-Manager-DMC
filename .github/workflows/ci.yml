@@ -51,7 +51,8 @@ jobs:
         # On Windows two packages at a time: with more there the linker had no memory left.
         run: go test ${{ runner.os == 'Windows' && '-p 2' || '' }} -timeout 20m $(go list ./... | grep -v /internal/e2e)
       - name: Tests with whole programs
-        run: go test -timeout 20m ./internal/e2e
+        # Each test starts several programs, and the computers with Windows are slow at that: two at a time there.
+        run: go test ${{ runner.os == 'Windows' && '-parallel 2' || '' }} -timeout 25m ./internal/e2e
 
   race:
     runs-on: ubuntu-latest

@@ -23,9 +23,21 @@ func (d *desk) oneMachine(first string) {
 // placed ends the test where no agent may run: inside WSL, as administrator, or without a desktop. There the refusal is what counts.
 func (d *desk) placed(p *process) {
 	d.Helper()
-	for _, why := range []string{"no agent runs inside WSL", "as administrator", "session of the desktop", "another agent runs"} {
+	d.allowed(p.text())
+	for _, why := range []string{"session of the desktop", "another agent runs"} {
 		if strings.Contains(p.text(), why) {
 			d.Skip(p.text())
+		}
+	}
+}
+
+// allowed is the same for what any agent has said, with only two of the reasons: inside WSL, and as administrator, as on the computers of GitHub
+// with Windows.
+func (d *desk) allowed(text string) {
+	d.Helper()
+	for _, why := range []string{"no agent runs inside WSL", "the agent must not run as administrator"} {
+		if strings.Contains(text, why) {
+			d.Skip(text)
 		}
 	}
 }

@@ -366,8 +366,8 @@ func testOwnAgent(t *testing.T, on func(*desk) *computer) {
 	if exit != 69 || !strings.Contains(out, "it does not run, only its door does") || !strings.Contains(errs, "Nothing was changed") {
 		t.Errorf("without a controller: code %d, %s%s", exit, out, errs)
 	}
-	if real && strings.Contains(out, "no agent runs inside WSL") {
-		t.Skip(out) // the refusal is what counts there
+	if real {
+		d.allowed(out)
 	}
 	d.controller()
 	line := fmt.Sprintf("  ./dmc-agent install --join %s --jobs AAAA\r\n", code)
