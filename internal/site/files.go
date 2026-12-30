@@ -404,9 +404,12 @@ func (s *Site) change(ctx context.Context, name string, text []byte, nothing, ba
 
 // giveBack pauses a machine again as its owner had done it. When he has set another pause since, that one counts.
 func (s *Site) giveBack(ctx context.Context, name string, until time.Time) error {
+	var said error
 	for {
 		a, err := s.Service.Look(ctx)
-		if err == nil {
+		if err != nil {
+			err = reason(ctx, said, err)
+		} else {
 			left := time.Until(until)
 			m := machine(a, name)
 			switch {
@@ -421,8 +424,10 @@ func (s *Site) giveBack(ctx context.Context, name string, until time.Time) error
 				if err = s.Service.Pause(ctx, name, left); err == nil {
 					return nil
 				}
+				err = reason(ctx, said, err)
 			}
 		}
+		said = err
 		select {
 		case <-ctx.Done():
 			return err
@@ -480,11 +485,15 @@ func (s *Site) restart(ctx context.Context, good func(*view.Answer) error) error
 	}
 	ctx, stop := context.WithTimeout(ctx, s.Back)
 	defer stop()
+	var said error
 	for {
 		a, err := s.Service.Look(ctx)
 		if err == nil {
 			err = good(a)
+		} else {
+			err = reason(ctx, said, err)
 		}
+		said = err
 		// One that knows the marks has read them before it answers, so an older one gets no more time: the machine has its runner meanwhile.
 		if err == nil || errors.Is(err, errOlder) {
 			return err
@@ -495,6 +504,15 @@ func (s *Site) restart(ctx context.Context, good func(*view.Answer) error) error
 		case <-time.After(lookEvery):
 		}
 	}
+}
+
+// reason is the error of a question to the controller. When the end of the time has cut the question off, that says nothing, and it is what the
+// one before has given.
+func reason(ctx context.Context, said, err error) error {
+	if said != nil && ctx.Err() != nil {
+		return said
+	}
+	return err
 }
 
 // read returns nil when there is no such file.

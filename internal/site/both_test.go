@@ -2,6 +2,7 @@ package site
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"os"
 	"slices"
@@ -148,6 +149,56 @@ func (b *behind) Look(ctx context.Context) (*view.Answer, error) {
 		then()
 	}
 	return a, err
+}
+
+// cut is a controller that answers, then perhaps does not, and then is so slow that the end of the time cuts the next look off.
+type cut struct {
+	*place
+	looks, answers, silent int
+}
+
+func (c *cut) Look(ctx context.Context) (*view.Answer, error) {
+	switch c.looks++; {
+	case c.looks <= c.answers:
+		return c.place.Look(ctx)
+	case c.looks <= c.answers+c.silent:
+		return nil, errSilent
+	}
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+var errSilent = errors.New("it does not run here")
+
+// The last look that had time for an answer gives the reason, not the one that the end of the time cuts off.
+func TestTheReasonOutlivesTheTime(t *testing.T) {
+	p := newPlace(t)
+	p.put("machines.d/linux-9.toml", onlyNode+itsRunner)
+	p.Restart(context.Background())
+	p.old, p.Back = true, 300*time.Millisecond
+	p.Service = &cut{place: p, answers: 1}
+	if err := p.closed(context.Background(), "linux-9"); !errors.Is(err, errOlder) {
+		t.Errorf("closed: %v", err)
+	}
+	p.Service = &cut{place: p, answers: 1}
+	if err := p.restart(context.Background(), func(*view.Answer) error { return errOther }); !errors.Is(err, errOther) {
+		t.Errorf("restart: %v", err)
+	}
+	p.Service = &cut{place: p}
+	if err := p.closed(context.Background(), "linux-9"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("without an answer before: %v", err)
+	}
+	p.Back = 700 * time.Millisecond
+	p.Service = &cut{place: p, answers: 1, silent: 1} // it has gone away meanwhile
+	if err := p.closed(context.Background(), "linux-9"); !errors.Is(err, errSilent) {
+		t.Errorf("an answer, and then none: %v", err)
+	}
+	ctx, stop := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer stop()
+	p.Service = &cut{place: p, answers: 1}
+	if err := p.giveBack(ctx, "win-7", time.Time{}); !errors.Is(err, errOther) {
+		t.Errorf("giveBack: %v", err)
+	}
 }
 
 // Without the door nobody knows the key, so there is no mark, and then nobody may restart the controller.
