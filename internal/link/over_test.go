@@ -52,7 +52,12 @@ func overThere(t *testing.T, ctx context.Context, args ...string) (b speed.Both,
 }
 
 func TestTheLineToAProgramOverThere(t *testing.T) {
-	b, err := overThere(t, t.Context(), "gauge")
+	var b speed.Both
+	var err error
+	tries(t, func() (still bool) {
+		b, err = overThere(t, t.Context(), "gauge")
+		return errors.Is(err, speed.ErrStill)
+	})
 	if to, back := b.To.Rate().Bits, b.Back.Rate().Bits; err != nil || to < 1e6 || back < 1e6 {
 		t.Errorf("%d bit/s there, %d back: %v", to, back, err)
 	}

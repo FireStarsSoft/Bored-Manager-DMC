@@ -422,11 +422,12 @@ func TestTheFoldersOfOtherDrivesAreNamed(t *testing.T) {
 		must(t, os.WriteFile(path, w, 0o600))
 		must(t, os.WriteFile(filepath.Join(filepath.Dir(path), "works"), nil, 0o600)) // its lock, which names no drive
 	}
-	most, look, hangs := folderMost, lstat, make(chan struct{})
+	most, look, hangs, asked := folderMost, lstat, make(chan struct{}), make(chan struct{})
 	folderMost = 5 * time.Second // the others need only a moment, also on a busy computer
 	lstat = func(path string) (os.FileInfo, error) {
 		switch path {
 		case slow:
+			defer close(asked)
 			<-hangs
 		case locked:
 			return nil, &os.PathError{Op: "lstat", Path: path, Err: errors.New("the device is not ready")}
@@ -436,8 +437,12 @@ func TestTheFoldersOfOtherDrivesAreNamed(t *testing.T) {
 	began := time.Now()
 	code := Uninstall(t.Context(), b.options())
 	close(hangs)
-	folderMost = most
-	t.Cleanup(func() { lstat = look })
+	select { // nobody has waited for the look at the slow one, and it has to be over before lstat is another one
+	case <-asked:
+	case <-time.After(20 * time.Second):
+		t.Error("nobody has looked at the slow drive")
+	}
+	folderMost, lstat = most, look
 	if code != OK || time.Since(began) > time.Minute {
 		t.Errorf("it ends with %d after %s", code, time.Since(began))
 	}

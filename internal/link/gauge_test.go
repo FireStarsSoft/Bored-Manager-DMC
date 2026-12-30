@@ -82,15 +82,34 @@ func gauging(t *testing.T, key string) (*gateway, chan gauge) {
 	return w, out
 }
 
+// tries measures again when the line stood still, as it can on a busy computer, but only a few times. Any other reason is a failure at once.
+func tries(t *testing.T, once func() (still bool)) {
+	t.Helper()
+	const most = 4
+	for n := 1; once() && !t.Failed(); n++ {
+		if n == most {
+			t.Fatalf("it was measured %d times, and each time %v", n, speed.ErrStill)
+		}
+		t.Logf("%v, so it is measured again", speed.ErrStill)
+	}
+}
+
 func TestTheGatewayMeasures(t *testing.T) {
+	tries(t, func() (still bool) { return theGatewayMeasures(t) })
+}
+
+func theGatewayMeasures(t *testing.T) (still bool) {
+	t.Helper()
 	w, out := gauging(t, "k1")
 	wire.Write(w.controller, wire.KindAnswer, 0, wire.Answer{})
 	var g wire.Gauged
-	if kind := w.line(t, &g); kind != wire.KindGauged || g.Why != "" {
+	kind := w.line(t, &g)
+	got := <-out
+	still = errors.Is(got.err, speed.ErrStill) && g.Why == speed.ErrStill.Error() // both sides say so
+	if kind != wire.KindGauged || g.Why != "" && !still {
 		t.Errorf("%s %+v", kind, g)
 	}
-	got := <-out
-	if got.err != nil || got.b.To.Rate().Bits < 1e6 || got.b.Back.Rate().Bits < 1e6 || got.used < 1e6 {
+	if !still && (got.err != nil || got.b.To.Rate().Bits < 1e6 || got.b.Back.Rate().Bits < 1e6 || got.used < 1e6) {
 		t.Errorf("%+v", got)
 	}
 	if err := w.end(t); err != nil {
@@ -99,6 +118,7 @@ func TestTheGatewayMeasures(t *testing.T) {
 	if b, err := w.said.ReadByte(); err != io.EOF && !missesTheEnd {
 		t.Errorf("the connection to the controller stays: %q, %v", b, err)
 	}
+	return still
 }
 
 func TestTheControllerSaysNo(t *testing.T) {
