@@ -139,6 +139,11 @@ function Test-Move($literalpath, $destination) {
 }
 if ($env:DMC_TEST_MOVE) { Set-Alias Move-Item Test-Move }
 if ($env:DMC_TEST_WEB) { Set-Alias Invoke-WebRequest Test-Web }
+function Test-Start($filepath, $argumentlist, [switch]$nonewwindow, [switch]$passthru) {
+	Microsoft.PowerShell.Management\Start-Process -FilePath $filepath -ArgumentList $argumentlist -NoNewWindow -PassThru
+	Start-Sleep 3 # a busy computer: the program has ended before anybody looks at it
+}
+if ($env:DMC_TEST_START) { Set-Alias Start-Process Test-Start }
 function Send-Nothing { }
 function Test-Fake { $env:DMC_TEST_ADMINISTRATOR -eq 'yes' }
 Set-Alias Send-PathChange Send-Nothing

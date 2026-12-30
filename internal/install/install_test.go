@@ -276,6 +276,13 @@ func TestTheAgent(t *testing.T) {
 		if code != given || len(c.files(t)) != 0 {
 			t.Errorf("exit code %d, and these are left: %v", code, slices.Collect(maps.Keys(c.files(t))))
 		}
+		if w.name == powershell.name { // Start-Process would lose the exit code of an installer that has ended early: this fails when the script goes back to it
+			c.env = append(c.env, "DMC_TEST_START=slow")
+			if out, code = c.run(t, w.line(g, "agent")); code != given {
+				t.Errorf("exit code %d of an installer that ends at once: %s", code, out)
+			}
+			c.env = append(c.env, "DMC_TEST_START=")
+		}
 		if out, code = c.run(t, w.line(g, "agent v0.4.0")); code != 1 {
 			t.Errorf("exit code %d: %s", code, out)
 		}
